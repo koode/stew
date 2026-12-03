@@ -379,13 +379,17 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
         call("POST", action, signed: signed, body: makeBody, completion: completion)
     }
 
-    /// Sends JSON to a pairing call with any method; otherwise exactly as `post`.
+    /// Sends JSON to a pairing call with any method; otherwise exactly as `post`. The
+    /// completion runs exactly once on every path, so a caller waiting on it never hangs.
     func call(
         _ method: String, _ action: String, signed: Bool, timeout: TimeInterval = 20, body makeBody: @escaping (RelayVersion) -> Data?,
         completion: ((PostResult) -> Void)? = nil
     ) {
         resolveVersion { [weak self] probe in
-            guard let self else { return }
+            guard let self else {
+                completion?(PostResult(status: 0, body: Data("the link to the relay is gone".utf8)))
+                return
+            }
             guard !self.stopped else {
                 completion?(PostResult(status: 0, body: Data("the link to the relay was stopped".utf8)))
                 return
@@ -394,7 +398,14 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
                 completion?(PostResult(status: probe == .unsupported ? 426 : 0, body: Data("no relay protocol in common".utf8)))
                 return
             }
-            guard let target = URL(string: self.relay + version.pairingPath(self.pairingId, action)), let body = makeBody(version) else { return }
+            guard let target = URL(string: self.relay + version.pairingPath(self.pairingId, action)) else {
+                completion?(PostResult(status: 0, body: Data("not a relay address: \(self.relay)".utf8)))
+                return
+            }
+            guard let body = makeBody(version) else {
+                completion?(PostResult(status: 0, body: Data("nothing to send".utf8)))
+                return
+            }
             var request = URLRequest(url: target)
             request.httpMethod = method
             request.httpBody = body
@@ -421,7 +432,10 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
     }
 
     private func send(_ envelope: LinkEnvelope, retriesLeft: Int, completion: ((PostResult) -> Void)?) {
-        guard let body = try? LinkJSON.encode(envelope) else { return }
+        guard let body = try? LinkJSON.encode(envelope) else {
+            completion?(PostResult(status: 0, body: Data("the envelope cannot be encoded".utf8)))
+            return
+        }
         post("messages", signed: false, body: { _ in body }) { [weak self] result in
             // Only v2 answers a repeat with the first outcome; v1 would refuse it as a replay.
             if result.noRelayReply, retriesLeft > 0, let self, self.version == .v2, !self.stopped {

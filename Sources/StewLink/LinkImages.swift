@@ -27,10 +27,14 @@ public struct LinkImage: Codable, Equatable, Sendable {
     /// For an image on a question's option: the index of the question and of the option.
     public var question: Int?
     public var option: Int?
+    /// When the relay deletes the blob (Unix seconds), as POST /blobs answered. A request
+    /// can stay open on the phone longer than a blob lives, such as a needs item; after
+    /// this the phone says the image is on the Mac. Nil from an older Mac.
+    public var expiresAt: Int?
 
     public init(
         index: Int, blobId: String, byteSize: Int, sha256: String, width: Int, height: Int, format: String,
-        question: Int? = nil, option: Int? = nil
+        question: Int? = nil, option: Int? = nil, expiresAt: Int? = nil
     ) {
         self.index = index
         self.blobId = blobId
@@ -41,6 +45,13 @@ public struct LinkImage: Codable, Equatable, Sendable {
         self.format = format
         self.question = question
         self.option = option
+        self.expiresAt = expiresAt
+    }
+
+    /// Whether the relay no longer keeps the blob at `now`.
+    public func hasExpired(at now: Date) -> Bool {
+        guard let expiresAt else { return false }
+        return Double(expiresAt) <= now.timeIntervalSince1970
     }
 
     public var isOnOption: Bool { question != nil && option != nil }
@@ -64,6 +75,17 @@ extension LinkRequest {
     /// The image on one option of a question.
     public func image(question: Int, option: Int) -> LinkImage? {
         images?.first { $0.question == question && $0.option == option }
+    }
+
+    /// The request as the phone shows it at `now`: an image whose blob the relay no longer
+    /// keeps counts as on the Mac, so the phone says where it is instead of failing to get it.
+    public func withExpiredImagesOnMac(at now: Date) -> LinkRequest {
+        guard let images, images.contains(where: { $0.hasExpired(at: now) }) else { return self }
+        var copy = self
+        let live = images.filter { !$0.hasExpired(at: now) }
+        copy.images = live.isEmpty ? nil : live
+        copy.imagesOnMac = (imagesOnMac ?? 0) + images.count - live.count
+        return copy
     }
 
     /// The sentence the phone shows for images that stayed on the Mac, or nil when none did.
