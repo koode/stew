@@ -13,6 +13,10 @@ public struct AccountPlanCard: Equatable, Sendable {
         case neutral
     }
 
+    /// The plan's name: the summary's, such as "stew Pro (gift)" or "Trial", without the
+    /// interval when the figure shows it, and plain "stew Pro" when the pill names the
+    /// kind, as for a running trial or gift.
+    public var title: String
     /// The pill beside the plan's name: "Trial", "Active", "Not renewing".
     public var status: String
     public var tone: Tone
@@ -41,6 +45,7 @@ public struct AccountPlanCard: Equatable, Sendable {
         let giftLine = summary.hint.split(separator: "\n").dropFirst().first.map(String.init)
         func withGift(_ text: String) -> String { giftLine.map { "\(text) \($0)" } ?? text }
 
+        title = summary.name
         status = summary.status
         tone = Self.tone(summary.tone)
         line = summary.hint.replacingOccurrences(of: "\n", with: " ")
@@ -52,6 +57,7 @@ public struct AccountPlanCard: Equatable, Sendable {
         case .trial:
             if let end = plan.trialEndsAt, end > now {
                 let days = AccountPlanSummary.daysLeft(until: end, now: now)
+                title = "stew Pro"
                 status = "Trial"
                 tone = .info
                 line = withGift("Subscribe before it ends to keep the iPhone relay. Everything else in stew is free.")
@@ -92,6 +98,7 @@ public struct AccountPlanCard: Equatable, Sendable {
             figure = nil
         case .gift:
             if summary.status == "Active" {
+                title = "stew Pro"
                 status = "Gift"
                 line = "stew Pro is a gift to you, so the iPhone relay is on. Everything else in stew is free."
                 sidebar = "stew Pro"
@@ -108,6 +115,9 @@ public struct AccountPlanCard: Equatable, Sendable {
             }
         case .other:
             figure = nil
+        }
+        if let interval, figure == interval {
+            title = title.replacingOccurrences(of: ", \(interval.lowercased())", with: "")
         }
     }
 

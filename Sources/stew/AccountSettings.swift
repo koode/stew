@@ -158,7 +158,7 @@ struct AccountSettingsTab: View {
     }
 
     private func planCard(_ card: AccountPlanCard) -> some View {
-        HeroCard(symbol: Self.planSymbol, color: .blue, title: "stew Pro", status: card.status, statusTone: card.tone.pillTone, line: card.line) {
+        HeroCard(symbol: Self.planSymbol, color: .blue, title: card.title, status: card.status, statusTone: card.tone.pillTone, line: card.line) {
             if card.figure != nil || card.caption != nil {
                 VStack(alignment: .trailing, spacing: 4) {
                     if let figure = card.figure {
