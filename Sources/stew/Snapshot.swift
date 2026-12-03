@@ -65,6 +65,26 @@ enum Snapshot {
                 selection: HistorySample.ids[.blockedMissed], unseen: historySample.unseen
             )
         }
+        // A long request, session and folder, selected, and a search that keeps it.
+        settings("settings-history-long", in: directory, width: SettingsWindowController.historyWidth) { model, _, history in
+            model.tab = .history
+            var entries = historySample.entries
+            let longest = entries.indices.first { entries[$0].kind == "permission" && entries[$0].command != nil } ?? 0
+            entries[longest].summary = "Run the database migrations for the billing service, then reseed the staging fixtures and restart the workers"
+            entries[longest].session = "refactor the authentication middleware so the session tokens rotate on every request"
+            entries[longest].cwd = "/Users/abby/code/clients/a-very-long-client-name/services/billing-service-v2"
+            history.showSample(entries, mailbox: historySample.mailbox, selection: entries[longest].id)
+        }
+        settings("settings-history-search", in: directory, width: SettingsWindowController.historyWidth) { model, _, history in
+            model.tab = .history
+            history.showSample(historySample.entries, mailbox: historySample.mailbox)
+            history.query = "release"
+        }
+        settings("settings-history-no-match", in: directory, width: SettingsWindowController.historyWidth) { model, _, history in
+            model.tab = .history
+            history.showSample(historySample.entries, mailbox: historySample.mailbox)
+            history.query = "kubernetes"
+        }
         settings("settings-approvals-empty", in: directory) { model, approvals, _ in
             model.tab = .approvals
             approvals.showSample([])
