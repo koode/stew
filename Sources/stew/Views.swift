@@ -209,6 +209,17 @@ struct RequestKind {
         self.tile = tile
     }
 
+    /// A finished request's kind, as the panel showed it: a blocked call takes the color
+    /// of its risk. History and the popover's missed requests use it.
+    init(_ entry: HistoryEntry) {
+        let kind = RequestKind(entry.previewRequest.prompt)
+        if entry.blocked != nil, let severity = entry.severity {
+            self.init(title: kind.title, symbol: kind.symbol, tile: .risk(severity.tint))
+        } else {
+            self = kind
+        }
+    }
+
     /// Something only the person can do, in the panel, the popover and setup.
     static let needs = RequestKind(title: "Needs you", symbol: "hand.tap.fill", tile: .teal)
 }

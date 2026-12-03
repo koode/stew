@@ -241,8 +241,8 @@ struct MenuBarPopoverView: View {
                 }
             }
             if waitingCount == 0 && content.missed.isEmpty {
-                EmptyList()
-                    .frame(maxWidth: .infinity)
+                EmptyState(symbol: "tray", title: "Nothing waits for you", message: "Requests from Claude Code and Codex show here until you answer them.")
+                    .padding(.horizontal, Metrics.rowInset)
                     .frame(height: Metrics.emptyHeight)
             }
         }
@@ -468,7 +468,7 @@ private struct MissedRow: View {
 
     var body: some View {
         PopoverRow(
-            kind: Self.kind(entry), title: entry.summary, detail: entry.session,
+            kind: RequestKind(entry), title: entry.summary, detail: entry.session,
             detailLead: "\(entry.outcomeLabel) \(DateText.moment(entry.ended))",
             help: entry.cwd.map { "\(entry.summary)\n\($0)" }, unseen: unseen
         ) {
@@ -479,22 +479,6 @@ private struct MissedRow: View {
             .buttonStyle(PanelButtonStyle(role: .secondary, height: 24, fontSize: 12))
             .focusEffectDisabled()
             .help(answerable ? "Show it in the panel to answer it now" : "It can no longer be answered: see it in History")
-        }
-    }
-
-    /// The tile of the request as the panel showed it; a blocked call takes the color
-    /// of its risk.
-    static func kind(_ entry: HistoryEntry) -> RequestKind {
-        if let prompt = entry.request?.prompt {
-            if case .permission(let permission) = prompt, permission.blocked != nil {
-                return RequestKind(title: "Auto mode blocked this", symbol: "exclamationmark.shield.fill", tile: .risk(entry.severity?.tint ?? .orange))
-            }
-            return RequestKind(prompt)
-        }
-        switch entry.kind {
-        case "question": return RequestKind(title: "Question", symbol: "questionmark.bubble.fill", tile: .violet)
-        case "input": return RequestKind(title: "Input", symbol: entry.secret == true ? "key.fill" : "character.cursor.ibeam", tile: .blue)
-        default: return RequestKind(title: "Permission request", symbol: "hand.raised.fill", tile: .paprika)
         }
     }
 }
@@ -535,23 +519,6 @@ private struct UpdateRow: View {
             ("stew \(version) is available", "Update it with Homebrew", "Copy command", "Copies \(UpdateNotice.homebrewCommand)")
         case .manual(let version):
             ("stew \(version) is available", "Settings says how to update", "Settings…", "Opens Settings")
-        }
-    }
-}
-
-private struct EmptyList: View {
-    var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "tray")
-                .font(.system(size: 22, weight: .regular))
-                .foregroundStyle(Palette.tertiary)
-                .padding(.bottom, 2)
-            Text("Nothing waits for you")
-                .font(TypeScale.headline)
-                .foregroundStyle(Palette.text)
-            Hint("Requests from Claude Code and Codex show here until you answer them.")
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
         }
     }
 }
