@@ -49,7 +49,7 @@ extension SettingsTab: PaneTab {
     /// One line under the pane's title.
     var subtitle: String {
         switch self {
-        case .general: "The menu bar, how long the panel waits for you, where it appears and how it sounds."
+        case .general: "Pausing, the menu bar, how long the panel waits for you, where it appears and how it sounds."
         case .keys: "Shortcuts that answer the panel from any app."
         case .agents: "How Claude Code and Codex reach stew: blocked calls, approvals, questions and needs."
         case .phone: "Answer requests on your iPhone while you are away from the Mac."
