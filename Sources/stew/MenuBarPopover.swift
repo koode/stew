@@ -141,7 +141,7 @@ struct MenuBarPopoverView: View {
                 if let pause = model.state.pause {
                     // "Pausing in 0:45…" counts down each second.
                     TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text(pause.title(now: context.date, timeText: Coordinator.clockText))
+                        Text(pause.title(now: context.date, timeText: DateText.ahead))
                             .font(TypeScale.caption)
                             .monospacedDigit()
                             .foregroundStyle(Palette.secondary)
@@ -169,7 +169,7 @@ struct MenuBarPopoverView: View {
             // The same choices as the menu's Pause stew submenu.
             Menu {
                 ForEach(model.state.pauseChoices, id: \.self) { choice in
-                    Button(choice.title(now: Date(), calendar: .current, timeText: Coordinator.clockText)) {
+                    Button(choice.title(now: Date(), calendar: .current, timeText: DateText.ahead)) {
                         model.onPause(choice)
                     }
                 }

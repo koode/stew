@@ -105,7 +105,7 @@ struct ApprovalsView: View {
                 .truncationMode(.middle)
                 .help(grant.projectRoot ?? "")
                 .frame(width: Column.project, alignment: .leading)
-            Text(grant.expires.map(DateText.moment) ?? "Always")
+            Text(grant.expires.map(DateText.ahead) ?? "Always")
                 .monospacedDigit()
                 .frame(width: Column.until, alignment: .leading)
             FormButton("Revoke", role: .destructive) { model.revoke(grant) }

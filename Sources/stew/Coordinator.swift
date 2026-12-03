@@ -732,7 +732,7 @@ final class Coordinator: ObservableObject {
         case "menu":
             // What the menu bar item shows, which a headless daemon does not create.
             reloadConfigIfChanged()
-            return menuBarState.describe(timeText: Self.clockText)
+            return menuBarState.describe(timeText: DateText.ahead)
         case "title":
             // The notification on screen: its title, and its link when it has one.
             guard case .notify(let notify) = current?.request.prompt else { return "-" }
@@ -1084,9 +1084,9 @@ final class Coordinator: ObservableObject {
         )
         stateStore.update { $0.pause = pause }
         if let until = pause.until {
-            Log.write("paused until \(Self.clockText(until))")
+            Log.write("paused until \(DateText.ahead(until))")
         } else {
-            Log.write("paused until the user is back, from \(Self.clockText(pause.since))")
+            Log.write("paused until the user is back, from \(DateText.ahead(pause.since))")
         }
         schedulePauseCheck()
         pauseChanged()
@@ -1097,7 +1097,7 @@ final class Coordinator: ObservableObject {
     func pause(seconds: Double) {
         let now = Date()
         stateStore.update { $0.pause = PauseState(since: activePause?.since ?? now, until: now.addingTimeInterval(seconds)) }
-        Log.write("paused until \(Self.clockText(now.addingTimeInterval(seconds)))")
+        Log.write("paused until \(DateText.ahead(now.addingTimeInterval(seconds)))")
         schedulePauseCheck()
         pauseChanged()
     }
@@ -1231,7 +1231,7 @@ final class Coordinator: ObservableObject {
         case nil:
             return "stew is not paused"
         case .until(let date):
-            return "stew is paused until \(Self.clockText(date)). \(effect)"
+            return "stew is paused until \(DateText.ahead(date)). \(effect)"
         case .untilBack:
             return "stew is paused until there is keyboard or mouse input again, or the screen is unlocked. \(effect)"
         case .startsAt(let date):
@@ -1239,21 +1239,13 @@ final class Coordinator: ObservableObject {
         }
     }
 
-    /// The end of a pause: the time today, "08:00 tomorrow", else the date and time.
-    static func clockText(_ date: Date) -> String {
-        PauseState.endText(
-            date, now: Date(), calendar: .current,
-            time: { time in PauseState.timeOfDay(time) },
-            dateAndTime: DateText.moment
-        )
-    }
 
     /// A request that needs an answer now, while paused: it times out at once and Claude
     /// is told the user is away. It goes to the history like any timeout, so the user
     /// can still answer it late.
     private func timeOutWhilePaused(_ request: StewRequest, connection: Connection?, pause: PauseState) {
         let item = Item(request: request, connection: connection)
-        let resumes = pause.resumesText(now: Date(), timeText: Self.clockText)
+        let resumes = pause.resumesText(now: Date(), timeText: DateText.ahead)
         let response = StewResponse(status: .timeout, note: request.pausedNote(resumes: resumes))
         record(item, response)
         connection?.send((try? Wire.encode(response)) ?? Data())

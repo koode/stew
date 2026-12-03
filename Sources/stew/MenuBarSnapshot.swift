@@ -51,7 +51,7 @@ enum MenuBarSnapshot {
             }
         }
         // The Pause stew submenu open beside its entry, as macOS draws it.
-        let entries = MenuBarState().entries(timeText: Coordinator.clockText)
+        let entries = MenuBarState().entries(timeText: DateText.ahead)
         if let pauseEntry = entries.first(where: \.hasSubmenu) {
             let submenuTop = MenuPreview.top(of: pauseEntry, in: entries) - MenuPreview.verticalPadding
             for dark in [false, true] {
