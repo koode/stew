@@ -231,16 +231,18 @@ struct SetupView: View {
 private struct SetupWelcome: View {
     var body: some View {
         SettingsPane(symbol: SetupStep.welcome.symbol, title: "Welcome to stew", subtitle: "A few steps to set it up. Skip any of them, and come back from the menu bar icon or Settings ▸ General.") {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(spacing: 14) {
                 WelcomePanelSample()
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("This is the panel. It shows at the top right of the screen when Claude Code or Codex asks you something: a permission request, a question, or something only you can do, such as logging in.")
-                    Text("You answer with a key, from any app. The panel never takes the keyboard from what you are typing.")
+                VStack(spacing: 2) {
+                    Text("It shows at the top right of the screen when Claude Code or Codex needs you.")
+                    Text("Answer with a key from any app. It never takes the keyboard from your typing.")
                 }
                 .font(.system(size: 13))
+                .foregroundStyle(Ink.secondary)
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, SettingsMetrics.inset)
             .padding(.top, 16)
         }
