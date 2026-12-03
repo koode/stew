@@ -547,6 +547,13 @@ enum Snapshot {
             item.explaining = true
             coordinator.show(item)
         }),
+        ("auto-mode-blocked-unchecked", { coordinator in
+            coordinator.show(blockedItem(
+                command: "git push --force origin main",
+                description: "Force-push the rebased main branch",
+                reason: "The rebase rewrote three commits on main, so a normal push is rejected. Force-pushing replaces the remote history with the rebased one."
+            ))
+        }),
         ("auto-mode-blocked-long", { coordinator in
             coordinator.show(blockedItem(
                 command: """
