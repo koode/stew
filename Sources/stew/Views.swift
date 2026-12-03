@@ -273,11 +273,15 @@ struct TimeLimit: View {
                 } else if let deadline = item.deadline {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         let remaining = deadline.timeIntervalSince(context.date)
-                        Text(item.engaged ? "Waits up to \(Self.format(remaining))" : Self.format(remaining))
-                            .foregroundStyle(remaining <= 30 ? Tone.orange.color : Ink.secondary)
+                        Self.reserved(item.engaged ? "Waits up to " : "") {
+                            Text(item.engaged ? "Waits up to \(Self.format(remaining))" : Self.format(remaining))
+                                .foregroundStyle(remaining <= 30 ? Tone.orange.color : Ink.secondary)
+                        }
                     }
                 } else if let remaining = item.pausedRemaining {
-                    Text("Paused \(Self.format(remaining))").foregroundStyle(Ink.secondary)
+                    Self.reserved("Paused ") {
+                        Text("Paused \(Self.format(remaining))").foregroundStyle(Ink.secondary)
+                    }
                 }
             }
             .font(.system(size: 11, weight: .medium))
@@ -306,6 +310,15 @@ struct TimeLimit: View {
         guard item.engaged else { return Self.runsOutText(item.request) }
         guard item.deadline != nil else { return "You started answering, so this waits for you" }
         return "You started answering, so this waits for you, up to the longest the caller can wait"
+    }
+
+    /// The clock in the width of its widest value, its digits at the trailing edge, so
+    /// going from 10:00 to 9:59 moves neither the counter beside it nor the title.
+    static func reserved<Clock: View>(_ prefix: String, @ViewBuilder clock: () -> Clock) -> some View {
+        ZStack(alignment: .trailing) {
+            Text(prefix + "00:00").hidden()
+            clock()
+        }
     }
 
     static func format(_ seconds: TimeInterval) -> String {
