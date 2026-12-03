@@ -254,7 +254,10 @@ struct AccountSettingsTab: View {
             }
         } else if !account.offers.isEmpty {
             let offers = account.offers
-            let chosen = offers.first { $0.url == chosenOffer } ?? offers[0]
+            // Until the user picks one: the interval of the plan they have, else the
+            // first offer the server lists.
+            let current = offers.first { $0.interval == account.account?.plan.interval }
+            let chosen = offers.first { $0.url == chosenOffer } ?? current ?? offers[0]
             let saving = OfferPricing.yearlySaving(in: offers)
             VStack(alignment: .leading, spacing: 10) {
                 Text("Subscribe")
