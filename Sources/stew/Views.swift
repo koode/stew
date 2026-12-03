@@ -394,6 +394,82 @@ struct CommandBox: View {
     }
 
     private func box(_ command: String) -> some View {
+        Group {
+            if let lines = PatchLine.parse(command) {
+                patchBox(lines, lineCount: LongText.estimatedLines(command, perLine: Int((textWidth - 20) / 7.2)))
+            } else {
+                commandBox(command)
+            }
+        }
+    }
+
+    /// A Codex patch as a diff: one row per line, removed lines tinted red, added lines
+    /// green, and each file as a heading in place of the patch's own markers.
+    private func patchBox(_ lines: [PatchLine], lineCount: Int) -> some View {
+        let rows = VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                patchRow(line, first: index == 0)
+            }
+        }
+        .textSelection(.enabled)
+        .padding(.vertical, 8)
+        return Group {
+            if lineCount > 12 {
+                ScrollView { rows }.frame(height: 220)
+            } else {
+                rows.fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    @ViewBuilder private func patchRow(_ line: PatchLine, first: Bool) -> some View {
+        switch line {
+        case .file(let verb, let path):
+            HStack(spacing: 6) {
+                Text(verb).foregroundStyle(Ink.secondary)
+                Text(path).fontWeight(.semibold)
+            }
+            .font(.system(size: 11))
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.top, first ? 0 : 8)
+            .padding(.bottom, 3)
+        case .hunk(let text):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(" ").frame(width: 8, alignment: .leading)
+                Text(text).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.system(size: 12, design: .monospaced))
+            .foregroundStyle(Ink.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 1)
+        case .removed(let text), .added(let text), .context(let text):
+            let tone: Color? = switch line {
+            case .removed: Tone.red.color
+            case .added: Tone.green.color
+            default: nil
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(line.marker)
+                    .foregroundStyle(tone ?? Ink.secondary)
+                    .frame(width: 8, alignment: .leading)
+                Text(text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.system(size: 12, design: .monospaced))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 1)
+            .background(tone.map { $0.opacity(0.14) } ?? .clear)
+        }
+    }
+
+    private func commandBox(_ command: String) -> some View {
         let text = Text(marked(command))
             .font(.system(size: 12, design: .monospaced))
             .textSelection(.enabled)
