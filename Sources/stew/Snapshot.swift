@@ -710,14 +710,14 @@ enum Snapshot {
             ))), connection: nil))
         }),
         ("return-summary", { coordinator in
-            coordinator.show(Item(request: StewRequest(session: SessionInfo(name: "stew"), prompt: .notify(NotifyRequest(
+            coordinator.showNotice(NotifyRequest(
                 title: History.returnSummary(missedCount: 3),
                 level: .warning,
                 action: .openHistory
-            )), wait: false), connection: nil))
+            ))
         }),
         ("return-summary-needs", { coordinator in
-            coordinator.show(Item(request: StewRequest(session: SessionInfo(name: "stew"), prompt: .notify(ReturnSummary.notice(missedCount: 1, needsCount: 2)!), wait: false), connection: nil))
+            coordinator.showNotice(ReturnSummary.notice(missedCount: 1, needsCount: 2)!)
         }),
         ("needs", { coordinator in
             coordinator.show(needsItem(NeedsRequest(
