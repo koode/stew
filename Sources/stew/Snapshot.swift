@@ -178,6 +178,9 @@ enum Snapshot {
             let approvals = ApprovalsModel()
             let history = HistoryModel()
             prepare(model, approvals, history)
+            // The sample's unseen missed requests give History's sidebar row its dot, as
+            // the menu bar's count does in the app.
+            model.unseenMissed = !history.unseen.isEmpty
             let path = "\(directory)/\(name)-\(dark ? "dark" : "light").png"
             write(
                 SettingsView(model: model, approvals: approvals, history: history, updater: updater, pause: pause)

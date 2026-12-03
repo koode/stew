@@ -19,6 +19,9 @@ final class SettingsModel: ObservableObject {
     /// `[features] hooks = false` in Codex's config.toml: Codex runs no hooks at all.
     @Published private(set) var codexHooksDisabled = false
     @Published var tab: SettingsTab = .general
+    /// Missed requests the user has not seen yet, as the menu bar badge counts them: the
+    /// sidebar's History row gets a dot.
+    @Published var unseenMissed = false
     var onSaved: (() -> Void)?
     /// Set up stew… in General: opens the setup window.
     var onOpenSetup: (() -> Void)?
@@ -159,6 +162,11 @@ final class SettingsWindowController {
 
     func reloadHistory() {
         history.reload()
+    }
+
+    /// Whether missed requests wait unseen, for the dot on the sidebar's History row.
+    func showUnseenMissed(_ unseen: Bool) {
+        if model.unseenMissed != unseen { model.unseenMissed = unseen }
     }
 
     /// History, on only the missed requests when `missedOnly`, with `entryID` selected
@@ -362,10 +370,10 @@ struct SettingsSidebar: View {
             }
             SidebarHeading(title: "Activity")
             row(.approvals, count: approvals.grants.count)
-            // A dot while History holds missed requests not seen yet. The number of
-            // missed requests is on History's Missed filter; a second number here
-            // would count something else under the same name.
-            row(.history, unseen: !history.unseen.isEmpty)
+            // A dot while missed requests wait unseen, from the count the menu bar badge
+            // shows. The number of missed requests is on History's Missed filter; a
+            // second number here would count something else under the same name.
+            row(.history, unseen: model.unseenMissed)
             Spacer(minLength: 8)
             accountRow
         }
