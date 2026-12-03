@@ -22,20 +22,20 @@ struct SetupIllustration: View {
     static let canvas = CGSize(width: 300, height: 460)
 
     var body: some View {
+        // Drawings only, except Try it's sample panel, which VoiceOver reads as one.
         ZStack {
-            HeroBackdrop()
+            HeroBackdrop().accessibilityHidden(true)
             Group {
                 switch step {
-                case .welcome: WelcomeIllustration()
-                case .agents: AgentsIllustration()
+                case .welcome: WelcomeIllustration().accessibilityHidden(true)
+                case .agents: AgentsIllustration().accessibilityHidden(true)
                 case .tryIt: TryItIllustration(sample: sample)
-                case .phone: PhoneIllustration()
-                case .done: DoneIllustration()
+                case .phone: PhoneIllustration().accessibilityHidden(true)
+                case .done: DoneIllustration().accessibilityHidden(true)
                 }
             }
             .frame(width: Self.canvas.width, height: Self.canvas.height)
         }
-        .accessibilityHidden(true)
     }
 }
 
@@ -326,11 +326,14 @@ private struct TryItIllustration: View {
                     .scaleEffect(scale)
                     .frame(width: width * scale, height: 132)
                     .shadow(color: fixed(0x5A1C08, 0.35), radius: 14, y: 8)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("A sample of the panel")
             }
             HStack(spacing: 12) {
                 HeroKey(symbol: "command")
                 HeroKey(symbol: "return", width: 72)
             }
+            .accessibilityHidden(true)
         }
         .offset(y: 6)
     }

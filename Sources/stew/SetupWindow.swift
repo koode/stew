@@ -280,6 +280,8 @@ private struct StepDots: View {
                 .focusEffectDisabled()
                 .help(step.title)
                 .accessibilityLabel("Step \((SetupStep.allCases.firstIndex(of: step) ?? 0) + 1), \(step.title)")
+                // A done step's dot differs only in color: VoiceOver says it.
+                .accessibilityValue(state == .done ? "Done" : "")
                 .accessibilityAddTraits(state == .current ? .isSelected : [])
             }
         }
