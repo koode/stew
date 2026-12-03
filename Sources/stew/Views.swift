@@ -24,7 +24,7 @@ struct RootView: View {
             }
         }
         .frame(width: width)
-        .environment(\.panelTextWidth, width - 32)
+        .environment(\.panelTextWidth, width - 2 * Spacing.inset)
         .environment(\.panelHeightLimited, heightLimit != nil)
         .modifier(PanelBackground(glass: coordinator.panelLook == PanelLook.glass && PanelBackground.glassAvailable))
     }
@@ -33,24 +33,24 @@ struct RootView: View {
         VStack(alignment: .leading, spacing: 0) {
             if let item = coordinator.current {
                 ItemCard(item: item, coordinator: coordinator, interactive: interactive)
-                    .padding(16)
                     // The pointer resting on the card pauses its clock; see `HoverPause`.
                     .onHover { inside in if interactive { coordinator.hoverCard(inside) } }
             }
             if coordinator.items.count > 1 {
-                Divider()
+                Hairline()
                 WaitingList(items: Array(coordinator.items.dropFirst()), dismissAll: coordinator.keymap[.dismissAll]) {
                     coordinator.perform(.dismissAll)
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Spacing.inset)
                 .padding(.vertical, 10)
             }
             if let warning = coordinator.configError.map(Text.init(verbatim:)) ?? hotkeyWarning {
-                Divider()
-                Label { warning } icon: { Image(systemName: "exclamationmark.triangle") }
-                    .font(.system(size: 11))
+                Hairline()
+                Label { warning } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                    .font(TypeScale.caption)
                     .foregroundStyle(Tone.orange.color)
-                    .padding(.horizontal, 16)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Spacing.inset)
                     .padding(.vertical, 8)
             }
         }
@@ -62,19 +62,13 @@ struct RootView: View {
 
     private var width: CGFloat { Self.width(for: coordinator.current) }
 
-    /// The panel's width for `item`: wider for a blocked call's grants and for options
-    /// with previews.
-    static func width(for item: Item?) -> CGFloat {
-        if item?.blocked != nil { return 560 }
-        guard case .question = item?.request.prompt,
-              let flow = item?.flow,
-              flow.current.options.contains(where: { $0.preview != nil }) else { return 520 }
-        return 720
-    }
+    /// The panel's width. One width for every kind: a question's preview sits under its
+    /// answers, a blocked call's grants fit in it too.
+    static func width(for item: Item?) -> CGFloat { 520 }
 }
 
 /// Solid by default. Glass uses the regular (not clear) Liquid Glass variant with a tint
-/// of the window color, so the title, command and buttons keep their contrast over busy
+/// of the panel color, so the title, command and buttons keep their contrast over busy
 /// windows in light and dark. Older macOS has no Liquid Glass and stays solid.
 struct PanelBackground: ViewModifier {
     let glass: Bool
@@ -84,141 +78,157 @@ struct PanelBackground: ViewModifier {
         return false
     }
 
-    /// How much of the window color covers the glass: enough for text, little enough
+    /// How much of the panel color covers the glass: enough for text, little enough
     /// that the glass still shows.
     static let glassTint = 0.7
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
         if glass, #available(macOS 26, *) {
             // The glass is a layer behind the content rather than an effect on it, so the
             // text, chips and buttons keep their own colors instead of turning vibrant.
             content
-                .background { Color.clear.glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(Self.glassTint)), in: shape) }
+                .background { Color.clear.glassEffect(.regular.tint(Palette.panel.opacity(Self.glassTint)), in: shape) }
                 .clipShape(shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.14)))
+                .overlay(shape.strokeBorder(Palette.strongHairline, lineWidth: 0.5))
         } else {
             content
-                .background(Color(nsColor: .windowBackgroundColor))
+                .background(Palette.panel)
                 .clipShape(shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.14)))
+                .overlay(shape.strokeBorder(Palette.strongHairline, lineWidth: 0.5))
         }
     }
 }
 
+/// One request in the panel: a header with who asks, the large risk header for a
+/// blocked or risky call, the request with its actions, and a status bar with the clock
+/// and where it comes from.
 struct ItemCard: View {
     @ObservedObject var item: Item
     @ObservedObject var coordinator: Coordinator
     var interactive: Bool
+    /// In History, an ended request shows how it ended where its buttons were.
+    var endedEntry: HistoryEntry? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Header(item: item, coordinator: coordinator)
-            switch item.request.prompt {
-            case .permission(let permission):
-                PermissionBody(permission: permission, item: item, coordinator: coordinator, interactive: interactive)
-            case .notify(let notify):
-                NotifyBody(notify: notify, coordinator: coordinator)
-            case .question:
-                QuestionBody(item: item, coordinator: coordinator, interactive: interactive)
-            case .needs(let needs):
-                NeedsBody(needs: needs, item: item, agent: item.request.session.codingAgent, coordinator: coordinator, interactive: interactive)
-            case .input(let input):
-                InputBody(input: input, item: item, coordinator: coordinator, interactive: interactive)
-            }
-        }
-    }
-}
-
-private struct KindStyle {
-    let title: String
-    let symbol: String
-    let tint: Color
-
-    init(_ prompt: Prompt) {
-        switch prompt {
-        case .permission:
-            self.init(title: "Permission request", symbol: "hand.raised.fill", tint: Tone.orange.color)
-        case .question:
-            self.init(title: "Question", symbol: "questionmark.bubble.fill", tint: .purple)
-        case .needs:
-            self.init(title: "Needs you", symbol: NeedsStyle.symbol, tint: NeedsStyle.tint)
-        case .input(let input):
-            self.init(title: input.secret ? "Secret" : "Input", symbol: input.secret ? "key.fill" : "character.cursor.ibeam", tint: .purple)
-        case .notify(let notify):
-            switch notify.level {
-            case .info: self.init(title: "Notification", symbol: "bell.fill", tint: Tone.blue.color)
-            case .success: self.init(title: "Done", symbol: "checkmark", tint: Tone.green.color)
-            case .warning: self.init(title: "Warning", symbol: "exclamationmark.triangle.fill", tint: Tone.orange.color)
-            case .error: self.init(title: "Error", symbol: "xmark.octagon.fill", tint: Tone.red.color)
-            }
-        }
-    }
-
-    init(title: String, symbol: String, tint: Color) {
-        self.title = title
-        self.symbol = symbol
-        self.tint = tint
-    }
-}
-
-struct Header: View {
-    @ObservedObject var item: Item
-    @ObservedObject var coordinator: Coordinator
-
-    var body: some View {
-        let style = KindStyle(item.request.prompt)
-        let session = item.request.session
-        // The name shares the top row with the controls; the subtitle gets its own
-        // row, as wide as the panel allows, so a long path keeps most of its length.
-        // The symbol centers on the two lines of text, not on the taller row the
-        // controls make, so it sits level with the title and subtitle on every kind.
-        HStack(alignment: .headerText, spacing: 10) {
-            Image(systemName: style.symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(style.tint)
-                .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(style.tint.opacity(0.15)))
-                .alignmentGuide(.headerText) { $0[VerticalAlignment.center] }
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .center, spacing: 8) {
-                    Text(session.displayName)
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(session.displayName)
-                    Spacer(minLength: 8)
-                    controls
-                }
-                // The controls can make this row taller than the title, which centers in
-                // it; the guide is the middle between the title's top and the subtitle's
-                // bottom, one point of spacing below the row.
-                .alignmentGuide(.headerText) { row in
-                    let titleTop = (row.height - Self.titleLine) / 2
-                    let subtitleBottom = row.height + 1 + Self.subtitleLine
-                    return (titleTop + subtitleBottom) / 2
-                }
-                // The kind stays whole; only the path shrinks, from the middle, so its
-                // last folders stay visible. The session id is in the tooltip.
-                HStack(spacing: 0) {
-                    Text(item.lateEntryID == nil || coordinator.historyPreview != nil ? style.title : "\(style.title), timed out").fixedSize()
-                    if let cwd = session.cwd {
-                        Text(" · ").fixedSize()
-                        Text(cwd).lineLimit(1).truncationMode(.middle)
+        let risk = RiskDisplay.header(for: item)
+        VStack(alignment: .leading, spacing: 0) {
+            PanelHeader(item: item, coordinator: coordinator, risk: risk)
+            Hairline()
+            if let risk {
+                RiskHeader(word: risk.word, severity: risk.severity, tint: risk.look.tint, busy: risk.look.mark == .spinner) {
+                    if coordinator.historyPreview == nil, item.timeLimit != nil {
+                        LargeClock(item: item, coordinator: coordinator, tint: risk.look.tint)
                     }
                 }
-                .font(.system(size: 11))
-                .foregroundStyle(Ink.secondary)
-                .help([session.cwd, session.id.map { "Session \($0)" }].compactMap { $0 }.joined(separator: "\n"))
+            }
+            VStack(alignment: .leading, spacing: Spacing.block) {
+                kindBody(risk: risk)
+                if let endedEntry, !coordinator.showsButtons {
+                    OutcomeBanner(entry: endedEntry)
+                }
+            }
+            .padding(.horizontal, Spacing.inset)
+            .padding(.top, 14)
+            .padding(.bottom, 14)
+            Hairline()
+            StatusBar(folder: item.request.session.cwd, agent: item.request.session.codingAgent.name) {
+                if coordinator.historyPreview == nil {
+                    if item.timeLimit != nil, risk == nil {
+                        CompactClock(item: item, coordinator: coordinator)
+                    } else if item.isNeeds, item.closedEntry == nil {
+                        Text("Waits until you answer")
+                            .font(TypeScale.caption)
+                            .foregroundStyle(Palette.secondary)
+                    }
+                }
             }
         }
     }
 
-    private static let titleLine = lineHeight(NSFont.systemFont(ofSize: 13, weight: .semibold))
-    private static let subtitleLine = lineHeight(NSFont.systemFont(ofSize: 11))
+    @ViewBuilder private func kindBody(risk: RiskDisplay?) -> some View {
+        switch item.request.prompt {
+        case .permission(let permission):
+            PermissionBody(permission: permission, item: item, coordinator: coordinator, interactive: interactive, risk: risk)
+        case .notify(let notify):
+            NotifyBody(notify: notify, coordinator: coordinator)
+        case .question:
+            QuestionBody(item: item, coordinator: coordinator, interactive: interactive)
+        case .needs(let needs):
+            NeedsBody(needs: needs, item: item, agent: item.request.session.codingAgent, coordinator: coordinator, interactive: interactive)
+        case .input(let input):
+            InputBody(input: input, item: item, coordinator: coordinator, interactive: interactive)
+        }
+    }
+}
 
-    private static func lineHeight(_ font: NSFont) -> CGFloat {
-        font.ascender - font.descender + font.leading
+/// What a request is: its name in the header, its symbol and its tile's color.
+struct RequestKind {
+    let title: String
+    let symbol: String
+    let tile: TileColor
+
+    init(_ prompt: Prompt, risk: RiskDisplay? = nil) {
+        switch prompt {
+        case .permission(let permission):
+            if permission.blocked != nil {
+                self.init(title: "Auto mode blocked this", symbol: "exclamationmark.shield.fill", tile: .risk(risk?.look.tint ?? .orange))
+            } else {
+                self.init(title: "Permission request", symbol: "hand.raised.fill", tile: .paprika)
+            }
+        case .question:
+            self.init(title: "Question", symbol: "questionmark.bubble.fill", tile: .violet)
+        case .needs:
+            self.init(title: "Needs you", symbol: NeedsStyle.symbol, tile: .teal)
+        case .input(let input):
+            self.init(title: input.secret ? "Secret" : "Input", symbol: input.secret ? "key.fill" : "character.cursor.ibeam", tile: .blue)
+        case .notify(let notify):
+            switch notify.level {
+            case .info: self.init(title: "Notification", symbol: "bell.fill", tile: .graphite)
+            case .success: self.init(title: "Done", symbol: "checkmark", tile: .green)
+            case .warning: self.init(title: "Warning", symbol: "exclamationmark.triangle.fill", tile: .orange)
+            case .error: self.init(title: "Error", symbol: "xmark.octagon.fill", tile: .red)
+            }
+        }
+    }
+
+    init(title: String, symbol: String, tile: TileColor) {
+        self.title = title
+        self.symbol = symbol
+        self.tile = tile
+    }
+}
+
+/// The panel's header: the kind's tile, the kind and the session, then the queue
+/// counter and the close key.
+struct PanelHeader: View {
+    @ObservedObject var item: Item
+    @ObservedObject var coordinator: Coordinator
+    var risk: RiskDisplay?
+
+    var body: some View {
+        let kind = RequestKind(item.request.prompt, risk: risk)
+        let session = item.request.session
+        HStack(spacing: 10) {
+            KindTile(symbol: kind.symbol, color: kind.tile)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.lateEntryID == nil || coordinator.historyPreview != nil ? kind.title : "\(kind.title), timed out")
+                    .font(TypeScale.label)
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(1)
+                Text(session.displayName)
+                    .font(TypeScale.headline)
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .help([session.displayName, session.cwd, session.id.map { "Session \($0)" }].compactMap { $0 }.joined(separator: "\n"))
+            Spacer(minLength: 12)
+            controls
+        }
+        .padding(.horizontal, 14)
+        .frame(height: Spacing.headerHeight)
+        .background(Palette.bar)
     }
 
     @ViewBuilder private var controls: some View {
@@ -226,9 +236,9 @@ struct Header: View {
         case .late(let ended):
             Text(ended)
                 .fixedSize()
-                .font(.system(size: 11, weight: .medium))
+                .font(TypeScale.captionMedium)
                 .monospacedDigit()
-                .foregroundStyle(Ink.secondary)
+                .foregroundStyle(Palette.secondary)
         case .ended:
             EmptyView()
         case nil:
@@ -240,47 +250,70 @@ struct Header: View {
         if coordinator.items.count > 1 {
             Text("1 of \(coordinator.items.count)")
                 .fixedSize()
-                .font(.system(size: 11, weight: .medium))
+                .font(TypeScale.captionMedium)
                 .monospacedDigit()
-                .foregroundStyle(Ink.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(Color.primary.opacity(0.07)))
+                .foregroundStyle(Palette.secondary)
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).fill(Palette.hover))
                 .help("Older requests show first; the rest wait below")
-        }
-        if item.timeLimit != nil {
-            TimeLimit(item: item, coordinator: coordinator)
         }
         Button { coordinator.perform(.dismiss) } label: {
             HStack(spacing: 5) {
                 Keycap(shortcut: coordinator.keymap[.dismiss])
                 Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
             }
-            .foregroundStyle(Ink.secondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+            .foregroundStyle(Palette.secondary)
+            .padding(.leading, 4)
+            .padding(.trailing, 7)
+            .frame(height: 24)
+            .background(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).fill(Palette.hover))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(item.closedEntry != nil ? "Close" : item.isNeeds ? "Not now: it stays open in the menu bar" : "Dismiss without answering")
     }
 }
 
-extension VerticalAlignment {
-    /// The panel header's text lines, which its kind symbol centers on.
-    private enum HeaderText: AlignmentID {
-        static func defaultValue(in dimensions: ViewDimensions) -> CGFloat { dimensions[VerticalAlignment.center] }
+/// The clock's state at one moment: running, paused while a note is typed, waiting for
+/// the user once they started answering, or shown on their iPhone.
+enum ClockState {
+    case running(remaining: TimeInterval, fraction: Double)
+    case paused(remaining: TimeInterval, fraction: Double)
+    case waitsUpTo(remaining: TimeInterval)
+    case noLimit
+    case viewing(phone: String)
+    case none
+
+    @MainActor
+    init(item: Item, coordinator: Coordinator, now: Date) {
+        // Every second the clock was given: its limit and each More time.
+        let total = max(1, item.grantedSeconds > 0 ? item.grantedSeconds : item.timeLimit ?? 60)
+        if item.engaged && item.deadline == nil {
+            self = .noLimit
+        } else if coordinator.isViewing(item), let pause = item.viewing {
+            self = .viewing(phone: pause.phoneName)
+        } else if let deadline = item.deadline {
+            let remaining = deadline.timeIntervalSince(now)
+            self = item.engaged ? .waitsUpTo(remaining: remaining) : .running(remaining: remaining, fraction: remaining / total)
+        } else if let remaining = item.pausedRemaining {
+            self = .paused(remaining: remaining, fraction: remaining / total)
+        } else {
+            self = .none
+        }
     }
 
-    static let headerText = VerticalAlignment(HeaderText.self)
+    /// The last seconds, when the clock turns orange.
+    var urgent: Bool {
+        if case .running(let remaining, _) = self { return remaining <= TimeLimit.urgentSeconds }
+        return false
+    }
 }
 
-/// Time left to answer, and the "more time" button. Paused while typing a note, and
-/// stopped once the user started answering the request: it then waits for them, up to
-/// the caller's hard limit when it has one ("Waits up to 29:40").
-struct TimeLimit: View {
-    @ObservedObject var item: Item
-    @ObservedObject var coordinator: Coordinator
+/// Helpers for the clock in the status bar and in the risk header.
+enum TimeLimit {
+    /// The clock turns orange for the last this many seconds.
+    static let urgentSeconds: TimeInterval = 15
 
     /// What happens when the clock runs out, for the clock's tooltip.
     static func runsOutText(_ request: StewRequest) -> String {
@@ -290,66 +323,11 @@ struct TimeLimit: View {
             : "When this runs out, \(agent.name) is told you did not respond in time"
     }
 
-    var body: some View {
-        HStack(spacing: 6) {
-            Group {
-                if item.engaged && item.deadline == nil {
-                    Text("No time limit").foregroundStyle(Ink.secondary)
-                } else if coordinator.isViewing(item), let pause = item.viewing {
-                    HStack(spacing: 3) {
-                        Image(systemName: LinkPresentation.viewingSymbol)
-                        Text(LinkPresentation.viewingOn(pause.phoneName))
-                    }
-                    .foregroundStyle(Ink.secondary)
-                } else if let deadline = item.deadline {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        let remaining = deadline.timeIntervalSince(context.date)
-                        Self.reserved(item.engaged ? "Waits up to " : "") {
-                            Text(item.engaged ? "Waits up to \(Self.format(remaining))" : Self.format(remaining))
-                                .foregroundStyle(remaining <= 30 ? Tone.orange.color : Ink.secondary)
-                        }
-                    }
-                } else if let remaining = item.pausedRemaining {
-                    Self.reserved("Paused ") {
-                        Text("Paused \(Self.format(remaining))").foregroundStyle(Ink.secondary)
-                    }
-                }
-            }
-            .font(.system(size: 11, weight: .medium))
-            .monospacedDigit()
-            .fixedSize()
-            .help(helpText)
-            if !item.engaged {
-                Button { coordinator.perform(.extend) } label: {
-                    HStack(spacing: 4) {
-                        Text(Self.extendLabel(coordinator.config.extendBy)).font(.system(size: 11, weight: .medium))
-                        Keycap(shortcut: coordinator.keymap[.extend])
-                    }
-                    .foregroundStyle(Ink.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
-                    .fixedSize()
-                }
-                .buttonStyle(.plain)
-                .help("More time")
-            }
-        }
-    }
-
-    private var helpText: String {
-        guard item.engaged else { return Self.runsOutText(item.request) }
+    @MainActor
+    static func helpText(_ item: Item) -> String {
+        guard item.engaged else { return runsOutText(item.request) }
         guard item.deadline != nil else { return "You started answering, so this waits for you" }
         return "You started answering, so this waits for you, up to the longest the caller can wait"
-    }
-
-    /// The clock in the width of its widest value, its digits at the trailing edge, so
-    /// going from 10:00 to 9:59 moves neither the counter beside it nor the title.
-    static func reserved<Clock: View>(_ prefix: String, @ViewBuilder clock: () -> Clock) -> some View {
-        ZStack(alignment: .trailing) {
-            Text(prefix + "00:00").hidden()
-            clock()
-        }
     }
 
     static func format(_ seconds: TimeInterval) -> String {
@@ -360,133 +338,208 @@ struct TimeLimit: View {
     static func extendLabel(_ seconds: Double) -> String {
         seconds >= 60 ? "+\(Int(seconds / 60)) min" : "+\(Int(seconds)) s"
     }
+
+    /// The clock's text in the width of its widest value, its digits at the trailing
+    /// edge, so going from 10:00 to 9:59 moves nothing beside it.
+    static func reserved<Clock: View>(_ prefix: String, @ViewBuilder clock: () -> Clock) -> some View {
+        ZStack(alignment: .leading) {
+            Text(prefix + "00:00").hidden()
+            clock()
+        }
+    }
 }
 
-struct Keycap: View {
-    let shortcut: Shortcut
-    var onTint = false
+/// The clock in the status bar: a ring that drains, the time left in tabular digits,
+/// and More time with its key.
+struct CompactClock: View {
+    @ObservedObject var item: Item
+    @ObservedObject var coordinator: Coordinator
 
     var body: some View {
-        ShortcutLabel(shortcut: shortcut)
-            .font(.system(size: 11, weight: .medium, design: .rounded))
-            .monospacedDigit()
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1.5)
-            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(onTint ? Color.white.opacity(0.22) : Color.primary.opacity(0.08)))
+        HStack(spacing: 10) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let state = ClockState(item: item, coordinator: coordinator, now: context.date)
+                label(state)
+                    .font(TypeScale.captionMedium)
+                    .monospacedDigit()
+                    .fixedSize()
+            }
+            .help(TimeLimit.helpText(item))
+            if !item.engaged {
+                MoreTimeButton(coordinator: coordinator)
+            }
+        }
+    }
+
+    @ViewBuilder private func label(_ state: ClockState) -> some View {
+        switch state {
+        case .running(let remaining, let fraction):
+            HStack(spacing: 6) {
+                CountdownRing(fraction: fraction, urgent: state.urgent)
+                TimeLimit.reserved("") {
+                    Text(TimeLimit.format(remaining)).foregroundStyle(state.urgent ? Tone.orange.color : Palette.secondary)
+                }
+            }
+        case .paused(let remaining, let fraction):
+            HStack(spacing: 6) {
+                CountdownRing(fraction: fraction)
+                TimeLimit.reserved("Paused ") {
+                    Text("Paused \(TimeLimit.format(remaining))").foregroundStyle(Palette.secondary)
+                }
+            }
+        case .waitsUpTo(let remaining):
+            TimeLimit.reserved("Waits up to ") {
+                Text("Waits up to \(TimeLimit.format(remaining))").foregroundStyle(Palette.secondary)
+            }
+        case .noLimit:
+            Text("No time limit").foregroundStyle(Palette.secondary)
+        case .viewing(let phone):
+            HStack(spacing: 4) {
+                Image(systemName: LinkPresentation.viewingSymbol)
+                Text(LinkPresentation.viewingOn(phone))
+            }
+            .foregroundStyle(Palette.secondary)
+        case .none:
+            EmptyView()
+        }
+    }
+}
+
+/// More time and its key: the one form in the status bar and in the risk header.
+struct MoreTimeButton: View {
+    @ObservedObject var coordinator: Coordinator
+    /// In the risk header: a capsule tinted with the level.
+    var tint: RiskBannerLook.Tint? = nil
+
+    var body: some View {
+        Button { coordinator.perform(.extend) } label: {
+            HStack(spacing: 5) {
+                Text("More time")
+                Keycap(shortcut: coordinator.keymap[.extend])
+            }
+        }
+        .buttonStyle(MoreTimeStyle(tint: tint))
+        .help("Adds \(TimeLimit.extendLabel(coordinator.config.extendBy).dropFirst())")
+    }
+}
+
+private struct MoreTimeStyle: ButtonStyle {
+    let tint: RiskBannerLook.Tint?
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(TypeScale.captionMedium)
+            .foregroundStyle(tint?.ink ?? Palette.text)
+            .padding(.leading, 8)
+            .padding(.trailing, 4)
+            .frame(height: 22)
+            .background(
+                RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
+                    .fill(tint.map { $0.washColor } ?? (configuration.isPressed ? Palette.hover : Color.clear))
+            )
+            .overlay(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).fill(configuration.isPressed ? Palette.hover : .clear))
+            .contentShape(Rectangle())
             .fixedSize()
     }
 }
 
-struct ActionButton: View {
-    let title: String
-    let shortcut: Shortcut
-    var prominent = false
-    var tint: Color = .accentColor
-    let action: () -> Void
+/// The clock in the risk header: the time left large, More time under it. States other
+/// than a running clock show as their line of text.
+struct LargeClock: View {
+    @ObservedObject var item: Item
+    @ObservedObject var coordinator: Coordinator
+    let tint: RiskBannerLook.Tint
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 7) {
-                Text(title)
-                    .font(.system(size: 13, weight: prominent ? .semibold : .medium))
-                    .lineLimit(1)
-                    .fixedSize()
-                Keycap(shortcut: shortcut, onTint: prominent)
-            }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .foregroundStyle(prominent ? Color.white : Color.primary)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(prominent ? tint : Color.primary.opacity(0.07)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-struct SectionLabel: View {
-    let text: String
-
-    var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 10, weight: .semibold))
-            .tracking(0.6)
-            .foregroundStyle(Ink.secondary)
-    }
-}
-
-struct CommandBox: View {
-    let command: String
-    /// The part the risk check found risky, marked where it sits in the command.
-    var highlight: String? = nil
-    /// The risk banner's color, so the mark matches it.
-    var highlightTint: Color = Tone.orange.color
-    /// Colors the command as shell. Off for code and for another tool's input.
-    var shell = true
-    /// Off inside a section that scrolls as a whole, so a long command does not scroll
-    /// inside the scrolling section.
-    var scrolls = true
-    @State private var revealed = false
-    @Environment(\.panelTextWidth) private var textWidth
-
-    var body: some View {
-        let hasSecrets = CommandText.hasSecrets(command)
-        let shown = hasSecrets && !revealed ? CommandText.masked(command) : command
-        VStack(alignment: .trailing, spacing: 4) {
-            box(shown)
-            if hasSecrets {
-                Button(revealed ? "Hide secrets" : "Show secrets") { revealed.toggle() }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Ink.secondary)
-            }
-        }
-    }
-
-    /// The command as one text, or split around the diffs in it: a Codex patch or a
-    /// unified diff shows as a diff, the rest as text.
-    private func box(_ command: String) -> some View {
-        let content = CodeLines(segments: DiffText.segments(command), styled: styled(command), wraps: true)
-            .padding(.vertical, 8)
-        return Group {
-            // Monospaced glyphs are 0.6 of the font size; the box has 10 pt padding each side.
-            if scrolls && LongText.estimatedLines(command, perLine: Int((textWidth - 20) / 7.2)) > 12 {
-                // Diff rows and blank lines that take no row can leave less than the
-                // estimate: the box then hugs its content rather than leaving a gap.
-                CappedHeight(limit: 220) { ScrollView { content } }
-            } else {
-                content.fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(Surface.commandBoxAlpha)))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
-    /// The command with its shell syntax colored, and every place the risky part
-    /// appears marked under those colors. With secrets hidden the risky part may not
-    /// match; then nothing is marked.
-    private func styled(_ command: String) -> AttributedString {
-        var attributed = AttributedString(command)
-        if shell {
-            for token in ShellSyntax.tokens(in: command) {
-                guard let range = Range(token.range, in: attributed) else { continue }
-                switch token.kind {
-                case .command:
-                    attributed[range].font = .system(size: 12, weight: .semibold, design: .monospaced)
-                case .operator, .comment:
-                    attributed[range].foregroundColor = Ink.secondary
-                default:
-                    if let tone = token.kind.tone { attributed[range].foregroundColor = tone.color }
+        VStack(alignment: .trailing, spacing: 6) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let state = ClockState(item: item, coordinator: coordinator, now: context.date)
+                ZStack(alignment: .trailing) {
+                    Text("00:00").font(TypeScale.clock).hidden()
+                    switch state {
+                    case .running(let remaining, _):
+                        Text(TimeLimit.format(remaining))
+                            .font(TypeScale.clock)
+                            .foregroundStyle(state.urgent ? Tone.orange.color : Palette.text)
+                    case .paused(let remaining, _):
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text(TimeLimit.format(remaining)).font(TypeScale.clock).foregroundStyle(Palette.secondary)
+                        }
+                    default:
+                        CompactClockText(state: state)
+                    }
                 }
+                .padding(.top, -4)
+                .help(TimeLimit.helpText(item))
+            }
+            if !item.engaged {
+                MoreTimeButton(coordinator: coordinator, tint: tint)
             }
         }
-        guard let highlight, !highlight.isEmpty else { return attributed }
-        var searchStart = attributed.startIndex
-        while searchStart < attributed.endIndex,
-              let range = attributed[searchStart...].range(of: highlight) {
-            attributed[range].backgroundColor = highlightTint.opacity(Surface.riskMarkAlpha)
-            searchStart = range.upperBound
+        .fixedSize()
+    }
+}
+
+/// The clock's line of text where there is no time to count down.
+private struct CompactClockText: View {
+    let state: ClockState
+
+    var body: some View {
+        Group {
+            switch state {
+            case .waitsUpTo(let remaining): Text("Waits up to \(TimeLimit.format(remaining))")
+            case .noLimit: Text("No time limit")
+            case .viewing(let phone):
+                HStack(spacing: 4) {
+                    Image(systemName: LinkPresentation.viewingSymbol)
+                    Text(LinkPresentation.viewingOn(phone))
+                }
+            default: EmptyView()
+            }
         }
-        return attributed
+        .font(TypeScale.captionMedium)
+        .monospacedDigit()
+        .foregroundStyle(Palette.secondary)
+    }
+}
+
+/// How the panel shows the risk of a call: for a blocked call or a check that warns,
+/// the large risk header; for the rest, a Risk check row.
+struct RiskDisplay {
+    let look: RiskBannerLook
+    /// The large word: the severity's name, or what is known without one.
+    let word: String
+    let severity: Severity?
+
+    /// The large risk header's content, or nil when the call gets the row instead.
+    @MainActor
+    static func header(for item: Item) -> RiskDisplay? {
+        switch item.risk {
+        case .blocked(let blocked):
+            let look = RiskBannerLook.blocked(explanation: blocked.explanation, hardDeny: blocked.hardDeny, explaining: item.explaining)
+            let severity = blocked.explanation?.severity
+            let word = severity?.label ?? (look.mark == .spinner ? "Checking" : "Blocked")
+            return RiskDisplay(look: look, word: word, severity: severity)
+        case .done(let assessment):
+            let look = RiskBannerLook.checked(assessment, hardDeny: item.isHardDeny)
+            guard look.mark == .warning || look.mark == .stop else { return nil }
+            let word = assessment.severity?.label ?? (assessment.verdict == .hardDeny ? "Never allowed" : "Would block")
+            return RiskDisplay(look: look, word: word, severity: assessment.severity)
+        case .off, .checking, .failed:
+            return nil
+        }
+    }
+}
+
+extension RiskBannerLook.Mark {
+    /// The mark's symbol, or nil for the spinner.
+    var symbol: String? {
+        switch self {
+        case .spinner: nil
+        case .check: "checkmark"
+        case .warning: "exclamationmark.triangle.fill"
+        case .stop: "xmark.octagon.fill"
+        }
     }
 }
 
@@ -534,6 +587,9 @@ struct CappedScroll<Content: View>: View {
             }
             .scrollIndicators(.visible)
         }
+        // A scroll view has no baseline of its own: the first line's, so the label of
+        // an inspector row lines up with it. The rows it holds start with 12 pt text.
+        .alignmentGuide(.firstTextBaseline) { _ in NSFont.systemFont(ofSize: 12).ascender.rounded() + 1 }
         .onPreferenceChange(ContentHeightKey.self) { height in scrolls = height > limit }
     }
 }
@@ -546,215 +602,19 @@ private struct ContentHeightKey: PreferenceKey {
     }
 }
 
-/// A command or code block's lines: text, and diffs drawn as a diff, one row per line,
-/// removed lines tinted red, added lines green, and each file as a heading in place of
-/// the patch's own markers. Rows reach the box's edges; the box adds the vertical
-/// padding.
-struct CodeLines: View {
-    let segments: [CodeSegment]
-    /// The whole text with its colors, which each text segment takes its slice of.
-    let styled: AttributedString
-    /// Long lines wrap in the command box; a question's preview keeps them whole.
-    let wraps: Bool
-    var size: CGFloat = 12
+/// Inspector rows in the panel: the label column, then values as wide as what is left,
+/// which long text estimates its lines from.
+struct PanelRows<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.panelTextWidth) private var textWidth
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(shownSegments.enumerated()), id: \.offset) { index, segment in
-                switch segment {
-                case .text(let text):
-                    Text(slice(text))
-                        .font(.system(size: size, design: .monospaced))
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: !wraps, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 2)
-                case .diff(let lines):
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(lines.enumerated()), id: \.offset) { lineIndex, line in
-                            row(line, first: index == 0 && lineIndex == 0)
-                        }
-                    }
-                    .textSelection(.enabled)
-                }
-            }
-        }
-    }
-
-    /// Blank lines between a diff and the text around it take no row.
-    private var shownSegments: [CodeSegment] {
-        let kept = segments.filter { segment in
-            guard case .text(let text) = segment else { return true }
-            return !text.allSatisfy(\.isWhitespace)
-        }
-        return kept.isEmpty ? segments : kept
-    }
-
-    private func slice(_ text: Substring) -> AttributedString {
-        guard let range = Range(text.startIndex..<text.endIndex, in: styled) else { return AttributedString(text) }
-        return AttributedString(styled[range])
-    }
-
-    @ViewBuilder private func row(_ line: PatchLine, first: Bool) -> some View {
-        switch line {
-        case .file(let verb, let path):
-            HStack(spacing: 6) {
-                Text(verb).foregroundStyle(Ink.secondary)
-                Text(path).fontWeight(.semibold)
-            }
-            .font(.system(size: size - 1))
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.top, first ? 0 : 8)
-            .padding(.bottom, 3)
-        case .hunk(let text):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(" ").frame(width: 8, alignment: .leading)
-                Text(text).fixedSize(horizontal: !wraps, vertical: true)
-            }
-            .font(.system(size: size, design: .monospaced))
-            .foregroundStyle(Ink.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 1)
-        case .removed(let text), .added(let text), .context(let text):
-            let tone: Color? = switch line {
-            case .removed: Tone.red.color
-            case .added: Tone.green.color
-            default: nil
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(line.marker)
-                    .foregroundStyle(tone ?? Ink.secondary)
-                    .frame(width: 8, alignment: .leading)
-                Text(text)
-                    .fixedSize(horizontal: !wraps, vertical: true)
-            }
-            .font(.system(size: size, design: .monospaced))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 1)
-            .background(tone.map { $0.opacity(0.14) } ?? .clear)
-        }
+        VStack(alignment: .leading, spacing: Spacing.row) { content }
+            .environment(\.panelTextWidth, textWidth - Spacing.labelColumn - 10)
     }
 }
 
-struct RiskBanner: View {
-    let state: RiskState
-    /// stew's own check of a blocked call is still running.
-    var explaining = false
-    /// The command the risky part comes from.
-    var command: String? = nil
-    /// The agent that retries an approved blocked call.
-    var agent: CodingAgent = .claudeCode
-    /// The running check uses stew's default rules, so the banner must not name the
-    /// user's auto mode rules.
-    var checkUsesDefaultRules = false
-
-    var body: some View {
-        switch state {
-        case .off:
-            EmptyView()
-        case .checking:
-            banner(tint: Ink.secondary, symbol: nil, title: RiskWording.checking(defaultRules: checkUsesDefaultRules), detail: nil)
-        case .failed(let reason):
-            banner(tint: Ink.secondary, symbol: "questionmark.diamond", title: "Risk check unavailable", detail: reason)
-        case .blocked(let blocked):
-            let look = RiskBannerLook.blocked(explanation: blocked.explanation, hardDeny: blocked.hardDeny, explaining: explaining)
-            let retry = blocked.hardDeny
-                ? "This rule blocks even when you ask. Approving lets \(agent.name) retry this exact call once."
-                : "Approving lets \(agent.name) retry this exact call once."
-            let title = "Auto mode blocked this"
-            if let explanation = blocked.explanation {
-                banner(
-                    look: look, title: title, category: blocked.category, detail: explanation.summary, severity: explanation.severity,
-                    reversibility: explanation.reversibilityLine, riskyPart: RiskCheck.partToPoint(explanation.riskyPart, in: command), footnote: retry
-                )
-            } else {
-                banner(look: look, title: title, category: blocked.category, detail: retry, footnote: explaining ? "Checking what in this call is risky…" : nil)
-            }
-        case .done(let assessment):
-            let look = RiskBannerLook.checked(assessment)
-            let base = RiskWording.verdict(assessment.verdict, defaultRules: assessment.usesDefaultRules)
-            banner(look: look, title: base, category: assessment.ruleName, detail: assessment.summary, severity: assessment.severity, reversibility: assessment.reversibilityLine, riskyPart: RiskCheck.partToPoint(assessment.riskyPart, in: command))
-        }
-    }
-
-    private func banner(look: RiskBannerLook, title: String, category: String? = nil, detail: String?, severity: Severity? = nil, reversibility: String? = nil, riskyPart: String? = nil, footnote: String? = nil) -> some View {
-        banner(tint: look.tint.color, symbol: look.mark.symbol, title: title, category: category, detail: detail, severity: severity, reversibility: reversibility, riskyPart: riskyPart, footnote: footnote)
-    }
-
-    /// The verdict and the severity share the top row, the severity at the banner's
-    /// trailing edge; the rule or category that decided it gets its own line, so a long
-    /// name never wraps beside the severity.
-    private func banner(tint: Color, symbol: String?, title: String, category: String? = nil, detail: String?, severity: Severity? = nil, reversibility: String? = nil, riskyPart: String? = nil, footnote: String? = nil) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Group {
-                if let symbol {
-                    Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
-                } else {
-                    ProgressView().controlSize(.mini)
-                }
-            }
-            .foregroundStyle(tint)
-            .frame(width: 14)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(title).font(.system(size: 12, weight: .semibold))
-                    Spacer(minLength: 0)
-                    if let severity { SeverityPill(severity: severity) }
-                }
-                if let category, !category.isEmpty {
-                    Text(category)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Ink.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .lineLimit(2)
-                        .padding(.bottom, 2)
-                }
-                if let detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.primary.opacity(0.8))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .lineLimit(5)
-                }
-                if let riskyPart {
-                    Text(riskyPart)
-                        .font(.system(size: 11, design: .monospaced))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(tint.opacity(0.18)))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .lineLimit(3)
-                        .padding(.vertical, 2)
-                }
-                if let reversibility {
-                    Text(reversibility)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Ink.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .lineLimit(2)
-                }
-                if let footnote {
-                    Text(footnote)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Ink.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .lineLimit(2)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tint.opacity(0.12)))
-    }
-}
-
+/// The note to the agent, or the answer typed for Other.
 struct ReplyEditor: View {
     @ObservedObject var coordinator: Coordinator
     let placeholder: String
@@ -763,10 +623,11 @@ struct ReplyEditor: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 5) {
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $coordinator.draft)
-                    .font(.system(size: 13))
+                    .font(TypeScale.body)
+                    .foregroundStyle(Palette.text)
                     .scrollContentBackground(.hidden)
                     .focused($focused)
                     .onKeyPress(.escape) {
@@ -775,19 +636,16 @@ struct ReplyEditor: View {
                     }
                 if coordinator.draft.isEmpty {
                     Text(placeholder)
-                        .font(.system(size: 13))
-                        .foregroundStyle(.tertiary)
+                        .font(TypeScale.body)
+                        .foregroundStyle(Palette.tertiary)
                         .padding(.leading, 5)
                         .allowsHitTesting(false)
                 }
             }
             .frame(height: 64)
             .padding(6)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.accentColor.opacity(0.6)))
-            hint
-                .font(.system(size: 11))
-                .foregroundStyle(Ink.secondary)
+            .modifier(FieldSurface(focused: true))
+            Hint(hint)
         }
         .onAppear { if interactive { focused = true } }
     }
@@ -798,39 +656,32 @@ struct PermissionBody: View {
     @ObservedObject var item: Item
     @ObservedObject var coordinator: Coordinator
     var interactive: Bool
+    var risk: RiskDisplay?
 
     var body: some View {
         let keymap = coordinator.keymap
         let agent = item.request.session.codingAgent
         let strongApprove = coordinator.needsStrongApprove(item)
         let approveShortcut = strongApprove ? keymap[.approve].adding(keymap.hardDenyExtra) : keymap[.approve]
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                SectionLabel(text: "\(agent.name) wants to")
-                Text(permission.action)
-                    .font(.system(size: 15, weight: .semibold))
-                    .lineLimit(4)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .help(permission.action)
+        VStack(alignment: .leading, spacing: Spacing.block) {
+            Text(permission.action)
+                .font(TypeScale.title)
+                .foregroundStyle(Palette.text)
+                .lineLimit(4)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(permission.action)
+            if risk != nil, let summary = assessment?.summary, !summary.isEmpty {
+                LongText(text: summary, maxLines: 5)
             }
-            RiskBanner(
-                state: item.risk, explaining: item.explaining, command: permission.command, agent: agent,
-                checkUsesDefaultRules: item.checkUsesDefaultRules
-            )
             if let command = permission.command, !command.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    SectionLabel(text: permission.commandLabel)
-                    CommandBox(
-                        command: command, highlight: RiskCheck.partToPoint(item.risk.riskyPart, in: command),
-                        highlightTint: item.risk.look(explaining: item.explaining)?.tint.color ?? Tone.orange.color,
-                        shell: permission.commandIsShell
-                    )
-                }
+                CommandBox(
+                    command: command, label: permission.commandLabel,
+                    highlight: RiskCheck.partToPoint(item.risk.riskyPart, in: command),
+                    highlightTint: highlightTint,
+                    shell: permission.commandIsShell
+                )
             }
-            VStack(alignment: .leading, spacing: 4) {
-                SectionLabel(text: item.blocked == nil ? "Why" : "\(agent.name)'s last message")
-                LongText(text: permission.reason, maxLines: 6)
-            }
+            PanelRows { rows(agent: agent) }
             if coordinator.textMode {
                 ReplyEditor(
                     coordinator: coordinator,
@@ -842,20 +693,139 @@ struct PermissionBody: View {
             if coordinator.grantMode, let blocked = item.blocked {
                 GrantPicker(blocked: blocked, coordinator: coordinator)
             } else if coordinator.showsButtons {
-            HStack(spacing: 8) {
-                ActionButton(title: "Deny", shortcut: keymap[.deny]) { coordinator.perform(.deny) }
-                ActionButton(title: "Note", shortcut: keymap[.other]) { coordinator.perform(.other) }
-                if let blocked = item.blocked, !blocked.grantScopes.isEmpty {
-                    ActionButton(title: "Allow more…", shortcut: keymap[.grant]) { coordinator.perform(.grant) }
+                HStack(spacing: 8) {
+                    ActionButton(title: "Deny", shortcut: keymap[.deny]) { coordinator.perform(.deny) }
+                    ActionButton(title: "Note", shortcut: keymap[.other]) { coordinator.perform(.other) }
+                    if let blocked = item.blocked, !blocked.grantScopes.isEmpty {
+                        ActionButton(title: "Allow more…", shortcut: keymap[.grant]) { coordinator.perform(.grant) }
+                    }
+                    Spacer(minLength: 8)
+                    ActionButton(
+                        title: strongApprove ? "Approve anyway" : "Approve",
+                        shortcut: approveShortcut,
+                        role: approveRole(strong: strongApprove)
+                    ) { coordinator.perform(.approve) }
                 }
-                Spacer()
-                ActionButton(
-                    title: strongApprove ? "Approve anyway" : "Approve",
-                    shortcut: approveShortcut,
-                    prominent: true,
-                    tint: strongApprove ? Tone.red.color : .accentColor
-                ) { coordinator.perform(.approve) }
             }
+        }
+    }
+
+    /// The risk check's result, or the explanation of a blocked call.
+    private var assessment: RiskAssessment? {
+        switch item.risk {
+        case .done(let assessment): assessment
+        case .blocked(let blocked): blocked.explanation
+        case .off, .checking, .failed: nil
+        }
+    }
+
+    private var highlightTint: RiskBannerLook.Tint {
+        if let risk { return risk.look.tint }
+        if case .done(let assessment) = item.risk { return RiskBannerLook.checked(assessment).tint }
+        return .orange
+    }
+
+    /// Approve is the loudest button unless the risk is high or critical: then it is
+    /// tinted, so the warning stays the loudest thing on the panel.
+    private func approveRole(strong: Bool) -> PanelButtonStyle.Role {
+        if let tint = risk?.look.tint, tint == .orange || tint == .red { return .caution(tint) }
+        return strong ? .caution(.red) : .primary
+    }
+
+    @ViewBuilder private func rows(agent: CodingAgent) -> some View {
+        if risk != nil {
+            riskRows(agent: agent)
+        } else {
+            InspectorRow(label: "Why") { LongText(text: permission.reason, size: 12, maxLines: 6) }
+            riskCheckRow
+        }
+    }
+
+    /// A blocked or risky call: what decided it, how reversible it is, the agent's
+    /// reason, and what approving does.
+    @ViewBuilder private func riskRows(agent: CodingAgent) -> some View {
+        switch item.risk {
+        case .blocked(let blocked):
+            if let category = blocked.category, !category.isEmpty {
+                InspectorRow(label: "Rule") { Text(category).fixedSize(horizontal: false, vertical: true).lineLimit(3) }
+            }
+            if blocked.explanation == nil, item.explaining {
+                InspectorRow(label: "Risk check") {
+                    Text("Checking what in this call is risky…").foregroundStyle(Palette.secondary)
+                }
+            }
+            if let reversibility = blocked.explanation?.reversibilityLine {
+                InspectorRow(label: "Reversibility") { Text(reversibility).fixedSize(horizontal: false, vertical: true).lineLimit(3) }
+            }
+            InspectorRow(label: "Last message") { LongText(text: permission.reason, size: 12, secondary: true, maxLines: 6) }
+            InspectorRow(label: "If approved") {
+                Text(blocked.hardDeny
+                    ? "This rule blocks even when you ask. \(agent.name) retries this exact call once."
+                    : "\(agent.name) retries this exact call once.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case .done(let assessment):
+            InspectorRow(label: "Risk check") {
+                Text(RiskWording.verdict(assessment.verdict, defaultRules: assessment.usesDefaultRules))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let rule = assessment.ruleName {
+                InspectorRow(label: "Rule") { Text(rule).fixedSize(horizontal: false, vertical: true).lineLimit(3) }
+            }
+            if let reversibility = assessment.reversibilityLine {
+                InspectorRow(label: "Reversibility") { Text(reversibility).fixedSize(horizontal: false, vertical: true).lineLimit(3) }
+            }
+            InspectorRow(label: "Why") { LongText(text: permission.reason, size: 12, maxLines: 6) }
+        case .off, .checking, .failed:
+            EmptyView()
+        }
+    }
+
+    /// The risk check of a call that does not warn: its level and verdict, what it found
+    /// and how reversible it is; or that it runs, or could not run.
+    @ViewBuilder private var riskCheckRow: some View {
+        switch item.risk {
+        case .off, .blocked:
+            EmptyView()
+        case .checking:
+            InspectorRow(label: "Risk check") {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    ProgressView().controlSize(.mini).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+                    Text(RiskWording.checking(defaultRules: item.checkUsesDefaultRules)).foregroundStyle(Palette.secondary)
+                }
+            }
+        case .failed(let reason):
+            InspectorRow(label: "Risk check") {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Unavailable")
+                    Text(reason).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true).lineLimit(3)
+                }
+            }
+        case .done(let assessment):
+            InspectorRow(label: "Risk check") {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        if let severity = assessment.severity {
+                            SeverityPill(severity: severity)
+                        } else if let symbol = RiskBannerLook.checked(assessment).mark.symbol {
+                            Image(systemName: symbol)
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(RiskBannerLook.checked(assessment).tint.ink)
+                        }
+                        Text(RiskWording.verdict(assessment.verdict, defaultRules: assessment.usesDefaultRules))
+                            .foregroundStyle(Palette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let rule = assessment.ruleName {
+                        Text(rule).foregroundStyle(Palette.secondary).lineLimit(2)
+                    }
+                    if !assessment.summary.isEmpty {
+                        Text(assessment.summary).fixedSize(horizontal: false, vertical: true).lineLimit(5)
+                    }
+                    if let reversibility = assessment.reversibilityLine {
+                        Text(reversibility).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true).lineLimit(3)
+                    }
+                }
             }
         }
     }
@@ -871,38 +841,34 @@ struct GrantPicker: View {
         let scopes = blocked.grantScopes
         let selected = scopes.indices.contains(coordinator.grantSelection) ? scopes[coordinator.grantSelection] : scopes.first
         VStack(alignment: .leading, spacing: 10) {
-            Divider()
+            Hairline()
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    SectionLabel(text: "Allow without asking")
+                    Text("Allow without asking").font(TypeScale.headline).foregroundStyle(Palette.text)
                     Text("In \(URL(fileURLWithPath: blocked.projectRoot).lastPathComponent). This call runs too.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Ink.secondary)
+                        .font(TypeScale.callout)
+                        .foregroundStyle(Palette.secondary)
                 }
                 Spacer()
                 Button("Manage approvals…") { coordinator.openApprovals() }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Ink.secondary)
+                    .buttonStyle(BarButtonStyle())
             }
-            VStack(spacing: 6) {
+            GroupedList {
                 ForEach(Array(scopes.enumerated()), id: \.offset) { index, scope in
+                    if index > 0 { Hairline().padding(.leading, OptionRow.textInset) }
                     ScopeRow(scope: scope, shortcut: keymap.options[index], selected: index == coordinator.grantSelection) {
                         coordinator.choose(option: index)
                     }
                 }
             }
             if let selected {
-                Text(alwaysHint(selected))
-                    .font(.system(size: 11))
-                    .foregroundStyle(Ink.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Hint(alwaysHint(selected))
             }
             HStack(spacing: 8) {
                 ActionButton(title: "Back", shortcut: keymap[.grant]) { coordinator.perform(.grant) }
-                Spacer()
+                Spacer(minLength: 8)
                 ActionButton(title: "Always", shortcut: keymap[.approve].adding(keymap.hardDenyExtra)) { coordinator.perform(.grantAlways) }
-                ActionButton(title: "For 1 hour", shortcut: keymap[.approve], prominent: true) { coordinator.perform(.approve) }
+                ActionButton(title: "For 1 hour", shortcut: keymap[.approve], role: .primary) { coordinator.perform(.approve) }
             }
         }
     }
@@ -925,35 +891,33 @@ struct ScopeRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Keycap(shortcut: shortcut)
-                    .frame(width: 44, alignment: .leading)
+                    .frame(width: OptionRow.keyColumn, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                     switch scope.kind {
                     case .exact, .pattern:
                         Text(scope.value)
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(TypeScale.mono)
+                            .foregroundStyle(Palette.text)
                             .lineLimit(2)
                             .truncationMode(.middle)
                         Text(scope.kind == .exact ? "This command" : "Commands that start like this")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Ink.secondary)
+                            .font(TypeScale.caption)
+                            .foregroundStyle(Palette.secondary)
                     case .category:
-                        Text(scope.value).font(.system(size: 13, weight: .medium))
+                        Text(scope.value).font(TypeScale.bodyMedium).foregroundStyle(Palette.text)
                         Text("Anything auto mode blocks as this, any tool")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Ink.secondary)
+                            .font(TypeScale.caption)
+                            .foregroundStyle(Palette.secondary)
                     }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(selected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.045))
-            )
+            .background(selected ? Palette.selection : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -973,10 +937,11 @@ struct NotifyBody: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Spacing.block) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(notify.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(TypeScale.title)
+                    .foregroundStyle(Palette.text)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .help(notify.title)
@@ -986,18 +951,24 @@ struct NotifyBody: View {
             }
             HStack(spacing: 8) {
                 if let link = notify.link, let url = URL(string: link.url) {
-                    Link(link.title, destination: url)
-                        .font(.system(size: 13, weight: .medium))
-                        .help(link.url)
+                    Link(destination: url) {
+                        HStack(spacing: 4) {
+                            Text(link.title)
+                            Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .bold))
+                        }
+                    }
+                    .font(TypeScale.bodyMedium)
+                    .foregroundStyle(Palette.paprikaText)
+                    .help(link.url)
                 }
-                Spacer()
+                Spacer(minLength: 8)
                 if coordinator.showsButtons {
                     if notify.action == .installUpdate {
                         ActionButton(title: "Later", shortcut: coordinator.keymap[.dismiss]) {
                             coordinator.perform(.dismiss)
                         }
                     }
-                    ActionButton(title: approveTitle, shortcut: coordinator.keymap[.approve], prominent: true) {
+                    ActionButton(title: approveTitle, shortcut: coordinator.keymap[.approve], role: .primary) {
                         coordinator.perform(.approve)
                     }
                 }
@@ -1016,43 +987,22 @@ struct QuestionBody: View {
             let question = flow.current
             let keymap = coordinator.keymap
             let hasPreview = question.options.contains { $0.preview != nil }
-            VStack(alignment: .leading, spacing: 12) {
+            let highlighted = highlightedOption(flow)
+            VStack(alignment: .leading, spacing: Spacing.block) {
                 if flow.questions.count > 1 {
                     QuestionTabs(flow: flow) { coordinator.goToQuestion($0) }
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    LongText(text: question.question, size: 15, weight: .semibold, maxLines: 5)
+                LongText(text: question.question, size: 15, weight: .semibold, maxLines: 5)
+                VStack(alignment: .leading, spacing: 5) {
+                    GroupedList {
+                        CappedScroll(limit: Self.optionsHeight) { options(flow, highlighted: highlighted, hasPreview: hasPreview) }
+                    }
                     if question.multiSelect, coordinator.showsButtons {
-                        Text("Choose any, then \(keymap[.submit].text) to confirm.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Ink.secondary)
+                        Hint(Text("Choose any, then \(keymap[.submit].text) to confirm."))
                     }
                 }
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(spacing: 6) {
-                        ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
-                            OptionRow(
-                                option: option,
-                                shortcut: keymap.options[index],
-                                selected: flow.selections[flow.index].contains(index),
-                                multiSelect: question.multiSelect
-                            ) {
-                                coordinator.choose(option: index)
-                            }
-                            .onHover { inside in
-                                if inside { item.hoveredOption = index } else if item.hoveredOption == index { item.hoveredOption = nil }
-                            }
-                        }
-                        if coordinator.showsButtons || !(flow.otherText[flow.index] ?? "").isEmpty {
-                            OtherRow(shortcut: keymap[.other], text: flow.otherText[flow.index], active: coordinator.textMode) {
-                                coordinator.perform(.other)
-                            }
-                        }
-                    }
-                    .frame(width: hasPreview ? 300 : nil)
-                    if hasPreview {
-                        PreviewBox(content: previewContent(flow))
-                    }
+                if hasPreview {
+                    PreviewBox(content: previewContent(flow, index: highlighted))
                 }
                 if coordinator.textMode {
                     ReplyEditor(
@@ -1066,14 +1016,19 @@ struct QuestionBody: View {
                     Notice(.error, notice)
                 }
                 if flow.questions.count > 1 || question.multiSelect || coordinator.textMode {
+                    let submits = (question.multiSelect || coordinator.textMode) && coordinator.showsButtons
                     HStack(spacing: 8) {
                         if flow.questions.count > 1 {
                             ActionButton(title: "Back", shortcut: keymap[.previous]) { coordinator.perform(.previous) }
-                            ActionButton(title: "Next", shortcut: keymap[.next]) { coordinator.perform(.next) }
+                                .disabled(flow.index == 0)
                         }
-                        Spacer()
-                        if (question.multiSelect || coordinator.textMode) && coordinator.showsButtons {
-                            ActionButton(title: flow.isLast ? "Submit" : "Confirm", shortcut: keymap[.submit], prominent: true) {
+                        Spacer(minLength: 8)
+                        if flow.questions.count > 1 {
+                            ActionButton(title: "Next", shortcut: keymap[.next], role: submits ? .secondary : .primary) { coordinator.perform(.next) }
+                                .disabled(flow.isLast)
+                        }
+                        if submits {
+                            ActionButton(title: flow.isLast ? "Submit" : "Confirm", shortcut: keymap[.submit], role: .primary) {
                                 coordinator.perform(.submit)
                             }
                         }
@@ -1083,87 +1038,152 @@ struct QuestionBody: View {
         }
     }
 
-    private func previewContent(_ flow: QuestionFlow) -> PreviewBox.Content {
+    /// The tallest the answers grow before they scroll, in a panel taller than the screen.
+    static let optionsHeight: CGFloat = 250
+
+    @ViewBuilder private func options(_ flow: QuestionFlow, highlighted: Int, hasPreview: Bool) -> some View {
+        let question = flow.current
+        let keymap = coordinator.keymap
+        VStack(spacing: 0) {
+            ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
+                if index > 0 { Hairline().padding(.leading, OptionRow.textInset) }
+                OptionRow(
+                    option: option,
+                    shortcut: keymap.options[index],
+                    selected: flow.selections[flow.index].contains(index),
+                    multiSelect: question.multiSelect,
+                    showsPreview: hasPreview && index == highlighted
+                ) {
+                    coordinator.choose(option: index)
+                }
+                .onHover { inside in
+                    if inside { item.hoveredOption = index } else if item.hoveredOption == index { item.hoveredOption = nil }
+                }
+        }
+        if coordinator.showsButtons || !(flow.otherText[flow.index] ?? "").isEmpty {
+            Hairline().padding(.leading, OptionRow.textInset)
+            OtherRow(shortcut: keymap[.other], text: flow.otherText[flow.index], active: coordinator.textMode) {
+                coordinator.perform(.other)
+            }
+        }
+        }
+    }
+
+    /// The answer whose preview shows: the hovered one, else the chosen one, else the
+    /// first with a preview.
+    private func highlightedOption(_ flow: QuestionFlow) -> Int {
         let options = flow.current.options
-        let index = item.hoveredOption ?? flow.selections[flow.index].sorted().first ?? options.firstIndex { $0.preview != nil } ?? 0
-        guard options.indices.contains(index) else { return .preview("") }
+        return item.hoveredOption ?? flow.selections[flow.index].sorted().first ?? options.firstIndex { $0.preview != nil } ?? 0
+    }
+
+    private func previewContent(_ flow: QuestionFlow, index: Int) -> PreviewBox.Content {
+        let options = flow.current.options
+        guard options.indices.contains(index) else { return .preview(label: "", text: "") }
         let option = options[index]
-        if let preview = option.preview { return .preview(preview) }
+        if let preview = option.preview { return .preview(label: option.label, text: preview) }
         return .option(label: option.label, description: option.description)
     }
 }
 
+/// One tab per question of a set, as a segmented control; answered ones get a check.
 struct QuestionTabs: View {
     let flow: QuestionFlow
     let select: (Int) -> Void
+    @Environment(\.panelTextWidth) private var textWidth
+
+    /// The widest a tab's title gets: 110, less when the tabs would not fit side by side.
+    private var titleLimit: CGFloat {
+        let count = CGFloat(max(1, flow.questions.count))
+        return min(110, (textWidth - 4 - 2 * (count - 1)) / count - 20 - (flow.questions.indices.contains { flow.isAnswered($0) } ? 13 : 0))
+    }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 2) {
             ForEach(Array(flow.questions.enumerated()), id: \.offset) { index, question in
+                let current = index == flow.index
                 Button { select(index) } label: {
                     HStack(spacing: 4) {
                         if flow.isAnswered(index) {
                             Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
                         }
-                        Text(question.header.isEmpty ? "Q\(index + 1)" : question.header)
-                            .font(.system(size: 11, weight: .medium))
+                        let title = question.header.isEmpty ? "Q\(index + 1)" : question.header
+                        Text(title)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .frame(maxWidth: 100)
+                            .frame(width: TextMeasure.width(title, NSFont.systemFont(ofSize: 11, weight: .medium), upTo: titleLimit))
                             .help(question.header)
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .foregroundStyle(index == flow.index ? Color.white : Color.primary)
-                    .background(Capsule().fill(index == flow.index ? Color.accentColor : Color.primary.opacity(0.07)))
+                    .font(TypeScale.captionMedium)
+                    .foregroundStyle(current ? Palette.text : Palette.secondary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(current ? Palette.control : Color.clear)
+                            .shadow(color: .black.opacity(current ? 0.08 : 0), radius: 1, y: 0.5)
+                    )
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).fill(Palette.hover))
     }
 }
 
+/// An answer in a grouped list: its key, label and description.
 struct OptionRow: View {
     let option: QuestionOption
     let shortcut: Shortcut
     let selected: Bool
     let multiSelect: Bool
+    /// The preview under the list shows this answer.
+    var showsPreview = false
     let action: () -> Void
+
+    /// The key cap column and where the text starts, for the hairlines between rows.
+    static let keyColumn: CGFloat = 32
+    static let textInset: CGFloat = 10 + keyColumn + 10
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
                 Keycap(shortcut: shortcut)
-                    .frame(width: 44, alignment: .leading)
-                VStack(alignment: .leading, spacing: 2) {
+                    .frame(width: Self.keyColumn, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
                     Text(option.label)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(TypeScale.bodyMedium)
+                        .foregroundStyle(Palette.text)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .help(option.label)
                     if !option.description.isEmpty {
                         Text(option.description)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Ink.secondary)
+                            .font(TypeScale.caption)
+                            .foregroundStyle(Palette.secondary)
                             .lineLimit(3)
                             .fixedSize(horizontal: false, vertical: true)
                             .help(option.description)
                     }
                 }
                 Spacer(minLength: 0)
+                if option.preview != nil {
+                    Image(systemName: "rectangle.split.2x1")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(showsPreview ? Palette.paprikaText : Palette.secondary)
+                        .help("Has a preview")
+                }
                 if multiSelect {
                     Image(systemName: selected ? "checkmark.square.fill" : "square")
                         .font(.system(size: 14))
-                        .foregroundStyle(selected ? Color.accentColor : Ink.secondary)
+                        .foregroundStyle(selected ? Palette.paprika : Palette.secondary)
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(selected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.045))
-            )
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            .background(selected ? Palette.selection : showsPreview ? Palette.hover : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1177,57 +1197,79 @@ struct OtherRow: View {
     let action: () -> Void
 
     var body: some View {
+        let typed = !(text ?? "").isEmpty
         Button(action: action) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
                 Keycap(shortcut: shortcut)
-                    .frame(width: 44, alignment: .leading)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Other…").font(.system(size: 13, weight: .medium))
-                    if let text, !text.isEmpty {
-                        Text(text).font(.system(size: 12)).foregroundStyle(Ink.secondary).lineLimit(2)
-                    }
+                    .frame(width: OptionRow.keyColumn, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Other…").font(TypeScale.bodyMedium).foregroundStyle(Palette.text)
+                    Text(typed ? text ?? "" : "Type your own answer")
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Palette.secondary)
+                        .lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(active || !(text ?? "").isEmpty ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.045))
-            )
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            .background(active || typed ? Palette.selection : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 }
 
-/// Previews are mockups: lines never wrap, and the box scrolls both ways when they
-/// are wider or longer than it.
+/// The highlighted answer's preview, in a code box under the answers. Previews are
+/// mockups: lines never wrap, and the box scrolls both ways when they are wider or
+/// longer than it.
 struct PreviewBox: View {
     /// What the box shows: an option's preview, monospaced and unwrapped, or for an
-    /// option without one, its label and whole description, which its card cuts short.
+    /// option without one, its label and whole description, which its row cuts short.
     enum Content: Equatable {
-        case preview(String)
+        case preview(label: String, text: String)
         case option(label: String, description: String)
     }
 
     let content: Content
+    @Environment(\.panelHeightLimited) private var heightLimited
 
     var body: some View {
-        // At least as large as the box, so short text sits at the top left; longer text
-        // makes it larger and scrolls from its first character. With maxWidth: .infinity
-        // instead, a line wider than the box was centered in it, cutting off both ends.
-        GeometryReader { viewport in
-            ScrollView(axes) {
-                text(minWidth: viewport.size.width)
-                    .frame(minWidth: viewport.size.width, minHeight: viewport.size.height, alignment: .topLeading)
+        let shape = RoundedRectangle(cornerRadius: Radius.box, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "rectangle.split.2x1").font(.system(size: 9.5, weight: .semibold))
+                Text("Preview").font(.system(size: 10.5, weight: .semibold))
+                Text(label).font(.system(size: 10.5)).lineLimit(1)
+                Spacer(minLength: 0)
             }
-            .scrollIndicators(.visible)
+            .foregroundStyle(Palette.secondary)
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .background(Palette.wellBar)
+            Hairline()
+            // At least as large as the box, so short text sits at the top left; longer text
+            // makes it larger and scrolls from its first character.
+            GeometryReader { viewport in
+                ScrollView(axes) {
+                    text(minWidth: viewport.size.width)
+                        .frame(minWidth: viewport.size.width, minHeight: viewport.size.height, alignment: .topLeading)
+                }
+                .scrollIndicators(.visible)
+            }
+            .frame(height: height)
         }
-        .frame(height: height)
         .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .background(shape.fill(Palette.well))
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 0.5))
+    }
+
+    private var label: String {
+        switch content {
+        case .preview(let label, _), .option(let label, _): label
+        }
     }
 
     private var axes: Axis.Set {
@@ -1240,7 +1282,7 @@ struct PreviewBox: View {
     @ViewBuilder
     private func text(minWidth: CGFloat) -> some View {
         switch content {
-        case .preview(let preview):
+        case .preview(_, let preview):
             let segments = DiffText.segments(preview)
             if segments.contains(where: { if case .diff = $0 { true } else { false } }) {
                 CodeLines(segments: segments, styled: AttributedString(preview), wraps: false, size: 11.5)
@@ -1248,19 +1290,26 @@ struct PreviewBox: View {
                     .frame(minWidth: minWidth, alignment: .leading)
                     .fixedSize()
             } else {
-                Text(preview)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .textSelection(.enabled)
-                    .fixedSize()
-                    .padding(10)
+                // One line per row at a tight line height, so box-drawing lines join up.
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(preview.split(separator: "\n", omittingEmptySubsequences: false).enumerated()), id: \.offset) { _, line in
+                        Text(line.isEmpty ? " " : String(line))
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(Palette.text)
+                            .fixedSize()
+                            .frame(height: Self.lineHeight, alignment: .leading)
+                    }
+                }
+                .textSelection(.enabled)
+                .padding(10)
             }
         case .option(let label, let description):
             VStack(alignment: .leading, spacing: 4) {
-                Text(label).font(.system(size: 12, weight: .semibold))
+                Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.text)
                 if !description.isEmpty {
-                    Text(description).font(.system(size: 12)).foregroundStyle(Ink.secondary)
+                    Text(description).font(TypeScale.callout).foregroundStyle(Palette.secondary)
                 }
-                Text("No preview for this option.").font(.system(size: 11)).foregroundStyle(Ink.secondary).padding(.top, 4)
+                Text("No preview for this answer.").font(TypeScale.caption).foregroundStyle(Palette.secondary).padding(.top, 4)
             }
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
@@ -1268,10 +1317,13 @@ struct PreviewBox: View {
         }
     }
 
+    /// The height of a preview line: tight, so box-drawing characters touch.
+    static let lineHeight: CGFloat = 14
+
     private var height: CGFloat {
-        guard case .preview(let preview) = content else { return 120 }
+        guard case .preview(_, let preview) = content else { return 96 }
         let lines = preview.split(separator: "\n", omittingEmptySubsequences: false).count
-        return min(max(CGFloat(lines) * 15 + 20, 120), 280)
+        return min(max(CGFloat(lines) * Self.lineHeight + 20, 96), heightLimited ? 120 : 240)
     }
 }
 
@@ -1298,7 +1350,8 @@ extension EnvironmentValues {
     }
 }
 
-/// Body text that grows up to `maxLines`, then scrolls in a box of that height.
+/// Body text that grows up to `maxLines`, then scrolls in a box of that height. Text in
+/// backticks shows as code.
 struct LongText: View {
     let text: String
     var size: CGFloat = 13
@@ -1306,6 +1359,10 @@ struct LongText: View {
     var secondary = false
     var maxLines = 6
     @Environment(\.panelTextWidth) private var textWidth
+    @Environment(\.panelHeightLimited) private var heightLimited
+
+    /// In a panel taller than the screen, long text gives up room first.
+    private var lines: Int { heightLimited ? min(maxLines, 3) : maxLines }
 
     /// Average glyph width relative to the font size, for the system font.
     private var charactersPerLine: Int {
@@ -1313,15 +1370,18 @@ struct LongText: View {
     }
 
     var body: some View {
-        let label = Text(text)
+        let label = Text(InlineCode.attributed(text))
             .font(.system(size: size, weight: weight))
-            .foregroundStyle(secondary ? Ink.secondary : Color.primary)
+            .foregroundStyle(secondary ? Palette.secondary : Palette.text)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-        if Self.estimatedLines(text, perLine: charactersPerLine) > maxLines {
+        if Self.estimatedLines(text, perLine: charactersPerLine) > lines {
             ScrollView { label.padding(.trailing, 12).padding(.bottom, 10) }
                 .scrollIndicators(.visible)
-                .frame(height: (CGFloat(maxLines) * size * 1.3).rounded())
+                .frame(height: (CGFloat(lines) * size * 1.3).rounded())
+                // A scroll view has no baseline of its own: its first line's, so a label
+                // beside it lines up.
+                .alignmentGuide(.firstTextBaseline) { _ in NSFont.systemFont(ofSize: size).ascender.rounded() }
                 // The fade at the bottom shows there is more to scroll.
                 .mask(VStack(spacing: 0) {
                     Color.black
@@ -1334,10 +1394,11 @@ struct LongText: View {
 
     static func estimatedLines(_ text: String, perLine: Int) -> Int {
         text.split(separator: "\n", omittingEmptySubsequences: false)
-            .reduce(0) { total, line in total + max(1, Int((Double(line.count) / Double(perLine)).rounded(.up))) }
+            .reduce(0) { total, line in total + max(1, Int((Double(line.count) / Double(max(1, perLine))).rounded(.up))) }
     }
 }
 
+/// The requests behind the one shown: a count, the first few, and Dismiss all.
 struct WaitingList: View {
     let items: [Item]
     let dismissAll: Shortcut
@@ -1350,40 +1411,43 @@ struct WaitingList: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                SectionLabel(text: "\(items.count) more waiting")
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("More waiting").font(TypeScale.label).foregroundStyle(Palette.secondary)
+                CountBadge(count: items.count)
                 Spacer()
                 Button(action: dismissAllAction) {
                     HStack(spacing: 5) {
-                        Text("Dismiss all").font(.system(size: 11))
+                        Text("Dismiss all")
                         Keycap(shortcut: dismissAll)
                     }
-                    .foregroundStyle(Ink.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(BarButtonStyle())
+                .padding(.trailing, -6)
             }
             ForEach(items.prefix(3)) { item in
-                let style = KindStyle(item.request.prompt)
-                HStack(spacing: 6) {
-                    Image(systemName: style.symbol)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(style.tint)
-                        .frame(width: 14)
+                let kind = RequestKind(item.request.prompt, risk: RiskDisplay.header(for: item))
+                HStack(spacing: 7) {
+                    KindTile(symbol: kind.symbol, color: kind.tile, size: 16)
                     Text(item.request.session.displayName)
                         .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.text)
                         .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(width: TextMeasure.width(item.request.session.displayName, NSFont.systemFont(ofSize: 11, weight: .semibold), upTo: 170), alignment: .leading)
                     Text(summary(item.request.prompt))
-                        .font(.system(size: 11))
-                        .foregroundStyle(Ink.secondary)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Palette.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             if items.count > 3 {
                 Text("and \(items.count - 3) more")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Ink.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Palette.secondary)
+                    .padding(.leading, 23)
             }
         }
     }

@@ -14,15 +14,14 @@ struct InputBody: View {
     var body: some View {
         let keymap = coordinator.keymap
         let check = input.check(item.inputText)
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Spacing.block) {
             LongText(text: input.question, size: 15, weight: .semibold, maxLines: 5)
             if let why = input.why, !why.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    SectionLabel(text: "Why")
-                    LongText(text: why, maxLines: 6)
+                PanelRows {
+                    InspectorRow(label: "Why") { LongText(text: why, size: 12, maxLines: 6) }
                 }
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 5) {
                 if coordinator.textMode {
                     InputEditor(input: input, item: item, coordinator: coordinator, interactive: interactive)
                 } else {
@@ -32,7 +31,7 @@ struct InputBody: View {
                 }
                 if coordinator.showsButtons {
                     hint(check)
-                        .font(.system(size: 11))
+                        .font(TypeScale.caption)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -51,10 +50,9 @@ struct InputBody: View {
                 if input.secret, item.timeLimit != nil {
                     ActionButton(title: "Give me 5 min", shortcut: keymap[.enterSoon]) { coordinator.perform(.enterSoon) }
                 }
-                Spacer()
-                ActionButton(title: "Send", shortcut: keymap[.submit], prominent: true) { coordinator.perform(.submit) }
+                Spacer(minLength: 8)
+                ActionButton(title: "Send", shortcut: keymap[.submit], role: .primary) { coordinator.perform(.submit) }
                     .disabled(!check.isValid)
-                    .opacity(check.isValid ? 1 : 0.45)
                     .help(check.isValid ? "Send this answer to \(item.request.session.codingAgent.name)" : "Type an answer in the expected format first")
         }
     }
@@ -65,15 +63,15 @@ struct InputBody: View {
         let keymap = coordinator.keymap
         if check == .mismatch, let expected = input.expectedText {
             (Text(InputRequest.mismatchMessage + " Expected: ")
-                + Text(expected).font(.system(size: 11, design: input.expectsRawPattern ? .monospaced : .default)))
+                + Text(expected).font(.system(size: 11, weight: .medium, design: input.expectsRawPattern ? .monospaced : .default)))
                 .foregroundStyle(Tone.orange.color)
         } else if coordinator.textMode {
             let returnText = input.multiline ? "Return adds a line. " : ""
             Text("\(returnText)\(keymap[.submit].text) sends. Esc leaves the field.")
-                .foregroundStyle(Ink.secondary)
+                .foregroundStyle(Palette.secondary)
         } else {
             Text("Click the field or press \(keymap[.other].text) to type. \(keymap[.submit].text) sends.")
-                .foregroundStyle(Ink.secondary)
+                .foregroundStyle(Palette.secondary)
         }
     }
 }
@@ -109,7 +107,7 @@ struct InputPreview: View {
             HStack(alignment: input.multiline ? .top : .center, spacing: 8) {
                 Group {
                     if text.isEmpty {
-                        Text(input.placeholder ?? "Type your answer").foregroundStyle(.tertiary)
+                        Text(input.placeholder ?? "Type your answer").foregroundStyle(Palette.tertiary)
                     } else if input.secret {
                         // A fixed count, so the dots never tell how long the secret is.
                         Text(String(repeating: "•", count: 8))
@@ -117,18 +115,17 @@ struct InputPreview: View {
                         Text(text)
                     }
                 }
-                .font(.system(size: 13))
+                .font(TypeScale.body)
+                .foregroundStyle(Palette.text)
                 .lineLimit(input.multiline ? 3 : 1)
                 .truncationMode(.tail)
                 .padding(.leading, input.multiline ? 5 : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: input.multiline ? .topLeading : .leading)
                 Keycap(shortcut: shortcut)
-                    .foregroundStyle(Ink.secondary)
             }
             .frame(height: InputFieldMetrics.height(input))
             .padding(InputFieldMetrics.padding)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.15)))
+            .modifier(FieldSurface())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -148,7 +145,8 @@ struct InputEditor: View {
 
     var body: some View {
         field
-            .font(.system(size: 13))
+            .font(TypeScale.body)
+            .foregroundStyle(Palette.text)
             .focused($focused)
             .onKeyPress(.escape) {
                 coordinator.setTextMode(false)
@@ -156,8 +154,7 @@ struct InputEditor: View {
             }
             .frame(height: InputFieldMetrics.height(input))
             .padding(InputFieldMetrics.padding)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.accentColor.opacity(0.6)))
+            .modifier(FieldSurface(focused: true))
             .onAppear { if interactive { focused = true } }
             // Typing stops the clock and keeps the request off the phone.
             .onChange(of: item.inputText) { if interactive { coordinator.engage(item) } }
@@ -176,7 +173,7 @@ struct InputEditor: View {
                     .scrollContentBackground(.hidden)
                 if item.inputText.isEmpty {
                     placeholder
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Palette.tertiary)
                         .padding(.leading, 5)
                         .allowsHitTesting(false)
                 }

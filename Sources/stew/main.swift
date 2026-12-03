@@ -598,7 +598,7 @@ func runCommand(_ command: String, _ arguments: Arguments) throws {
         try updateKeygen(arguments)
 
     case "snapshot":
-        Snapshot.render(to: try arguments.required("out"))
+        Snapshot.render(to: try arguments.required("out"), only: arguments.lists["only"] ?? [])
 
     default:
         throw UsageError("unknown command \(command)")
