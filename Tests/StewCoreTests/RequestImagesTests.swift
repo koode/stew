@@ -182,6 +182,57 @@ func writeTestImage(_ path: String, width: Int, height: Int, type: String = "pub
         #expect(FileManager.default.fileExists(atPath: adopted[0].path))
     }
 
+    @Test func adoptCopiesTheBytesALinkPointsAtAndLeavesTheAgentsFileAlone() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        let source = try writeTestImage(folder + "/shot.png", width: 6, height: 4)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: source)
+        try FileManager.default.createSymbolicLink(atPath: folder + "/absolute.png", withDestinationPath: source)
+        try FileManager.default.createSymbolicLink(atPath: folder + "/relative.png", withDestinationPath: "shot.png")
+        let store = RequestImageStore(directory: folder + "/store")
+        let adopted = try store.adopt([
+            RequestImage(path: folder + "/absolute.png", width: 1, height: 1),
+            RequestImage(path: folder + "/relative.png", width: 1, height: 1),
+        ])
+
+        for image in adopted {
+            let attributes = try FileManager.default.attributesOfItem(atPath: image.path)
+            #expect(attributes[.type] as? FileAttributeType == .typeRegular)
+            #expect(attributes[.posixPermissions] as? Int == 0o600)
+            #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: image.path)) == nil)
+            #expect(FileManager.default.contents(atPath: image.path) == FileManager.default.contents(atPath: source))
+            #expect(image.width == 6 && image.height == 4)
+        }
+        #expect(try FileManager.default.attributesOfItem(atPath: source)[.posixPermissions] as? Int == 0o644)
+        try FileManager.default.removeItem(atPath: source)
+        #expect(adopted.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    }
+
+    @Test func adoptRefusesAFolderAndAFolderBehindALink() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        try FileManager.default.createDirectory(atPath: folder + "/shots.png", withIntermediateDirectories: false)
+        try FileManager.default.createSymbolicLink(atPath: folder + "/link.png", withDestinationPath: "shots.png")
+        let store = RequestImageStore(directory: folder + "/store")
+        for path in [folder + "/shots.png", folder + "/link.png"] {
+            #expect(throws: RequestImages.ValidationError("image is a folder, not a file: \(path)")) {
+                _ = try store.adopt([RequestImage(path: path, width: 2, height: 2)], inspect: { _ in (2, 2) })
+            }
+        }
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: folder + "/store")) == [])
+    }
+
+    @Test func adoptNamesTheAgentsPathWhenTheCopyIsNoImage() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        let path = folder + "/notes.png"
+        try Data("not an image".utf8).write(to: URL(fileURLWithPath: path))
+        let store = RequestImageStore(directory: folder + "/store")
+        #expect(throws: RequestImages.ValidationError("not a PNG, JPEG, HEIC, GIF or WebP image: \(path)")) {
+            _ = try store.adopt([RequestImage(path: path, width: 2, height: 2)])
+        }
+    }
+
     @Test func adoptLeavesNothingBehindWhenOneImageFails() throws {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(atPath: folder) }

@@ -173,8 +173,10 @@ public struct RequestImageStore: Sendable {
     }
 
     /// Copies each image into a new folder of its own and returns the images with the
-    /// copies' paths. Each file is checked again, since the daemon cannot trust that the
-    /// command line did. Nothing is copied when one fails.
+    /// copies' paths. Each copy is a new regular file holding the bytes of the file the path
+    /// resolves to, never a link to the agent's file, and the agent's file is left as it is.
+    /// The copy is checked again, since the daemon cannot trust that the command line did.
+    /// Nothing is kept when one fails.
     public func adopt(_ images: [RequestImage], inspect: (String) throws -> (width: Int, height: Int) = RequestImages.inspect(path:)) throws -> [RequestImage] {
         guard !images.isEmpty else { return [] }
         let fileManager = FileManager.default
@@ -184,12 +186,18 @@ public struct RequestImageStore: Sendable {
             try fileManager.createDirectory(atPath: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try fileManager.createDirectory(atPath: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             for (index, image) in images.enumerated() {
-                let size = try inspect(image.path)
-                let fileExtension = (image.path as NSString).pathExtension.lowercased()
+                let source = URL(fileURLWithPath: image.path).resolvingSymlinksInPath().path
+                let contents = try Self.regularFileContents(atPath: source, named: image.path)
+                let fileExtension = (source as NSString).pathExtension.lowercased()
                 let name = fileExtension.isEmpty ? "\(index)" : "\(index).\(fileExtension)"
                 let copy = (folder as NSString).appendingPathComponent(name)
-                try fileManager.copyItem(atPath: image.path, toPath: copy)
-                try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy)
+                try Self.writePrivateFile(contents, toPath: copy)
+                let size: (width: Int, height: Int)
+                do {
+                    size = try inspect(copy)
+                } catch let validation as RequestImages.ValidationError {
+                    throw RequestImages.ValidationError(validation.description.replacingOccurrences(of: copy, with: image.path))
+                }
                 var stored = image
                 stored.path = copy
                 stored.width = size.width
@@ -202,6 +210,43 @@ public struct RequestImageStore: Sendable {
             throw RequestImages.ValidationError("cannot keep a copy of an image: \(error.localizedDescription)")
         }
         return adopted
+    }
+
+    /// The bytes of a regular file of at most `RequestImages.maxFileBytes`. The path is
+    /// opened without following a link, so a link swapped in after the path was resolved
+    /// is refused rather than followed.
+    static func regularFileContents(atPath path: String, named name: String) throws -> Data {
+        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else {
+            if errno == ENOENT { throw RequestImages.ValidationError("image not found: \(name)") }
+            if errno == ELOOP { throw RequestImages.ValidationError("image is not a regular file: \(name)") }
+            throw RequestImages.ValidationError("cannot read image: \(name)")
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var status = stat()
+        guard fstat(descriptor, &status) == 0 else { throw RequestImages.ValidationError("cannot read image: \(name)") }
+        guard status.st_mode & S_IFMT == S_IFREG else {
+            if status.st_mode & S_IFMT == S_IFDIR { throw RequestImages.ValidationError("image is a folder, not a file: \(name)") }
+            throw RequestImages.ValidationError("image is not a regular file: \(name)")
+        }
+        guard status.st_size <= RequestImages.maxFileBytes else {
+            throw RequestImages.ValidationError("image is larger than \(RequestImages.maxFileBytes / 1024 / 1024) MB: \(name)")
+        }
+        let contents = try handle.read(upToCount: RequestImages.maxFileBytes + 1) ?? Data()
+        guard contents.count <= RequestImages.maxFileBytes else {
+            throw RequestImages.ValidationError("image is larger than \(RequestImages.maxFileBytes / 1024 / 1024) MB: \(name)")
+        }
+        return contents
+    }
+
+    /// Writes a new file that only this user can read; fails when anything is at `path`.
+    static func writePrivateFile(_ contents: Data, toPath path: String) throws {
+        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else { throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: path]) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        try handle.write(contentsOf: contents)
+        // The mode `open` takes passes through the umask; this makes it 0600 whatever the umask.
+        guard fchmod(descriptor, 0o600) == 0 else { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: path]) }
     }
 
     /// Removes every folder that none of `referenced` lies in, once it is older than
