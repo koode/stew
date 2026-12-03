@@ -282,9 +282,8 @@ private struct WelcomePanelSample: View {
                 ItemCard(item: item, coordinator: model.coordinator, interactive: false)
             }
         }
-        .padding(16)
         .frame(width: width, alignment: .leading)
-        .environment(\.panelTextWidth, width - 32)
+        .environment(\.panelTextWidth, width - 2 * Spacing.inset)
         .modifier(PanelBackground(glass: false))
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)

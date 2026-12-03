@@ -4,7 +4,9 @@ import StewCore
 
 /// Renders sample panels to PNG offscreen, in light and dark, without showing a window.
 enum Snapshot {
-    static func render(to directory: String) -> Never {
+    /// With `only`, renders just the panel scenarios whose names start with one of its
+    /// prefixes, for a quick look while working on the panel.
+    static func render(to directory: String, only: [String] = []) -> Never {
         NSApplication.shared.setActivationPolicy(.prohibited)
         // The scenarios fill real panels nobody sees; their arrival sounds would still play.
         ArrivalSound.isMuted = true
@@ -13,7 +15,7 @@ enum Snapshot {
         // would show in the README's images.
         setenv("STEW_CONFIG", NSTemporaryDirectory() + "stew-snapshot-\(UUID().uuidString)/config.json", 1)
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        for (name, build) in scenarios {
+        for (name, build) in scenarios where only.isEmpty || only.contains(where: name.hasPrefix) {
             for dark in [false, true] {
                 let coordinator = Coordinator()
                 build(coordinator)
@@ -25,6 +27,7 @@ enum Snapshot {
                 print(path)
             }
         }
+        if !only.isEmpty { exit(0) }
         // Every pane, with sample approvals and history so their tables show.
         let historySample = HistorySample.make()
         for tab in SettingsTab.order where tab != .phone && tab != .account {
@@ -204,10 +207,13 @@ enum Snapshot {
         }
     }
 
-    private static func blockedItem(command: String, description: String, reason: String, explanation: RiskAssessment? = nil) -> Item {
+    private static func blockedItem(
+        command: String, description: String, reason: String, explanation: RiskAssessment? = nil,
+        category: String = "Destructive or Unwanted Actions"
+    ) -> Item {
         let blocked = BlockedCall(
             toolName: "Bash",
-            category: "Destructive or Unwanted Actions",
+            category: category,
             reason: "[Destructive or Unwanted Actions]",
             hardDeny: false,
             projectRoot: "/Users/you/code/web-app",
@@ -427,6 +433,21 @@ enum Snapshot {
                     severity: .high, reversibility: "Others can restore main from their own clones or the reflog.",
                     riskyPart: "git push --force origin main"
                 )
+            ))
+        }),
+        // A critical block with a long rule name: the risk header in red, Approve tinted.
+        ("auto-mode-blocked-critical", { coordinator in
+            coordinator.show(blockedItem(
+                command: "rm -rf ~/Backups/postgres",
+                description: "Delete the old database backups",
+                reason: "The disk is almost full and the backups are older than a month.",
+                explanation: RiskAssessment(
+                    verdict: .softDeny, risk: .high, rule: "Irreversible Local Destruction",
+                    summary: "Deletes every Postgres backup in your home folder, outside the project. You asked to free disk space in the project.",
+                    severity: .critical, reversibility: "Deletes files permanently; no undo.",
+                    riskyPart: "rm -rf"
+                ),
+                category: "Irreversible Local Destruction: deleting files outside the project that are not in git"
             ))
         }),
         // A block stew's check finds harmless: the banner takes the low level's green.

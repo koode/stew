@@ -135,20 +135,16 @@ private struct PreviewCard: View {
     let width: CGFloat
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        Group {
             if let item = coordinator.current {
-                ItemCard(item: item, coordinator: coordinator, interactive: true)
+                ItemCard(item: item, coordinator: coordinator, interactive: true, endedEntry: entry)
             } else {
                 // Answered a moment ago: the history reloads with the late outcome.
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
-            }
-            if !coordinator.showsButtons {
-                OutcomeBanner(entry: entry)
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(Spacing.inset)
             }
         }
-        .padding(16)
         .frame(width: width, alignment: .leading)
-        .environment(\.panelTextWidth, width - 32)
+        .environment(\.panelTextWidth, width - 2 * Spacing.inset)
         .modifier(PanelBackground(glass: false))
     }
 }
@@ -166,13 +162,14 @@ struct OutcomeBanner: View {
                 .frame(width: 14)
             Text(entry.outcomeLine(timeText: SettingsDate.text))
                 .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Palette.text)
                 .monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(outcome.tone.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: Radius.box, style: .continuous).fill(outcome.tone.opacity(Tone.fillAlpha)))
     }
 }
 
