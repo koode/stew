@@ -236,7 +236,7 @@ struct EmptyState<Actions: View>: View {
             Text(title).font(.system(size: 13, weight: .semibold))
             Text(message)
                 .font(.system(size: 11))
-                .foregroundStyle(Ink.secondary)
+                .foregroundStyle(Palette.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 380)
                 .fixedSize(horizontal: false, vertical: true)

@@ -220,9 +220,9 @@ extension HistoryEntry.Outcome {
         case .approved, .done: Tone.green.color
         case .denied: Tone.red.color
         case .answered, .acknowledged, .resolvedByClaude, .answeredInSession: Tone.blue.color
-        case .movedOn: Ink.secondary
+        case .movedOn: Palette.secondary
         case .timedOut, .later: Tone.orange.color
-        case .dismissed, .callerGone: Ink.secondary
+        case .dismissed, .callerGone: Palette.secondary
         }
     }
 
