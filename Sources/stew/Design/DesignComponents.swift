@@ -423,7 +423,7 @@ struct CountdownRing: View {
 /// request comes from, the folder shortened from the middle so its last folders show.
 struct StatusBar<Leading: View>: View {
     let folder: String?
-    let agent: String
+    let agent: String?
     @ViewBuilder let leading: Leading
 
     var body: some View {
@@ -437,12 +437,16 @@ struct StatusBar<Leading: View>: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .help(folder)
+                }
+                if folder != nil, agent != nil {
                     Circle().fill(Palette.tertiary).frame(width: 2.5, height: 2.5)
                 }
-                Text(agent)
-                    .font(TypeScale.caption)
-                    .lineLimit(1)
-                    .fixedSize()
+                if let agent {
+                    Text(agent)
+                        .font(TypeScale.caption)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
             .foregroundStyle(Palette.secondary)
             .layoutPriority(-1)

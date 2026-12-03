@@ -34,7 +34,7 @@ enum PhoneSnapshot {
                 state: state, phoneName: phone, phoneKeys: phone == nil ? nil : LinkIdentity().publicKeys, createdAt: created, pairedAt: paired
             )
         }
-        let paired = pairing("samplepaired", .paired, phone: "Jamie's iPhone", created: created, paired: created)
+        let paired = pairing("samplepaired", .paired, phone: "Abby's iPhone", created: created, paired: created)
         let second = pairing("samplesecond", .paired, phone: "Work iPhone", created: created.addingTimeInterval(86_400 * 9), paired: created.addingTimeInterval(86_400 * 9))
         let confirming = pairing("sampleconfirm", .confirming, phone: "Work iPhone", created: created)
         let code = PairingCode.generate(relay: PhoneConfig.defaultRelay, macName: "Studio", macKeys: identity.publicKeys)

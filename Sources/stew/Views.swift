@@ -134,7 +134,9 @@ struct ItemCard: View {
             .padding(.horizontal, Spacing.inset)
             .padding(.top, 14)
             .padding(.bottom, 14)
-            if !inInspector {
+            // stew's own notices have no folder, no agent and no clock: nothing for a
+            // status bar to say.
+            if !inInspector, item.source != .stew || item.request.session.cwd != nil || item.timeLimit != nil {
                 statusBar(risk: risk)
             }
         }
@@ -143,7 +145,8 @@ struct ItemCard: View {
     private func statusBar(risk: RiskDisplay?) -> some View {
         VStack(spacing: 0) {
             Hairline()
-            StatusBar(folder: item.request.session.cwd, agent: item.request.session.codingAgent.productName) {
+            // stew's own requests come from no agent, so they name none.
+            StatusBar(folder: item.request.session.cwd, agent: item.source == .stew ? nil : item.request.session.codingAgent.productName) {
                 if coordinator.historyPreview == nil {
                     if item.timeLimit != nil, risk == nil {
                         CompactClock(item: item, coordinator: coordinator)
