@@ -209,7 +209,7 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
             id: id, received: item.created, ended: ended, session: item.session.name, cwd: item.session.cwd,
             kind: "needs", summary: item.needs.title, command: item.needs.maskedCommands, detail: item.needs.historyDetail,
             outcome: outcome, note: note, answer: answer,
-            request: StewRequest(session: item.session, prompt: .needs(item.needs), wait: false).forHistory,
+            request: item.request.forHistory,
             answeredOn: answeredOn
         )
     }

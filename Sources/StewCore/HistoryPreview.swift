@@ -6,7 +6,7 @@ extension StewRequest {
     /// time limits). Only whether the agent asks in its own prompt on a timeout stays,
     /// because History says what the agent was told.
     public var forHistory: StewRequest {
-        var copy = StewRequest(session: session, prompt: prompt, wait: wait)
+        var copy = StewRequest(session: session, prompt: prompt, wait: wait, images: images)
         if agentAsksOnTimeout { copy.origin = RequestOrigin(agentAsksOnTimeout: true) }
         switch prompt {
         case .permission(var permission):

@@ -47,18 +47,18 @@ public enum CommandTable {
         flag("version", "Print the version and build"),
     ], subcommands: [
         command("permit", "Ask the user for permission", options: [
-            action, reason, permitCommand, session, timeout,
+            action, reason, permitCommand, session, timeout, image,
         ]),
         command("notify", "Tell the user something", options: [
             option("body", "Text under the title"),
             option("level", "How the panel looks", value: .choices(["info", "success", "warning", "error"])),
             flag("wait", "Wait until the user closes it"),
-            session, timeout,
+            session, timeout, image,
         ], argument: .text),
         command("ask", "Ask questions in the AskUserQuestion shape", options: [
             option("json", "The questions as JSON"),
             option("file", "Read the questions from a file", value: .file),
-            session, timeout,
+            session, timeout, image,
         ]),
         command("input", "Ask for one typed answer", options: [
             option("why", "Why you need it"),
@@ -68,7 +68,7 @@ public enum CommandTable {
             option("format", "What the pattern expects, in plain words"),
             flag("secret", "A password or token: masked, never stored"),
             flag("multiline", "Return adds a line"),
-            session, timeout,
+            session, timeout, image,
         ], argument: .text),
         command("needs","Tell the user you need them to do something", options: [
             option("why", "Why you need it"),
@@ -79,7 +79,7 @@ public enum CommandTable {
             option("answer", "Another way it can end", repeats: true),
             flag("wait", "Wait until the item is done or declined"),
             option("timeout", "Seconds to wait, with --wait"),
-            session,
+            session, image,
         ], subcommands: [
             command("list", "The open items", options: [flag("json", "Print them as JSON")]),
             command("resolve", "Clear an item once it is done", argument: .needsID),
@@ -147,6 +147,7 @@ public enum CommandTable {
     private static let permitCommand = option("command", "The exact command, or - for stdin")
     private static let session = option("session", "Label for the panel")
     private static let timeout = option("timeout", "Seconds to answer once on screen, 0 for no limit")
+    private static let image = option("image", "An image to show with the request, up to 3", value: .file, repeats: true)
 
     private static func command(
         _ name: String,

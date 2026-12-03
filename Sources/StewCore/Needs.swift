@@ -178,14 +178,24 @@ public struct NeedsItem: Codable, Equatable, Identifiable, Sendable {
     /// A parked item comes back once when the user returns to the Mac; after that only
     /// the menu bar and the return summary remind them.
     public var reminded: Bool
+    /// The request's images, as the daemon's copies. Nil when there are none.
+    public var images: [RequestImage]?
 
-    public init(id: String, created: Date, session: SessionInfo, needs: NeedsRequest, parked: Bool = false, reminded: Bool = false) {
+    public init(
+        id: String, created: Date, session: SessionInfo, needs: NeedsRequest, parked: Bool = false, reminded: Bool = false, images: [RequestImage]? = nil
+    ) {
         self.id = id
         self.created = created
         self.session = session
         self.needs = needs
         self.parked = parked
         self.reminded = reminded
+        self.images = images
+    }
+
+    /// The item as a request, the way the panel and the phone take it.
+    public var request: StewRequest {
+        StewRequest(session: session, prompt: .needs(needs), wait: false, images: images)
     }
 
     /// "session · title", for the menu bar and `stew needs list`.
