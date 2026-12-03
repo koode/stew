@@ -190,6 +190,25 @@ private let start = SignInStart(signInId: "sgn_1", pollToken: "poll", expiresAt:
         #expect(try AccountClient.decodeAccount(Data(sparse.utf8)).appStore == AccountAppStoreSubscription(renews: false))
     }
 
+    @Test func readsTheWebPlanLinedUpBehindTheAppStore() throws {
+        let json = """
+        {"id":"a","email":"e@x.io","plan":{"status":"active","source":"app_store","cancelAtPeriodEnd":true},"entitled":true,"offers":[],
+         "nextPlan":{"source":"stripe","interval":"month","startsAt":"2026-12-01T10:00:00Z"}}
+        """
+        let account = try AccountClient.decodeAccount(Data(json.utf8))
+        #expect(account.nextPlan == AccountNextPlan(source: .stripe, interval: .month, startsAt: Date(timeIntervalSince1970: 1_796_119_200)))
+        #expect(try AccountClient.decodeAccount(try JSONEncoder.iso8601.encode(account)) == account)
+        // Null, missing, or one that does not decode: none.
+        for nextPlan in [#","nextPlan":null"#, "", #","nextPlan":{"startsAt":"soon"}"#] {
+            let other = #"{"id":"a","email":"e@x.io","plan":{"status":"trial"},"entitled":true"# + nextPlan + "}"
+            let decoded = try AccountClient.decodeAccount(Data(other.utf8))
+            #expect(decoded.nextPlan == nil)
+            #expect(decoded.plan.status == .trial)
+        }
+        let unknown = #"{"id":"a","email":"e@x.io","plan":{"status":"active"},"entitled":true,"nextPlan":{"source":"paddle","interval":"week"}}"#
+        #expect(try AccountClient.decodeAccount(Data(unknown.utf8)).nextPlan == AccountNextPlan(source: .other("paddle"), interval: .other("week")))
+    }
+
     @Test func readsTimesWithFractionalSeconds() throws {
         let json = #"{"id":"a","email":"e@x.io","plan":{"status":"active","currentPeriodEnd":"2026-12-01T10:00:00.250Z","interval":"year"},"entitled":true}"#
         let account = try AccountClient.decodeAccount(Data(json.utf8))
@@ -560,11 +579,11 @@ private let start = SignInStart(signInId: "sgn_1", pollToken: "poll", expiresAt:
         account.plan.source = .appStore
         account.offers = [offer]
         #expect(wait.step(account: account, now: started.addingTimeInterval(5)) == .keepWaiting)
+        // No offers alone is not a payment: only the lined-up plan says so.
         account.offers = []
-        #expect(wait.step(account: account, now: started.addingTimeInterval(10)) == .paid)
-        // Without the source, no offers is not a sign of a payment.
-        account.plan.source = .stripe
-        #expect(wait.step(account: account, now: started.addingTimeInterval(15)) == .keepWaiting)
+        #expect(wait.step(account: account, now: started.addingTimeInterval(10)) == .keepWaiting)
+        account.nextPlan = AccountNextPlan(source: .stripe, interval: .month, startsAt: started.addingTimeInterval(20 * 86_400))
+        #expect(wait.step(account: account, now: started.addingTimeInterval(15)) == .paid)
     }
 }
 
@@ -823,6 +842,29 @@ private let start = SignInStart(signInId: "sgn_1", pollToken: "poll", expiresAt:
         #expect(plan.subscribeHint.hasPrefix("Starts when your App Store subscription ends D20."))
         #expect(!plan.asksForVoucher)
         #expect(plan.paidNotice == "Subscribed. The web plan starts when your App Store subscription ends D20.")
+    }
+
+    @Test func aWebPlanLinedUpBehindTheAppStoreShowsWhenItStarts() {
+        let end = now.addingTimeInterval(20 * 86_400)
+        let appStorePlan = AccountPlan(status: .active, currentPeriodEnd: end, cancelAtPeriodEnd: true, interval: .year, source: .appStore)
+        let plan = AccountPlanSummary(
+            plan: appStorePlan, nextPlan: AccountNextPlan(source: .stripe, interval: .month, startsAt: end), now: now,
+            dateText: { "D\(Int($0.timeIntervalSince(self.now) / 86_400))" }
+        )
+        #expect(plan.name == "stew Pro, yearly (App Store)")
+        #expect(plan.status == "Not renewing")
+        #expect(plan.tone == .neutral)
+        #expect(plan.hint == "Ends D20. Manage it on your iPhone: Settings ▸ Apple ID ▸ Subscriptions.")
+        #expect(plan.webPlan?.text == "stew Pro, monthly")
+        #expect(plan.webPlan?.hint == "Starts D20, when your App Store subscription ends.")
+        #expect(!plan.hasBilling)
+        // Without its own start, the App Store period's end; without an interval, plain stew Pro.
+        let sparse = AccountPlanSummary(plan: appStorePlan, nextPlan: AccountNextPlan(), now: now, dateText: { "D\(Int($0.timeIntervalSince(self.now) / 86_400))" })
+        #expect(sparse.webPlan?.text == "stew Pro")
+        #expect(sparse.webPlan?.hint == "Starts D20, when your App Store subscription ends.")
+        // Without a lined-up plan, the subscription that does not renew still asks for attention.
+        #expect(summary(appStorePlan).tone == .attention)
+        #expect(summary(appStorePlan).webPlan == nil)
     }
 
     @Test func aStripePlanKeepsItsForms() {

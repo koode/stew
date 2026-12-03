@@ -202,6 +202,27 @@ public struct AccountAppStoreSubscription: Codable, Equatable, Sendable {
     }
 }
 
+/// The web plan that takes over when an App Store subscription that no longer renews
+/// ends: bought through the offers, its first charge waits until `startsAt`.
+public struct AccountNextPlan: Codable, Equatable, Sendable {
+    public var source: AccountPlanSource?
+    public var interval: AccountBillingInterval?
+    public var startsAt: Date?
+
+    public init(source: AccountPlanSource? = nil, interval: AccountBillingInterval? = nil, startsAt: Date? = nil) {
+        self.source = source
+        self.interval = interval
+        self.startsAt = startsAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        source = try container.decodeIfPresent(AccountPlanSource.self, forKey: .source)
+        interval = try container.decodeIfPresent(AccountBillingInterval.self, forKey: .interval)
+        startsAt = try container.decodeIfPresent(Date.self, forKey: .startsAt)
+    }
+}
+
 /// One way to subscribe: the Mac shows `label` on a button that opens `url` in the browser,
 /// and never shows a price of its own.
 public struct AccountOffer: Codable, Equatable, Sendable {
@@ -279,15 +300,18 @@ public struct Account: Codable, Equatable, Sendable {
     /// The token the iPhone hands to StoreKit, so a purchase pays for this account. The Mac
     /// only keeps it.
     public var appAccountToken: String?
+    /// The web plan lined up behind an App Store subscription that no longer renews, or nil.
+    /// The server lists no offers while there is one.
+    public var nextPlan: AccountNextPlan?
 
     private enum CodingKeys: String, CodingKey {
-        case id, email, plan, entitled, offers, lease, heardFrom, appStore, canSubscribeInApp, appAccountToken
+        case id, email, plan, entitled, offers, lease, heardFrom, appStore, canSubscribeInApp, appAccountToken, nextPlan
     }
 
     public init(
         id: String, email: String, plan: AccountPlan, entitled: Bool, offers: [AccountOffer] = [], lease: String? = nil,
         heardFrom: AccountHeardFrom = .notOffered, appStore: AccountAppStoreSubscription? = nil, canSubscribeInApp: Bool? = nil,
-        appAccountToken: String? = nil
+        appAccountToken: String? = nil, nextPlan: AccountNextPlan? = nil
     ) {
         self.id = id
         self.email = email
@@ -299,6 +323,7 @@ public struct Account: Codable, Equatable, Sendable {
         self.appStore = appStore
         self.canSubscribeInApp = canSubscribeInApp
         self.appAccountToken = appAccountToken
+        self.nextPlan = nextPlan
     }
 
     /// One offer that does not decode, such as one with a missing label or a bad URL, is
@@ -327,6 +352,7 @@ public struct Account: Codable, Equatable, Sendable {
         canSubscribeInApp = try? container.decodeIfPresent(Bool.self, forKey: .canSubscribeInApp)
         let tokenText = try? container.decodeIfPresent(String.self, forKey: .appAccountToken)
         appAccountToken = tokenText?.isEmpty == false ? tokenText : nil
+        nextPlan = try? container.decodeIfPresent(AccountNextPlan.self, forKey: .nextPlan)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -345,6 +371,7 @@ public struct Account: Codable, Equatable, Sendable {
         try container.encodeIfPresent(appStore, forKey: .appStore)
         try container.encodeIfPresent(canSubscribeInApp, forKey: .canSubscribeInApp)
         try container.encodeIfPresent(appAccountToken, forKey: .appAccountToken)
+        try container.encodeIfPresent(nextPlan, forKey: .nextPlan)
     }
 
     /// Whether Apple bills the plan: a live App Store subscription is what it comes from.
