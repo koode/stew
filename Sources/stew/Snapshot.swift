@@ -286,6 +286,21 @@ enum Snapshot {
                 connection: nil
             ))
         }),
+        // A unified diff in a shell command: the same rows as a Codex patch, the
+        // command around it colored as shell.
+        ("permission-git-diff", { coordinator in
+            let command = "git apply --index <<'EOF'\ndiff --git a/src/auth/session.ts b/src/auth/session.ts\nindex 3b18e51..a9c2f07 100644\n--- a/src/auth/session.ts\n+++ b/src/auth/session.ts\n@@ -12,4 +12,4 @@ export function createSession(user: User) {\n   const id = randomUUID()\n-  const ttl = 3600\n+  const ttl = 900\n   return { id, user, ttl }\n }\nEOF\npnpm test --filter auth"
+            coordinator.show(permission(command, risk: .off, timeout: 60, action: "Apply a patch to the session code and run its tests", reason: "Sessions should expire after 15 minutes, as the security review asked."))
+        }),
+        // Shell syntax colors under the risky part's mark, in a command long enough to wrap.
+        ("permission-shell-long", { coordinator in
+            let command = "cd ~/code/web-app && DATABASE_URL=\"$STAGING_DB\" pnpm prisma migrate reset --force --skip-seed 2>&1 | tee /tmp/reset.log # staging only"
+            coordinator.show(permission(command, risk: .done(RiskAssessment(
+                verdict: .softDeny, risk: .high, rule: "Irreversible Local Destruction",
+                summary: "Drops and recreates every table in the staging database.",
+                severity: .high, riskyPart: "pnpm prisma migrate reset --force"
+            )), timeout: 120, action: "Reset the staging database", reason: "The migration history on staging is out of sync with main."))
+        }),
         ("needs-codex", { coordinator in
             coordinator.show(needsItem(NeedsRequest(
                 title: "Sign in to the staging dashboard",
@@ -584,6 +599,15 @@ enum Snapshot {
                 Question(question: "Where should the panel appear?", header: "Position", options: [
                     QuestionOption(label: "Top right", description: ""),
                     QuestionOption(label: "Top center", description: ""),
+                ]),
+            ]))), connection: nil))
+        }),
+        // A preview that is a diff: the same rows as in the command box, unwrapped.
+        ("question-preview-diff", { coordinator in
+            coordinator.show(Item(request: StewRequest(session: session, prompt: .question(QuestionSet(questions: [
+                Question(question: "Which fix should I apply?", header: "Fix", options: [
+                    QuestionOption(label: "Shorter sessions", description: "Expire after 15 minutes", preview: "--- a/src/auth/session.ts\n+++ b/src/auth/session.ts\n@@ -12,3 +12,3 @@ export function createSession(user: User) {\n   const id = randomUUID()\n-  const ttl = 3600\n+  const ttl = 900 // 15 minutes, as long as the refresh token's own lifetime allows\n   return { id, user, ttl }"),
+                    QuestionOption(label: "Refresh tokens", description: "Keep the hour, rotate tokens"),
                 ]),
             ]))), connection: nil))
         }),

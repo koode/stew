@@ -416,6 +416,8 @@ struct CommandBox: View {
     var highlight: String? = nil
     /// The risk banner's color, so the mark matches it.
     var highlightTint: Color = Tone.orange.color
+    /// Colors the command as shell. Off for code and for another tool's input.
+    var shell = true
     @State private var revealed = false
     @Environment(\.panelTextWidth) private var textWidth
 
@@ -433,45 +435,127 @@ struct CommandBox: View {
         }
     }
 
+    /// The command as one text, or split around the diffs in it: a Codex patch or a
+    /// unified diff shows as a diff, the rest as text.
     private func box(_ command: String) -> some View {
-        Group {
-            if let lines = PatchLine.parse(command) {
-                patchBox(lines, lineCount: LongText.estimatedLines(command, perLine: Int((textWidth - 20) / 7.2)))
-            } else {
-                commandBox(command)
-            }
-        }
-    }
-
-    /// A Codex patch as a diff: one row per line, removed lines tinted red, added lines
-    /// green, and each file as a heading in place of the patch's own markers.
-    private func patchBox(_ lines: [PatchLine], lineCount: Int) -> some View {
-        let rows = VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                patchRow(line, first: index == 0)
-            }
-        }
-        .textSelection(.enabled)
-        .padding(.vertical, 8)
+        let content = CodeLines(segments: DiffText.segments(command), styled: styled(command), wraps: true)
+            .padding(.vertical, 8)
         return Group {
-            if lineCount > 12 {
-                ScrollView { rows }.frame(height: 220)
+            // Monospaced glyphs are 0.6 of the font size; the box has 10 pt padding each side.
+            if LongText.estimatedLines(command, perLine: Int((textWidth - 20) / 7.2)) > 12 {
+                // Diff rows and blank lines that take no row can leave less than the
+                // estimate: the box then hugs its content rather than leaving a gap.
+                CappedHeight(limit: 220) { ScrollView { content } }
             } else {
-                rows.fixedSize(horizontal: false, vertical: true)
+                content.fixedSize(horizontal: false, vertical: true)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(Surface.commandBoxAlpha)))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    @ViewBuilder private func patchRow(_ line: PatchLine, first: Bool) -> some View {
+    /// The command with its shell syntax colored, and every place the risky part
+    /// appears marked under those colors. With secrets hidden the risky part may not
+    /// match; then nothing is marked.
+    private func styled(_ command: String) -> AttributedString {
+        var attributed = AttributedString(command)
+        if shell {
+            for token in ShellSyntax.tokens(in: command) {
+                guard let range = Range(token.range, in: attributed) else { continue }
+                switch token.kind {
+                case .command:
+                    attributed[range].font = .system(size: 12, weight: .semibold, design: .monospaced)
+                case .operator, .comment:
+                    attributed[range].foregroundColor = Ink.secondary
+                default:
+                    if let tone = token.kind.tone { attributed[range].foregroundColor = tone.color }
+                }
+            }
+        }
+        guard let highlight, !highlight.isEmpty else { return attributed }
+        var searchStart = attributed.startIndex
+        while searchStart < attributed.endIndex,
+              let range = attributed[searchStart...].range(of: highlight) {
+            attributed[range].backgroundColor = highlightTint.opacity(Surface.riskMarkAlpha)
+            searchStart = range.upperBound
+        }
+        return attributed
+    }
+}
+
+/// Its content's height, up to `limit`: taller content scrolls in that height.
+struct CappedHeight: Layout {
+    let limit: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let natural = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: proposal.width ?? natural.width, height: min(natural.height, limit))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+/// A command or code block's lines: text, and diffs drawn as a diff, one row per line,
+/// removed lines tinted red, added lines green, and each file as a heading in place of
+/// the patch's own markers. Rows reach the box's edges; the box adds the vertical
+/// padding.
+struct CodeLines: View {
+    let segments: [CodeSegment]
+    /// The whole text with its colors, which each text segment takes its slice of.
+    let styled: AttributedString
+    /// Long lines wrap in the command box; a question's preview keeps them whole.
+    let wraps: Bool
+    var size: CGFloat = 12
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(shownSegments.enumerated()), id: \.offset) { index, segment in
+                switch segment {
+                case .text(let text):
+                    Text(slice(text))
+                        .font(.system(size: size, design: .monospaced))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: !wraps, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 2)
+                case .diff(let lines):
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { lineIndex, line in
+                            row(line, first: index == 0 && lineIndex == 0)
+                        }
+                    }
+                    .textSelection(.enabled)
+                }
+            }
+        }
+    }
+
+    /// Blank lines between a diff and the text around it take no row.
+    private var shownSegments: [CodeSegment] {
+        let kept = segments.filter { segment in
+            guard case .text(let text) = segment else { return true }
+            return !text.allSatisfy(\.isWhitespace)
+        }
+        return kept.isEmpty ? segments : kept
+    }
+
+    private func slice(_ text: Substring) -> AttributedString {
+        guard let range = Range(text.startIndex..<text.endIndex, in: styled) else { return AttributedString(text) }
+        return AttributedString(styled[range])
+    }
+
+    @ViewBuilder private func row(_ line: PatchLine, first: Bool) -> some View {
         switch line {
         case .file(let verb, let path):
             HStack(spacing: 6) {
                 Text(verb).foregroundStyle(Ink.secondary)
                 Text(path).fontWeight(.semibold)
             }
-            .font(.system(size: 11))
+            .font(.system(size: size - 1))
             .lineLimit(1)
             .truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -481,9 +565,9 @@ struct CommandBox: View {
         case .hunk(let text):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(" ").frame(width: 8, alignment: .leading)
-                Text(text).fixedSize(horizontal: false, vertical: true)
+                Text(text).fixedSize(horizontal: !wraps, vertical: true)
             }
-            .font(.system(size: 12, design: .monospaced))
+            .font(.system(size: size, design: .monospaced))
             .foregroundStyle(Ink.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)
@@ -499,45 +583,14 @@ struct CommandBox: View {
                     .foregroundStyle(tone ?? Ink.secondary)
                     .frame(width: 8, alignment: .leading)
                 Text(text)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: !wraps, vertical: true)
             }
-            .font(.system(size: 12, design: .monospaced))
+            .font(.system(size: size, design: .monospaced))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 1)
             .background(tone.map { $0.opacity(0.14) } ?? .clear)
         }
-    }
-
-    private func commandBox(_ command: String) -> some View {
-        let text = Text(marked(command))
-            .font(.system(size: 12, design: .monospaced))
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-        return Group {
-            // Monospaced glyphs are 0.6 of the font size; the box has 10 pt padding each side.
-            if LongText.estimatedLines(command, perLine: Int((textWidth - 20) / 7.2)) > 12 {
-                ScrollView { text }.frame(height: 220)
-            } else {
-                text.fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
-    }
-
-    /// Every place the risky part appears. With secrets hidden it may not match; then
-    /// nothing is marked.
-    private func marked(_ command: String) -> AttributedString {
-        var attributed = AttributedString(command)
-        guard let highlight, !highlight.isEmpty else { return attributed }
-        var searchStart = attributed.startIndex
-        while searchStart < attributed.endIndex,
-              let range = attributed[searchStart...].range(of: highlight) {
-            attributed[range].backgroundColor = highlightTint.opacity(0.3)
-            searchStart = range.upperBound
-        }
-        return attributed
     }
 }
 
@@ -721,7 +774,8 @@ struct PermissionBody: View {
                     SectionLabel(text: permission.commandLabel)
                     CommandBox(
                         command: command, highlight: RiskCheck.partToPoint(item.risk.riskyPart, in: command),
-                        highlightTint: item.risk.look(explaining: item.explaining)?.tint.color ?? Tone.orange.color
+                        highlightTint: item.risk.look(explaining: item.explaining)?.tint.color ?? Tone.orange.color,
+                        shell: permission.commandIsShell
                     )
                 }
             }
@@ -1118,8 +1172,7 @@ struct PreviewBox: View {
         // instead, a line wider than the box was centered in it, cutting off both ends.
         GeometryReader { viewport in
             ScrollView(axes) {
-                text
-                    .padding(10)
+                text(minWidth: viewport.size.width)
                     .frame(minWidth: viewport.size.width, minHeight: viewport.size.height, alignment: .topLeading)
             }
             .scrollIndicators(.visible)
@@ -1134,14 +1187,25 @@ struct PreviewBox: View {
         return .vertical
     }
 
+    /// A preview with a diff in it draws the diff as the command box does, its rows as
+    /// wide as the widest line and at least as wide as the box.
     @ViewBuilder
-    private var text: some View {
+    private func text(minWidth: CGFloat) -> some View {
         switch content {
         case .preview(let preview):
-            Text(preview)
-                .font(.system(size: 11.5, design: .monospaced))
-                .textSelection(.enabled)
-                .fixedSize()
+            let segments = DiffText.segments(preview)
+            if segments.contains(where: { if case .diff = $0 { true } else { false } }) {
+                CodeLines(segments: segments, styled: AttributedString(preview), wraps: false, size: 11.5)
+                    .padding(.vertical, 8)
+                    .frame(minWidth: minWidth, alignment: .leading)
+                    .fixedSize()
+            } else {
+                Text(preview)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize()
+                    .padding(10)
+            }
         case .option(let label, let description):
             VStack(alignment: .leading, spacing: 4) {
                 Text(label).font(.system(size: 12, weight: .semibold))
@@ -1152,6 +1216,7 @@ struct PreviewBox: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
+            .padding(10)
         }
     }
 
