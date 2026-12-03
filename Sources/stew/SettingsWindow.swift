@@ -108,6 +108,8 @@ final class SettingsWindowController {
     private var historyTab: AnyCancellable?
     /// True while `show` sets the tab, so the tab bar's handler leaves it alone.
     private var changingTab = false
+    /// How History widened the window, to undo when another tab opens. Nil when it did not.
+    private var historyWidening: HistoryWidening?
     /// Called each time the History pane shows, which counts as seeing missed requests.
     /// Returns when History showed before, so the requests missed since keep a dot.
     var onHistoryShown: (() -> Date?)?
@@ -186,16 +188,26 @@ final class SettingsWindowController {
             // Like other Settings windows, the title names the pane that is showing.
             tabTitle = model.$tab.sink { [weak window] tab in window?.title = tab.title }
             historyTab = model.$tab.sink { [weak self] tab in
-                guard let self, !self.changingTab, tab == .history, self.window?.isVisible == true else { return }
+                guard let self, !self.changingTab, self.window?.isVisible == true else { return }
                 // `$tab` sends before the tab is stored, and the animated resize runs the
                 // run loop: SwiftUI would draw the old tab then and miss the change. The
-                // pane opens first, the window widens after.
-                DispatchQueue.main.async { [weak self] in self?.historyShown() }
+                // pane changes first, the window's width after.
+                DispatchQueue.main.async { [weak self] in
+                    if tab == .history {
+                        self?.historyShown()
+                    } else {
+                        self?.historyLeft()
+                    }
+                }
             }
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
-        if tab == .history { historyShown() }
+        if tab == .history {
+            historyShown()
+        } else {
+            historyLeft()
+        }
     }
 
     /// History needs room for its list beside the panel's preview.
@@ -208,10 +220,25 @@ final class SettingsWindowController {
         history.markUnseen(since: onHistoryShown?() ?? nil)
         guard let window, window.frame.width < Self.historyWidth, let screen = window.screen else { return }
         var frame = window.frame
+        let before = frame.width
         let grow = Self.historyWidth - frame.width
         frame.size.width = Self.historyWidth
         frame.origin.x = max(screen.visibleFrame.minX, frame.origin.x - grow / 2)
         window.setFrame(frame.intersection(screen.visibleFrame), display: true, animate: window.isVisible)
+        historyWidening = HistoryWidening(before: Double(before), after: Double(window.frame.width))
+    }
+
+    /// Another tab opened after History: the window goes back to the width it had before
+    /// History widened it, around the same center, unless it was resized in between.
+    private func historyLeft() {
+        guard let widening = historyWidening, let window else { return }
+        historyWidening = nil
+        guard let width = widening.restoredWidth(currentWidth: Double(window.frame.width)) else { return }
+        var frame = window.frame
+        let shrink = frame.width - CGFloat(width)
+        frame.size.width = CGFloat(width)
+        frame.origin.x += shrink / 2
+        window.setFrame(frame, display: true, animate: window.isVisible)
     }
 }
 
