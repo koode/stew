@@ -266,7 +266,7 @@ public enum AccountDeletion {
             return "Any subscription is canceled now, and your account and its data are deleted. This cannot be undone."
         }
         return "Your account and its data are deleted now. This cannot be undone. "
-            + "Your App Store subscription is not canceled: Apple keeps billing it until you cancel it on your iPhone in Settings ▸ Apple ID ▸ Subscriptions."
+            + "Your App Store subscription is not canceled: Apple keeps billing it until you cancel it on your iPhone in Settings ▸ Apple Account ▸ Subscriptions."
     }
 }
 
@@ -335,7 +335,7 @@ public struct AccountPlanSummary: Equatable, Sendable {
     }
 
     /// Where an App Store subscription is managed.
-    public static let manageOnPhone = "Manage it on your iPhone: Settings ▸ Apple ID ▸ Subscriptions."
+    public static let manageOnPhone = "Manage it on your iPhone: Settings ▸ Apple Account ▸ Subscriptions."
 
     /// "stew Pro, monthly", "stew Pro, yearly", or "stew Pro" for another interval.
     static func proName(interval: AccountBillingInterval?) -> String {
