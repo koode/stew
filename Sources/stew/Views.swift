@@ -374,6 +374,8 @@ struct CommandBox: View {
     let command: String
     /// The part the risk check found risky, marked where it sits in the command.
     var highlight: String? = nil
+    /// The risk banner's color, so the mark matches it.
+    var highlightTint: Color = Tone.orange.color
     @State private var revealed = false
     @Environment(\.panelTextWidth) private var textWidth
 
@@ -416,7 +418,7 @@ struct CommandBox: View {
         var searchStart = attributed.startIndex
         while searchStart < attributed.endIndex,
               let range = attributed[searchStart...].range(of: highlight) {
-            attributed[range].backgroundColor = Tone.orange.color.opacity(0.3)
+            attributed[range].backgroundColor = highlightTint.opacity(0.3)
             searchStart = range.upperBound
         }
         return attributed
@@ -444,57 +446,33 @@ struct RiskBanner: View {
         case .failed(let reason):
             banner(tint: Ink.secondary, symbol: "questionmark.diamond", title: "Risk check unavailable", detail: reason)
         case .blocked(let blocked):
-            let red = blocked.hardDeny || blocked.explanation?.severity == .critical
+            let look = RiskBannerLook.blocked(explanation: blocked.explanation, hardDeny: blocked.hardDeny, explaining: explaining)
             let retry = blocked.hardDeny
                 ? "This rule blocks even when you ask. Approving lets \(agent.name) retry this exact call once."
                 : "Approving lets \(agent.name) retry this exact call once."
             let title = ["Auto mode blocked this", blocked.category].compactMap { $0 }.joined(separator: " · ")
             if let explanation = blocked.explanation {
                 banner(
-                    tint: red ? Tone.red.color : Tone.orange.color,
-                    symbol: red ? "xmark.octagon.fill" : "exclamationmark.triangle.fill",
-                    title: title, detail: explanation.summary, severity: explanation.severity,
+                    look: look, title: title, detail: explanation.summary, severity: explanation.severity,
                     reversibility: explanation.reversibilityLine, riskyPart: RiskCheck.partToPoint(explanation.riskyPart, in: command), footnote: retry
                 )
             } else {
-                banner(
-                    tint: red ? Tone.red.color : Tone.orange.color,
-                    symbol: red ? "xmark.octagon.fill" : "exclamationmark.triangle.fill",
-                    title: title, detail: retry,
-                    footnote: explaining ? "Checking what in this call is risky…" : nil
-                )
+                banner(look: look, title: title, detail: retry, footnote: explaining ? "Checking what in this call is risky…" : nil)
             }
         case .done(let assessment):
-            let look = Look(assessment)
-            banner(tint: look.tint, symbol: look.symbol, title: title(look.title, assessment), detail: assessment.summary, severity: assessment.severity, reversibility: assessment.reversibilityLine, riskyPart: RiskCheck.partToPoint(assessment.riskyPart, in: command))
-        }
-    }
-
-    /// The verdict sets the look, and a high or critical severity raises it: high takes
-    /// the warning look, critical the red one, also when auto mode would allow the call.
-    private struct Look {
-        let tint: Color
-        let symbol: String
-        let title: String
-
-        init(_ assessment: RiskAssessment) {
-            title = RiskWording.verdict(assessment.verdict, defaultRules: assessment.usesDefaultRules)
-            if assessment.verdict == .hardDeny || assessment.severity == .critical {
-                tint = Tone.red.color
-                symbol = "xmark.octagon.fill"
-            } else if assessment.verdict == .softDeny || SeverityRules.warns(assessment.severity) {
-                tint = Tone.orange.color
-                symbol = "exclamationmark.triangle.fill"
-            } else {
-                tint = Tone.green.color
-                symbol = "checkmark"
-            }
+            let look = RiskBannerLook.checked(assessment)
+            let base = RiskWording.verdict(assessment.verdict, defaultRules: assessment.usesDefaultRules)
+            banner(look: look, title: title(base, assessment), detail: assessment.summary, severity: assessment.severity, reversibility: assessment.reversibilityLine, riskyPart: RiskCheck.partToPoint(assessment.riskyPart, in: command))
         }
     }
 
     private func title(_ base: String, _ assessment: RiskAssessment) -> String {
         guard let rule = assessment.ruleName else { return base }
         return "\(base) · \(rule)"
+    }
+
+    private func banner(look: RiskBannerLook, title: String, detail: String?, severity: Severity? = nil, reversibility: String? = nil, riskyPart: String? = nil, footnote: String? = nil) -> some View {
+        banner(tint: look.tint.color, symbol: look.mark.symbol, title: title, detail: detail, severity: severity, reversibility: reversibility, riskyPart: riskyPart, footnote: footnote)
     }
 
     private func banner(tint: Color, symbol: String?, title: String, detail: String?, severity: Severity? = nil, reversibility: String? = nil, riskyPart: String? = nil, footnote: String? = nil) -> some View {
@@ -619,7 +597,10 @@ struct PermissionBody: View {
             if let command = permission.command, !command.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     SectionLabel(text: permission.commandLabel)
-                    CommandBox(command: command, highlight: RiskCheck.partToPoint(item.risk.riskyPart, in: command))
+                    CommandBox(
+                        command: command, highlight: RiskCheck.partToPoint(item.risk.riskyPart, in: command),
+                        highlightTint: item.risk.look(explaining: item.explaining)?.tint.color ?? Tone.orange.color
+                    )
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
