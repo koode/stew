@@ -13,6 +13,15 @@ import Testing
         #expect(RiskBannerLook.blocked(explanation: explanation(.critical), hardDeny: false, explaining: false).mark == .stop)
     }
 
+    @Test func anEndedBlockedCallTakesTheSeverityHistoryKept() {
+        let tints = Severity.allCases.map { RiskBannerLook.blocked(explanation: nil, hardDeny: false, explaining: false, recorded: $0).tint }
+        #expect(tints == [.green, .amber, .orange, .red])
+        #expect(RiskBannerLook.blocked(explanation: nil, hardDeny: false, explaining: false, recorded: .high).mark == .warning)
+        #expect(RiskBannerLook.blocked(explanation: nil, hardDeny: false, explaining: false, recorded: .critical).mark == .stop)
+        // The explanation, when the request has one, wins over what History kept.
+        #expect(RiskBannerLook.blocked(explanation: explanation(.low), hardDeny: false, explaining: false, recorded: .critical).tint == .green)
+    }
+
     @Test func aBlockedCallShowsASpinnerWhileItsCheckRuns() {
         #expect(RiskBannerLook.blocked(explanation: nil, hardDeny: false, explaining: true) == RiskBannerLook(tint: .neutral, mark: .spinner))
         // A hard deny is red before the check knows more.

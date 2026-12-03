@@ -95,13 +95,16 @@ public struct RiskBannerLook: Equatable, Sendable {
 
     /// A call Claude Code's auto mode blocked. While stew's own check of it runs, the
     /// level is not known yet: a spinner, in neutral unless the block is a hard deny.
-    /// Without an explanation and without a running check, it stays orange.
-    public static func blocked(explanation: RiskAssessment?, hardDeny: Bool, explaining: Bool) -> RiskBannerLook {
-        let red = hardDeny || explanation?.severity == .critical
+    /// Without an explanation and without a running check, it stays orange. `recorded`
+    /// is the severity History kept for an ended call whose stored request lacks the
+    /// explanation, which came after it; it counts as the explanation's.
+    public static func blocked(explanation: RiskAssessment?, hardDeny: Bool, explaining: Bool, recorded: Severity? = nil) -> RiskBannerLook {
+        let severity = explanation?.severity ?? recorded
+        let red = hardDeny || severity == .critical
         if explanation == nil, explaining {
             return RiskBannerLook(tint: red ? .red : .neutral, mark: .spinner)
         }
         if red { return RiskBannerLook(tint: .red, mark: .stop) }
-        return RiskBannerLook(tint: explanation?.severity.map(tint) ?? .orange, mark: .warning)
+        return RiskBannerLook(tint: severity.map(tint) ?? .orange, mark: .warning)
     }
 }

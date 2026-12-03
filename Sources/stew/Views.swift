@@ -112,7 +112,7 @@ struct ItemCard: View {
     @Environment(\.panelInInspector) private var inInspector
 
     var body: some View {
-        let risk = RiskDisplay.header(for: item)
+        let risk = RiskDisplay.header(for: item, recorded: endedEntry?.severity)
         VStack(alignment: .leading, spacing: 0) {
             if !inInspector {
                 PanelHeader(item: item, coordinator: coordinator, risk: risk)
@@ -544,12 +544,14 @@ struct RiskDisplay {
     let severity: Severity?
 
     /// The large risk header's content, or nil when the call gets the row instead.
+    /// `recorded` is the severity History kept for an ended call, which a stored
+    /// request can lack when its explanation came after it.
     @MainActor
-    static func header(for item: Item) -> RiskDisplay? {
+    static func header(for item: Item, recorded: Severity? = nil) -> RiskDisplay? {
         switch item.risk {
         case .blocked(let blocked):
-            let look = RiskBannerLook.blocked(explanation: blocked.explanation, hardDeny: blocked.hardDeny, explaining: item.explaining)
-            let severity = blocked.explanation?.severity
+            let look = RiskBannerLook.blocked(explanation: blocked.explanation, hardDeny: blocked.hardDeny, explaining: item.explaining, recorded: recorded)
+            let severity = blocked.explanation?.severity ?? recorded
             let word = severity?.label ?? (look.mark == .spinner ? "Checking" : "Blocked")
             return RiskDisplay(look: look, word: word, severity: severity)
         case .done(let assessment):
