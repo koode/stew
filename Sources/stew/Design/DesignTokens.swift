@@ -171,14 +171,3 @@ enum Radius {
     static let chip: CGFloat = 6
     static let keycap: CGFloat = 4
 }
-
-/// The brand's paprika under its earlier name, for Settings, History, the popover and
-/// setup until they move to `Palette`.
-enum Brand {
-    static let paprika = Palette.paprika
-}
-
-extension Ink {
-    /// The secondary ink under its earlier name; `Palette.secondary` is the same color.
-    static let secondary = Palette.secondary
-}

@@ -81,29 +81,20 @@ struct Keycap: View {
     }
 }
 
-/// The one form of a status: tone text on a capsule tinted with the same tone.
+/// The one form of a status: tone text on a capsule tinted with the same tone, or
+/// secondary text on a neutral capsule without one.
 struct StatusPill: View {
     let text: String
-    let tone: Color
-
-    init(text: String, tone: Color) {
-        self.text = text
-        self.tone = tone
-    }
-
-    /// A pill in a checked tone, or neutral without one.
-    init(text: String, tone: Tone?) {
-        self.init(text: text, tone: tone?.color ?? Palette.secondary)
-    }
+    let tone: Tone?
 
     var body: some View {
         Text(text)
             .font(TypeScale.captionMedium)
-            .foregroundStyle(tone)
+            .foregroundStyle(tone?.color ?? Palette.secondary)
             .lineLimit(1)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(Capsule().fill(tone.opacity(Tone.fillAlpha)))
+            .background(Capsule().fill(tone.map(Palette.toneFill) ?? Palette.hover))
             .fixedSize()
     }
 }
@@ -113,7 +104,7 @@ struct SeverityPill: View {
     let severity: Severity
 
     var body: some View {
-        StatusPill(text: severity.label, tone: severity.tint.ink)
+        StatusPill(text: severity.label, tone: severity.tint.tone)
     }
 }
 
@@ -307,7 +298,6 @@ struct Notice: View {
         case error, success
 
         var tone: StewCore.Tone { self == .error ? .orange : .green }
-        var color: Color { tone.color }
         var symbol: String { self == .error ? "exclamationmark.triangle.fill" : "checkmark" }
     }
 
@@ -326,7 +316,7 @@ struct Notice: View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: tone.symbol)
                 .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(tone.color)
+                .foregroundStyle(tone.tone.color)
             Text(text)
                 .font(TypeScale.callout)
                 .foregroundStyle(Palette.text)

@@ -2,12 +2,6 @@ import AppKit
 import SwiftUI
 import StewCore
 
-/// One look for needs items, in the panel header and the menu bar.
-enum NeedsStyle {
-    static let symbol = "hand.tap.fill"
-    static let tint = Tone.teal.color
-}
-
 /// What the agent needs the user to do: the steps, commands to copy, links to open, the
 /// other answers the agent offered, and Done; the header's close key is Not now. No time
 /// limit, so no clock. Once its session cleared it, how it ended takes the buttons'

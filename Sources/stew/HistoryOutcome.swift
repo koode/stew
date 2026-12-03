@@ -17,14 +17,14 @@ extension HistoryEntry {
 }
 
 extension HistoryEntry.Outcome {
-    var tone: Color {
+    /// The outcome's tone, or nil for a neutral one.
+    var tone: Tone? {
         switch self {
-        case .approved, .done: Tone.green.color
-        case .denied: Tone.red.color
-        case .answered, .acknowledged, .resolvedByClaude, .answeredInSession: Tone.blue.color
-        case .movedOn: Palette.secondary
-        case .timedOut, .later: Tone.orange.color
-        case .dismissed, .callerGone: Palette.secondary
+        case .approved, .done: .green
+        case .denied: .red
+        case .answered, .acknowledged, .resolvedByClaude, .answeredInSession: .blue
+        case .timedOut, .later: .orange
+        case .movedOn, .dismissed, .callerGone: nil
         }
     }
 

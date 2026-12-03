@@ -206,7 +206,7 @@ private struct WelcomeIllustration: View {
                 MiniPanel(symbol: "questionmark.bubble.fill", tile: .violet, lineWidths: [54, 36])
                     .rotationEffect(.degrees(6))
                     .offset(x: 52, y: -104)
-                MiniPanel(symbol: NeedsStyle.symbol, tile: .teal, lineWidths: [48, 30])
+                MiniPanel(symbol: RequestKind.needs.symbol, tile: RequestKind.needs.tile, lineWidths: [48, 30])
                     .rotationEffect(.degrees(-3))
                     .scaleEffect(0.9)
                     .offset(x: -34, y: -52)
@@ -429,7 +429,7 @@ private struct DoneIllustration: View {
             Rectangle().fill(fixed(0x2B2420, 0.1)).frame(height: 1)
             row(symbol: "hand.raised.fill", tile: .paprika, widths: [82, 52], clock: true)
             row(symbol: "questionmark.bubble.fill", tile: .violet, widths: [70, 40], clock: false)
-            row(symbol: NeedsStyle.symbol, tile: .teal, widths: [76, 34], clock: false)
+            row(symbol: RequestKind.needs.symbol, tile: RequestKind.needs.tile, widths: [76, 34], clock: false)
         }
         .padding(14)
         .frame(width: 196, alignment: .leading)
