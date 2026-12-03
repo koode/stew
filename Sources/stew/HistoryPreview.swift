@@ -248,16 +248,18 @@ struct HistoryDetails: View {
     /// Shown for a secret instead of its value, which stew never stores.
     static let secretEntered = "A secret was entered. stew does not keep it."
 
-    private static func answerText(_ answers: [String: String]) -> String {
+    static func answerText(_ answers: [String: String]) -> String {
         answers.sorted { $0.key < $1.key }.map { "\($0.key) → \($0.value)" }.joined(separator: "\n")
     }
 
-    private static func grantText(_ grant: GrantChoice) -> String {
+    static func grantText(_ grant: GrantChoice) -> String {
         "\(grant.scope.value), \(grant.duration == .always ? "always" : "for 1 hour")"
     }
 
+    private var toldAgent: String { Self.toldAgent(entry) }
+
     /// The status the agent got, with the note that came with it.
-    private var toldAgent: String {
+    static func toldAgent(_ entry: HistoryEntry) -> String {
         if entry.outcome == .timedOut, entry.request?.agentAsksOnTimeout == true {
             return "Nothing: \(entry.agent.name) asked in its own prompt instead."
         }
@@ -272,7 +274,7 @@ struct HistoryDetails: View {
         }
     }
 
-    private static func scopeTitle(_ scope: GrantChoice.Scope) -> String {
+    static func scopeTitle(_ scope: GrantChoice.Scope) -> String {
         switch scope.kind {
         case .exact: "This command: \(scope.value)"
         case .pattern: "Commands that start like this: \(scope.value)"

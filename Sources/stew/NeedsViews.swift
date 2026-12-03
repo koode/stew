@@ -18,16 +18,19 @@ struct NeedsBody: View {
     var agent: CodingAgent = .claudeCode
     @ObservedObject var coordinator: Coordinator
     var interactive: Bool
+    @Environment(\.panelInInspector) private var inInspector
 
     var body: some View {
         let keymap = coordinator.keymap
         VStack(alignment: .leading, spacing: Spacing.block) {
-            Text(needs.title)
-                .font(TypeScale.title)
-                .foregroundStyle(Palette.text)
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .help(needs.title)
+            if !inInspector {
+                Text(needs.title)
+                    .font(TypeScale.title)
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(needs.title)
+            }
             if (needs.why ?? "").isEmpty == false || !needs.steps.isEmpty {
                 PanelRows {
                     if let why = needs.why, !why.isEmpty {

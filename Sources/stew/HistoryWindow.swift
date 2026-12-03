@@ -12,6 +12,10 @@ final class HistoryModel: ObservableObject {
     @Published var missedOnly = false {
         didSet { if missedOnly != oldValue { selection = visible.first?.id } }
     }
+    /// The words History's search field holds: only requests that contain them show.
+    @Published var query = "" {
+        didSet { if query != oldValue { keepSelectionVisible() } }
+    }
     @Published var selection: HistoryEntry.ID? {
         didSet {
             guard selection != oldValue else { return }
@@ -65,7 +69,7 @@ final class HistoryModel: ObservableObject {
         rebuildPreview()
     }
 
-    var visible: [HistoryEntry] { History.filtered(entries, missedOnly: missedOnly) }
+    var visible: [HistoryEntry] { History.matching(History.filtered(entries, missedOnly: missedOnly), query: query) }
     var selected: HistoryEntry? { entries.first { $0.id == selection } }
     /// How many requests the Missed filter shows.
     var missedCount: Int { History.filtered(entries, missedOnly: true).count }
@@ -87,6 +91,7 @@ final class HistoryModel: ObservableObject {
         reload()
         keysInPreview = false
         message = nil
+        query = ""
         self.missedOnly = missedOnly
         select(entryID)
     }
@@ -116,7 +121,10 @@ final class HistoryModel: ObservableObject {
             selection = visible.first?.id
             return
         }
-        if !visible.contains(where: { $0.id == entryID }) { missedOnly = false }
+        if !visible.contains(where: { $0.id == entryID }) {
+            query = ""
+            missedOnly = false
+        }
         selection = entryID
     }
 
@@ -243,60 +251,6 @@ struct HistoryMessage: Equatable {
     init(_ tone: Notice.Tone, _ text: String) {
         self.tone = tone
         self.text = text
-    }
-}
-
-struct HistoryView: View {
-    @ObservedObject var model: HistoryModel
-
-    var body: some View {
-        SettingsPane(
-            tab: .history,
-            subtitle: "Requests from the last \(model.keepDays) days. Missed ones ran out of time while nobody answered, or are secrets you chose to enter later.",
-            fullWidth: true
-        ) {
-            HSplitView {
-                sidebar
-                    .frame(minWidth: 250, idealWidth: 300, maxWidth: 420)
-                HistoryDetail(model: model)
-                    .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .overlay(alignment: .top) { Divider() }
-            .padding(.top, 12)
-        }
-        .onAppear {
-            model.reload()
-            model.startKeys()
-        }
-        .onDisappear { model.stopKeys() }
-        .onReceive(Timer.publish(every: 10, on: .main, in: .common).autoconnect()) { _ in model.reload() }
-    }
-
-    private var sidebar: some View {
-        VStack(spacing: 0) {
-            HistoryListHeader(model: model)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            Divider()
-            if model.visible.isEmpty {
-                emptyList
-            } else {
-                HistoryList(model: model)
-            }
-        }
-        .background(Color.primary.opacity(0.035))
-    }
-
-    private var emptyList: some View {
-        EmptyState(
-            symbol: model.missedOnly ? "clock.badge.exclamationmark" : "clock",
-            title: model.missedOnly ? "No missed requests" : "No requests yet",
-            message: model.missedOnly
-                ? "Requests that run out of time while nobody answers, and secrets you chose to enter later, show here."
-                : "Permission requests, questions and notifications show here once they finish."
-        )
-        .padding(.horizontal, 12)
-        .frame(maxHeight: .infinity)
     }
 }
 

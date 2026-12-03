@@ -109,12 +109,15 @@ struct ItemCard: View {
     var interactive: Bool
     /// In History, an ended request shows how it ended where its buttons were.
     var endedEntry: HistoryEntry? = nil
+    @Environment(\.panelInInspector) private var inInspector
 
     var body: some View {
         let risk = RiskDisplay.header(for: item)
         VStack(alignment: .leading, spacing: 0) {
-            PanelHeader(item: item, coordinator: coordinator, risk: risk)
-            Hairline()
+            if !inInspector {
+                PanelHeader(item: item, coordinator: coordinator, risk: risk)
+                Hairline()
+            }
             if let risk {
                 RiskHeader(word: risk.word, severity: risk.severity, tint: risk.look.tint, busy: risk.look.mark == .spinner) {
                     if coordinator.historyPreview == nil, item.timeLimit != nil {
@@ -124,13 +127,21 @@ struct ItemCard: View {
             }
             VStack(alignment: .leading, spacing: Spacing.block) {
                 kindBody(risk: risk)
-                if let endedEntry, !coordinator.showsButtons {
+                if let endedEntry, !coordinator.showsButtons, !inInspector {
                     OutcomeBanner(entry: endedEntry)
                 }
             }
             .padding(.horizontal, Spacing.inset)
             .padding(.top, 14)
             .padding(.bottom, 14)
+            if !inInspector {
+                statusBar(risk: risk)
+            }
+        }
+    }
+
+    private func statusBar(risk: RiskDisplay?) -> some View {
+        VStack(spacing: 0) {
             Hairline()
             StatusBar(folder: item.request.session.cwd, agent: item.request.session.codingAgent.name) {
                 if coordinator.historyPreview == nil {
@@ -664,6 +675,7 @@ struct PermissionBody: View {
     @ObservedObject var coordinator: Coordinator
     var interactive: Bool
     var risk: RiskDisplay?
+    @Environment(\.panelInInspector) private var inInspector
 
     var body: some View {
         let keymap = coordinator.keymap
@@ -671,12 +683,14 @@ struct PermissionBody: View {
         let strongApprove = coordinator.needsStrongApprove(item)
         let approveShortcut = strongApprove ? keymap[.approve].adding(keymap.hardDenyExtra) : keymap[.approve]
         VStack(alignment: .leading, spacing: Spacing.block) {
-            Text(permission.action)
-                .font(TypeScale.title)
-                .foregroundStyle(Palette.text)
-                .lineLimit(4)
-                .fixedSize(horizontal: false, vertical: true)
-                .help(permission.action)
+            if !inInspector {
+                Text(permission.action)
+                    .font(TypeScale.title)
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(permission.action)
+            }
             if risk != nil, let summary = assessment?.summary, !summary.isEmpty {
                 LongText(text: summary, maxLines: 5)
             }
@@ -934,6 +948,7 @@ struct ScopeRow: View {
 struct NotifyBody: View {
     let notify: NotifyRequest
     @ObservedObject var coordinator: Coordinator
+    @Environment(\.panelInInspector) private var inInspector
 
     private var approveTitle: String {
         switch notify.action {
@@ -946,12 +961,14 @@ struct NotifyBody: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.block) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(notify.title)
-                    .font(TypeScale.title)
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .help(notify.title)
+                if !inInspector {
+                    Text(notify.title)
+                        .font(TypeScale.title)
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(notify.title)
+                }
                 if let body = notify.body, !body.isEmpty {
                     LongText(text: body, secondary: true, maxLines: 10)
                 }
@@ -988,6 +1005,7 @@ struct QuestionBody: View {
     @ObservedObject var item: Item
     @ObservedObject var coordinator: Coordinator
     var interactive: Bool
+    @Environment(\.panelInInspector) private var inInspector
 
     var body: some View {
         if let flow = item.flow {
@@ -999,7 +1017,10 @@ struct QuestionBody: View {
                 if flow.questions.count > 1 {
                     QuestionTabs(flow: flow) { coordinator.goToQuestion($0) }
                 }
-                LongText(text: question.question, size: 15, weight: .semibold, maxLines: 5)
+                // The inspector's title already is the only question.
+                if !(inInspector && flow.questions.count == 1) {
+                    LongText(text: question.question, size: 15, weight: .semibold, maxLines: 5)
+                }
                 VStack(alignment: .leading, spacing: 5) {
                     GroupedList {
                         CappedScroll(limit: Self.optionsHeight) { options(flow, highlighted: highlighted, hasPreview: hasPreview) }
@@ -1342,12 +1363,24 @@ private struct PanelHeightLimitedKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct PanelInInspectorKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     /// The panel at its natural height would be taller than the screen: sections that
     /// can grow long cap their height and scroll, so the buttons stay on screen.
     var panelHeightLimited: Bool {
         get { self[PanelHeightLimitedKey.self] }
         set { self[PanelHeightLimitedKey.self] = newValue }
+    }
+
+    /// The request is drawn in History's inspector, which shows who asked, the title,
+    /// the outcome and where it came from itself: the card leaves out its header, its
+    /// title, its outcome line and its status bar.
+    var panelInInspector: Bool {
+        get { self[PanelInInspectorKey.self] }
+        set { self[PanelInInspectorKey.self] = newValue }
     }
 
     /// Width available to text in the panel, used to estimate line counts.

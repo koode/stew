@@ -10,12 +10,15 @@ struct InputBody: View {
     @ObservedObject var item: Item
     @ObservedObject var coordinator: Coordinator
     var interactive: Bool
+    @Environment(\.panelInInspector) private var inInspector
 
     var body: some View {
         let keymap = coordinator.keymap
         let check = input.check(item.inputText)
         VStack(alignment: .leading, spacing: Spacing.block) {
-            LongText(text: input.question, size: 15, weight: .semibold, maxLines: 5)
+            if !inInspector {
+                LongText(text: input.question, size: 15, weight: .semibold, maxLines: 5)
+            }
             if let why = input.why, !why.isEmpty {
                 PanelRows {
                     InspectorRow(label: "Why") { LongText(text: why, size: 12, maxLines: 6) }
