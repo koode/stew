@@ -45,38 +45,96 @@ struct ContrastTests {
 }
 
 struct CommandColorTests {
-    /// The panel in each appearance, with the command box's shade on it.
-    private func boxes(dark: Bool) -> [RGB] {
-        let ink = dark ? RGB.white : RGB.black
-        return (dark ? Surface.dark : Surface.light).map { ink.over($0, alpha: Surface.commandBoxAlpha) }
+    @Test func everySyntaxColorReadsInTheCodeBox() {
+        for color in SyntaxColor.allCases {
+            for dark in [false, true] {
+                let box = PanelColors.codeSurface(dark: dark)
+                let ratio = RGB.contrast(color.shade.value(dark: dark), box)
+                #expect(ratio >= 4.5, Comment(rawValue: "\(color) on \(box): \(ratio)"))
+            }
+        }
     }
 
-    @Test func everyShellColorReadsInTheCommandBox() {
-        for kind in ShellToken.Kind.allCases {
-            guard let tone = kind.tone else { continue }
-            for (text, boxes) in [(tone.light, boxes(dark: false)), (tone.dark, boxes(dark: true))] {
-                for box in boxes {
-                    let ratio = RGB.contrast(text, box)
-                    #expect(ratio >= 4.5, Comment(rawValue: "\(kind) on \(box): \(ratio)"))
+    @Test func thePrimaryInkReadsInTheCodeBox() {
+        for dark in [false, true] {
+            #expect(RGB.contrast(PanelColors.text.value(dark: dark), PanelColors.codeSurface(dark: dark)) >= 7)
+        }
+    }
+
+    /// The risky part's mark goes under the colors: each still reads on it, in every
+    /// tint the risk header uses.
+    @Test func everySyntaxColorReadsOnTheRiskMark() {
+        let tints: [RiskBannerLook.Tint] = [.green, .amber, .orange, .red, .neutral]
+        for color in SyntaxColor.allCases {
+            for tint in tints {
+                for dark in [false, true] {
+                    let marked = tint.accent.value(dark: dark).over(PanelColors.codeSurface(dark: dark), alpha: Surface.riskMarkAlpha)
+                    let ratio = RGB.contrast(color.shade.value(dark: dark), marked)
+                    #expect(ratio >= 3, Comment(rawValue: "\(color) on a \(tint) mark: \(ratio)"))
+                    #expect(RGB.contrast(PanelColors.text.value(dark: dark), marked) >= 4.5)
+                }
+            }
+        }
+    }
+}
+
+struct PanelColorTests {
+    private func secondary(on surface: RGB, dark: Bool) -> RGB {
+        dark ? RGB.white.over(surface, alpha: Ink.secondaryDarkAlpha) : RGB.black.over(surface, alpha: Ink.secondaryLightAlpha)
+    }
+
+    @Test func primaryAndSecondaryTextReadOnEveryPanelSurface() {
+        for dark in [false, true] {
+            for surface in PanelColors.surfaces(dark: dark) {
+                let primary = RGB.contrast(PanelColors.text.value(dark: dark), surface)
+                #expect(primary >= 7, Comment(rawValue: "primary on \(surface): \(primary)"))
+                let muted = RGB.contrast(secondary(on: surface, dark: dark), surface)
+                #expect(muted >= 4.5, Comment(rawValue: "secondary on \(surface): \(muted)"))
+            }
+        }
+    }
+
+    /// Status text: a pill's tone on its tinted capsule, on every panel surface.
+    @Test func everyToneReadsOnItsCapsuleInThePanel() {
+        for tone in Tone.allCases {
+            for dark in [false, true] {
+                let text = dark ? tone.dark : tone.light
+                for surface in PanelColors.surfaces(dark: dark) {
+                    let capsule = text.over(surface, alpha: Tone.fillAlpha)
+                    let ratio = RGB.contrast(text, capsule)
+                    #expect(ratio >= 4.5, Comment(rawValue: "\(tone) on \(capsule): \(ratio)"))
                 }
             }
         }
     }
 
-    /// The risky part's mark goes under the colors: each still reads on it, in every
-    /// tone the risk banner uses.
-    @Test func everyShellColorReadsOnTheRiskMark() {
-        for kind in ShellToken.Kind.allCases {
-            guard let tone = kind.tone else { continue }
-            for mark in [Tone.red, .orange, .amber, .green] {
-                for dark in [false, true] {
+    /// The risk header and the risk surfaces: the severity word, the text and the muted
+    /// text all read on the wash of their own tint.
+    @Test func textReadsOnEveryRiskWash() {
+        let tints: [RiskBannerLook.Tint] = [.neutral, .green, .amber, .orange, .red]
+        for tint in tints {
+            for dark in [false, true] {
+                let wash = tint.wash(dark: dark)
+                let word = tint.tone.map { dark ? $0.dark : $0.light } ?? secondary(on: wash, dark: dark)
+                #expect(RGB.contrast(word, wash) >= 4.5, Comment(rawValue: "\(tint) word on its wash"))
+                #expect(RGB.contrast(PanelColors.text.value(dark: dark), wash) >= 7)
+                #expect(RGB.contrast(secondary(on: wash, dark: dark), wash) >= 4.5)
+                // The tinted Approve button: its label in the tone on the wash's capsule.
+                if let tone = tint.tone {
                     let text = dark ? tone.dark : tone.light
-                    for box in boxes(dark: dark) {
-                        let marked = (dark ? mark.dark : mark.light).over(box, alpha: Surface.riskMarkAlpha)
-                        let ratio = RGB.contrast(text, marked)
-                        #expect(ratio >= 3, Comment(rawValue: "\(kind) on a \(mark) mark: \(ratio)"))
-                    }
+                    let button = tint.accent.value(dark: dark).over(PanelColors.body.value(dark: dark), alpha: dark ? RiskBannerLook.Tint.washDarkAlpha : RiskBannerLook.Tint.washLightAlpha)
+                    #expect(RGB.contrast(text, button) >= 4.5, Comment(rawValue: "\(tint) button"))
                 }
+            }
+        }
+    }
+
+    /// White on the filled default action, in both appearances. The fill is a deeper
+    /// paprika than the brand's, which white reads on only as large text.
+    @Test func whiteReadsOnTheDefaultAction() {
+        for dark in [false, true] {
+            for fill in [PanelColors.action.value(dark: dark), PanelColors.actionPressed.value(dark: dark)] {
+                #expect(RGB.contrast(.white, fill) >= 4.5, Comment(rawValue: "white on \(fill)"))
             }
         }
     }
