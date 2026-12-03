@@ -210,7 +210,7 @@ struct HistoryTableRow: View {
     let outcomeWidth: CGFloat
 
     var body: some View {
-        let kind = HistoryInspector.kind(of: entry)
+        let kind = RequestKind(entry)
         HStack(spacing: HistoryColumns.spacing) {
             HStack(spacing: 0) {
                 UnseenDot(unseen: unseen).inGutter
@@ -289,7 +289,7 @@ struct HistoryInspector: View {
     }
 
     private func header(_ entry: HistoryEntry) -> some View {
-        let kind = Self.kind(of: entry)
+        let kind = RequestKind(entry)
         return HStack(alignment: .top, spacing: 12) {
             KindTile(symbol: kind.symbol, color: kind.tile, size: 32)
             VStack(alignment: .leading, spacing: 5) {
@@ -308,15 +308,6 @@ struct HistoryInspector: View {
             }
             Spacer(minLength: 0)
         }
-    }
-
-    /// The kind of request an entry was, with a blocked call's tile in its risk's color.
-    static func kind(of entry: HistoryEntry) -> RequestKind {
-        let kind = RequestKind(entry.previewRequest.prompt)
-        if entry.blocked != nil, let severity = entry.severity {
-            return RequestKind(title: kind.title, symbol: kind.symbol, tile: .risk(severity.tint))
-        }
-        return kind
     }
 
     private func lateHint(_ entry: HistoryEntry) -> String {
