@@ -319,8 +319,8 @@ struct GeneralSettings: View {
     var body: some View {
         SettingsPane(tab: .general) {
             SettingsForm {
-                Section("Menu bar") {
-                    SettingRow(hint: "While paused, permission requests, questions and inputs time out at once, and the agent is told you are away. Notifications and needs items still arrive. A pause ends at its time, or for Until I'm back, at the first keyboard or mouse input after a minute, or when you unlock the screen.") {
+                Section("Pause") {
+                    SettingRow(hint: "Requests, questions and inputs time out at once, and the agent is told you are away. Notifications and needs items still arrive.") {
                         LabeledContent("Pause") {
                             HStack(spacing: 8) {
                                 if let display = pause.display {
@@ -338,17 +338,20 @@ struct GeneralSettings: View {
                                             }
                                         }
                                         .fixedSize()
+                                        .help("A pause ends at its time. Until I'm back ends at your first keyboard or mouse input after a minute, or when you unlock the screen.")
                                     }
                                 }
                             }
                         }
                     }
-                    SettingRow(hint: "Pause stew ▸ Until \(Self.hourText(model.config.pauseMorningHour)) ends at this hour: today while it is still ahead, else tomorrow.") {
+                    SettingRow(hint: "When Pause stew ▸ Until \(Self.hourText(model.config.pauseMorningHour)) ends: today if that hour is still ahead, else tomorrow.") {
                         Picker("Pause until morning", selection: binding(\.pauseMorningHour)) {
                             ForEach(Self.morningHours(including: model.config.pauseMorningHour), id: \.self) { hour in Text(Self.hourText(hour)).tag(hour) }
                         }
                     }
-                    SettingRow(hint: "Shows what waits for you, with History, Settings and Pause. When off, it still appears while something needs you, and stew settings or opening Stew.app brings you here.") {
+                }
+                Section("Menu bar") {
+                    SettingRow(hint: "When off, the icon still appears while something needs you. Opening Stew.app brings you here.") {
                         Toggle("Show in menu bar", isOn: binding(\.menuBar))
                     }
                     SettingRow(hint: "Monochrome takes the menu bar's color, like the system icons.") {
@@ -359,7 +362,7 @@ struct GeneralSettings: View {
                     }
                 }
                 Section("Timing") {
-                    SettingRow(hint: "When it runs out, the agent is told you did not respond in time, so it can go another way. You can still answer it later from History. Applies to permission requests and questions.") {
+                    SettingRow(hint: "For permission requests and questions. Then the agent is told you did not respond, and you can still answer from History.") {
                         Picker("Time to answer", selection: binding(\.responseTimeout)) {
                             ForEach(Self.limits, id: \.1) { Text($0.0).tag($0.1) }
                         }
