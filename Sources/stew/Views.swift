@@ -167,12 +167,15 @@ struct Header: View {
         let session = item.request.session
         // The name shares the top row with the controls; the subtitle gets its own
         // row, as wide as the panel allows, so a long path keeps most of its length.
-        HStack(alignment: .top, spacing: 10) {
+        // The symbol centers on the two lines of text, not on the taller row the
+        // controls make, so it sits level with the title and subtitle on every kind.
+        HStack(alignment: .headerText, spacing: 10) {
             Image(systemName: style.symbol)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(style.tint)
                 .frame(width: 30, height: 30)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(style.tint.opacity(0.15)))
+                .alignmentGuide(.headerText) { $0[VerticalAlignment.center] }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .center, spacing: 8) {
                     Text(session.displayName)
@@ -182,6 +185,14 @@ struct Header: View {
                         .help(session.displayName)
                     Spacer(minLength: 8)
                     controls
+                }
+                // The controls can make this row taller than the title, which centers in
+                // it; the guide is the middle between the title's top and the subtitle's
+                // bottom, one point of spacing below the row.
+                .alignmentGuide(.headerText) { row in
+                    let titleTop = (row.height - Self.titleLine) / 2
+                    let subtitleBottom = row.height + 1 + Self.subtitleLine
+                    return (titleTop + subtitleBottom) / 2
                 }
                 // The kind stays whole; only the path shrinks, from the middle, so its
                 // last folders stay visible. The session id is in the tooltip.
@@ -197,6 +208,13 @@ struct Header: View {
                 .help([session.cwd, session.id.map { "Session \($0)" }].compactMap { $0 }.joined(separator: "\n"))
             }
         }
+    }
+
+    private static let titleLine = lineHeight(NSFont.systemFont(ofSize: 13, weight: .semibold))
+    private static let subtitleLine = lineHeight(NSFont.systemFont(ofSize: 11))
+
+    private static func lineHeight(_ font: NSFont) -> CGFloat {
+        font.ascender - font.descender + font.leading
     }
 
     @ViewBuilder private var controls: some View {
@@ -242,6 +260,15 @@ struct Header: View {
         .buttonStyle(.plain)
         .help(item.closedEntry != nil ? "Close" : item.isNeeds ? "Not now: it stays open in the menu bar" : "Dismiss without answering")
     }
+}
+
+extension VerticalAlignment {
+    /// The panel header's text lines, which its kind symbol centers on.
+    private enum HeaderText: AlignmentID {
+        static func defaultValue(in dimensions: ViewDimensions) -> CGFloat { dimensions[VerticalAlignment.center] }
+    }
+
+    static let headerText = VerticalAlignment(HeaderText.self)
 }
 
 /// Time left to answer, and the "more time" button. Paused while typing a note, and
