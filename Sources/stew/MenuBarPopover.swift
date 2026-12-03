@@ -44,7 +44,7 @@ final class MenuBarPopoverModel: ObservableObject {
     }
 
     var content: MenuBarPopoverContent {
-        MenuBarPopoverContent(state: state, entries: entries, mailbox: mailbox, unseen: unseen)
+        MenuBarPopoverContent(state: state, entries: entries, mailbox: mailbox, unseen: unseen, inPanel: Set(panelItems.compactMap(\.lateEntryID)))
     }
 
     /// The panel's requests that wait for an answer, front first. Notifications and
