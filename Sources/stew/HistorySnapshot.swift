@@ -27,6 +27,8 @@ enum PopoverSnapshot {
         let scenarios = [
             Scenario(name: "menubar-popover", state: MenuBarState(openNeeds: Array(needs.prefix(1)), missedCount: 2), panel: waitingItems(), entries: sample.entries, unseen: sample.unseen),
             Scenario(name: "menubar-popover-waiting", panel: waitingItems()),
+            Scenario(name: "menubar-popover-clock-paused", panel: clockItems(viewing: false)),
+            Scenario(name: "menubar-popover-viewing", panel: clockItems(viewing: true)),
             Scenario(name: "menubar-popover-missed", state: MenuBarState(openNeeds: needs, missedCount: 3), entries: sample.entries, unseen: unseen),
             Scenario(name: "menubar-popover-paused", state: paused, entries: sample.entries, unseen: sample.unseen),
             Scenario(name: "menubar-popover-pausing", state: MenuBarState(pause: .startsAt(Date().addingTimeInterval(45)))),
@@ -86,6 +88,20 @@ enum PopoverSnapshot {
             ]),
         ]))), connection: nil)
         return [front, question]
+    }
+
+    /// The waiting requests with the front one's clock paused while a note is typed, or
+    /// with the front one open on the iPhone.
+    private static func clockItems(viewing: Bool) -> [Item] {
+        let items = waitingItems()
+        let front = items[0]
+        if viewing {
+            front.viewing = ViewingPause(phoneName: "Abby's iPhone", pairingId: "pair", started: Date())
+        } else {
+            front.deadline = nil
+            front.pausedRemaining = 42
+        }
+        return items
     }
 
     /// More requests than fit, with long titles and session names, and the front one in

@@ -436,6 +436,24 @@ enum Snapshot {
             item.deadline = nil
             item.pausedRemaining = 94
         }),
+        // A paused clock in the risk header: the pause mark after the large time.
+        ("auto-mode-blocked-paused", { coordinator in
+            let item = blockedItem(
+                command: "rm -rf ~/Backups/postgres",
+                description: "Delete the old database backups",
+                reason: "The disk is almost full and the backups are older than a month.",
+                explanation: RiskAssessment(
+                    verdict: .softDeny, risk: .high, rule: "Irreversible Local Destruction",
+                    summary: "Deletes every Postgres backup in your home folder, outside the project. You asked to free disk space in the project.",
+                    severity: .high, reversibility: "Deletes files permanently; no undo.",
+                    riskyPart: "rm -rf"
+                ),
+                category: "Irreversible Local Destruction: deleting files outside the project that are not in git"
+            )
+            coordinator.show(item)
+            item.deadline = nil
+            item.pausedRemaining = 94
+        }),
         ("permission-viewing", { coordinator in
             let item = permission(branchCommand, risk: .off, timeout: 120)
             item.viewing = ViewingPause(phoneName: "Abby's iPhone", pairingId: "pair", started: Date())
