@@ -2,16 +2,6 @@ import AppKit
 import SwiftUI
 import StewCore
 
-/// The brand's paprika, from the app icon and stewcli.com. Dark mode uses a lighter
-/// shade, so text and outlines in it keep their contrast.
-enum Brand {
-    static let paprika = Color(nsColor: NSColor(name: "stew.paprika") { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(srgbRed: 0xF2 / 255, green: 0x6A / 255, blue: 0x42 / 255, alpha: 1)
-            : NSColor(srgbRed: 0xE4 / 255, green: 0x57 / 255, blue: 0x2E / 255, alpha: 1)
-    })
-}
-
 /// A tab of a tab bar: its name and symbol.
 protocol PaneTab: Hashable, Identifiable {
     var title: String { get }
@@ -226,79 +216,6 @@ struct SettingRow<Content: View>: View {
             content
             if let hint { Hint(hint) }
         }
-    }
-}
-
-/// The one form of a hint: smaller, muted text under the thing it explains.
-struct Hint: View {
-    let text: String
-
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 11))
-            .foregroundStyle(Ink.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// The one form of a status: a tinted capsule with a short word or two.
-struct StatusPill: View {
-    let text: String
-    let tone: Color
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(tone)
-            .lineLimit(1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(tone.opacity(Tone.fillAlpha)))
-            .fixedSize()
-    }
-}
-
-/// The one form of a message about something that happened: an error, or a success.
-/// The whole surface is tinted; there is no stripe on the side.
-struct Notice: View {
-    enum Tone {
-        case error, success
-
-        var color: Color { self == .error ? StewCore.Tone.orange.color : StewCore.Tone.green.color }
-        var symbol: String { self == .error ? "exclamationmark.triangle.fill" : "checkmark" }
-    }
-
-    let tone: Tone
-    let text: String
-    /// A button after the text: its label and what it does.
-    let action: (label: String, perform: () -> Void)?
-
-    init(_ tone: Tone, _ text: String, action: (label: String, perform: () -> Void)? = nil) {
-        self.tone = tone
-        self.text = text
-        self.action = action
-    }
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: tone.symbol)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(tone.color)
-            Text(text)
-                .font(.system(size: 12))
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-            Spacer(minLength: 0)
-            if let action {
-                Button(action.label, action: action.perform)
-                    .controlSize(.small)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tone.color.opacity(0.13)))
     }
 }
 

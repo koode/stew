@@ -17,20 +17,6 @@ public struct ShellToken: Equatable, Sendable {
         case path
         /// From `#` to the end of the line.
         case comment
-
-        /// The tone the panel colors this kind in. Checked for contrast on the command
-        /// box in ContrastTests. Nil for the kinds the panel sets apart without a hue:
-        /// the program in bold, operators and comments in the secondary ink, so the
-        /// colors stay few.
-        public var tone: Tone? {
-            switch self {
-            case .command, .operator, .comment: nil
-            case .flag: .teal
-            case .string: .green
-            case .variable: .paprika
-            case .path: .blue
-            }
-        }
     }
 
     public var kind: Kind
