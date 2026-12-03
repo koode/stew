@@ -4,7 +4,7 @@ import StewCore
 extension Shortcut {
     /// The shortcut as one Text, drawn like a macOS menu: modifiers and special keys as
     /// SF Symbols, letters as text, all in the surrounding font and on one baseline.
-    /// Being a Text, it also fits inside a sentence ("Choose any, then ⌘↩ to confirm.").
+    /// Being a Text, it also fits inside a sentence ("Choose any, then ⌘↩ to submit.").
     var text: Text {
         glyphs.reduce(Text(verbatim: "")) { partial, glyph in
             switch glyph {

@@ -1040,7 +1040,7 @@ struct QuestionBody: View {
                         CappedScroll(limit: Self.optionsHeight) { options(flow, highlighted: highlighted, hasPreview: hasPreview) }
                     }
                     if question.multiSelect, coordinator.showsButtons {
-                        Hint(Text("Choose any, then \(keymap[.submit].text) to confirm."))
+                        Hint(Text("Choose any, then \(keymap[.submit].text) to submit."))
                     }
                 }
                 if hasPreview {
