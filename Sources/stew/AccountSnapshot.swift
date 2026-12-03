@@ -23,9 +23,18 @@ enum AccountSnapshot {
             AccountOffer(interval: .month, amount: 500, currency: "usd", label: "$5 / month", url: URL(string: "https://buy.stripe.com/sample-monthly")!),
             AccountOffer(interval: .year, amount: 5000, currency: "usd", label: "$50 / year", url: URL(string: "https://buy.stripe.com/sample-yearly")!),
         ]
-        func account(_ plan: AccountPlan, entitled: Bool, offers: [AccountOffer] = offers) -> Account {
-            Account(id: "acc_sample", email: email, plan: plan, entitled: entitled, offers: offers, lease: entitled ? "sample.lease" : nil)
+        // While an App Store subscription runs out, the offers start the web plan when it ends.
+        let deferredOffers = [
+            AccountOffer(interval: .month, amount: 500, currency: "usd", label: "$5 / month", url: URL(string: "https://account.stewcli.com/checkout/start?account=acc_sample&interval=month&signature=sample")!),
+            AccountOffer(interval: .year, amount: 5000, currency: "usd", label: "$50 / year", url: URL(string: "https://account.stewcli.com/checkout/start?account=acc_sample&interval=year&signature=sample")!),
+        ]
+        func account(_ plan: AccountPlan, entitled: Bool, offers: [AccountOffer] = offers, appStore: AccountAppStoreSubscription? = nil) -> Account {
+            Account(
+                id: "acc_sample", email: email, plan: plan, entitled: entitled, offers: offers, lease: entitled ? "sample.lease" : nil,
+                appStore: appStore, canSubscribeInApp: appStore == nil && !entitled
+            )
         }
+        let appStoreEnd = now.addingTimeInterval(23 * day)
         let start = SignInStart(signInId: "sample", pollToken: "sample", expiresAt: now.addingTimeInterval(540))
         var waiting = SignInFlow(email: email)
         _ = waiting.send()
@@ -60,6 +69,14 @@ enum AccountSnapshot {
             )),
             Scenario(name: "gift", account: account(
                 AccountPlan(status: .gift, trialEndsAt: now.addingTimeInterval(-40 * day), giftEndsAt: now.addingTimeInterval(60 * day)), entitled: true
+            )),
+            Scenario(name: "app-store-renewing", account: account(
+                AccountPlan(status: .active, currentPeriodEnd: appStoreEnd, interval: .month, source: .appStore), entitled: true, offers: [],
+                appStore: AccountAppStoreSubscription(productId: "nl.koode.stew.pro.monthly", renews: true, expiresAt: appStoreEnd)
+            )),
+            Scenario(name: "app-store-not-renewing", account: account(
+                AccountPlan(status: .active, currentPeriodEnd: appStoreEnd, cancelAtPeriodEnd: true, interval: .year, source: .appStore), entitled: true,
+                offers: deferredOffers, appStore: AccountAppStoreSubscription(productId: "nl.koode.stew.pro.yearly", renews: false, expiresAt: appStoreEnd)
             )),
             Scenario(name: "expired", account: account(
                 AccountPlan(status: .expired, trialEndsAt: now.addingTimeInterval(-3 * day)), entitled: false

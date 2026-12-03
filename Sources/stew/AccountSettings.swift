@@ -23,8 +23,9 @@ struct AccountSettingsTab: View {
         .confirmationDialog("Delete your stew account?", isPresented: $deleting) {
             Button("Delete account", role: .destructive) { account.deleteAccount() }
         } message: {
-            Text("Any subscription is canceled now, and your account and its data are deleted. This cannot be undone.")
+            Text(AccountDeletion.message(for: account.account))
         }
+        .onAppear { account.paneOpened() }
     }
 
     private var problem: String? {
@@ -97,7 +98,7 @@ struct AccountSettingsTab: View {
     @ViewBuilder
     private var signedIn: some View {
         if let details = account.account {
-            let summary = AccountPlanSummary(plan: details.plan, now: Date(), dateText: SettingsDate.text)
+            let summary = AccountPlanSummary(plan: details.plan, appStore: details.appStore, now: Date(), dateText: SettingsDate.text)
             Section("Signed in") {
                 LabeledContent("Email") {
                     Text(details.email)
@@ -120,13 +121,20 @@ struct AccountSettingsTab: View {
             }
             Section("Plan") {
                 if account.paymentOutcome == .paid {
-                    Notice(.success, "Payment received. Your plan is active.")
+                    Notice(.success, summary.paidNotice)
                 }
                 SettingRow(hint: summary.hint) {
                     LabeledContent("Current plan") {
                         HStack(spacing: 8) {
                             Text(summary.name).foregroundStyle(Ink.secondary)
                             StatusPill(text: summary.status, tone: summary.tone.color)
+                        }
+                    }
+                }
+                if let webPlan = summary.webPlan {
+                    SettingRow(hint: webPlan.hint) {
+                        LabeledContent("Web plan") {
+                            Text(webPlan.text).foregroundStyle(Ink.secondary)
                         }
                     }
                 }
@@ -202,9 +210,11 @@ struct AccountSettingsTab: View {
                 }
             }
         } else if !account.offers.isEmpty {
-            SettingRow(hint: "Applied at checkout. Leave empty if you have none.") {
-                TextField("Voucher code", text: $account.voucher, prompt: Text("Code"))
-                    .autocorrectionDisabled()
+            if summary.asksForVoucher {
+                SettingRow(hint: "Applied at checkout. Leave empty if you have none.") {
+                    TextField("Voucher code", text: $account.voucher, prompt: Text("Code"))
+                        .autocorrectionDisabled()
+                }
             }
             SettingRow(hint: summary.subscribeHint) {
                 LabeledContent("Subscribe") {

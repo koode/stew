@@ -191,10 +191,12 @@ public struct PaymentWait: Equatable, Sendable {
         self.startedAt = startedAt
     }
 
-    /// Paid: an active plan that renews. Offers show only while that is not so, so any
-    /// checkout started from one ends here.
+    /// Paid: an active plan that renews, or a web plan lined up behind an App Store
+    /// subscription that does not renew, which the server shows by listing no offers. Offers
+    /// show only while neither is so, so any checkout started from one ends here.
     public static func isPaid(_ account: Account) -> Bool {
-        account.plan.status == .active && !account.plan.cancelAtPeriodEnd
+        if account.plan.status == .active && !account.plan.cancelAtPeriodEnd { return true }
+        return account.billedByAppStore && account.plan.cancelAtPeriodEnd && account.offers.isEmpty
     }
 
     public func step(account: Account?, now: Date) -> Step {
@@ -227,10 +229,45 @@ public enum AccountRefresh {
     /// At launch, then once a day, so a renewed plan reaches the relay before its lease
     /// runs out.
     public static let interval: TimeInterval = 24 * 3600
+    /// While the relay stops a pairing for want of a plan and the account has none: often,
+    /// so a subscription bought on the iPhone reconnects the Mac within minutes.
+    public static let waitingForPlanInterval: TimeInterval = 5 * 60
+    /// The soonest the daily refresh tries again after one that failed.
+    public static let retryInterval: TimeInterval = 3600
+    /// The Account pane asks again when it opens, at most this often, so a change made on
+    /// the iPhone shows without waiting a day.
+    public static let onOpenInterval: TimeInterval = 60
+    /// How often the Mac checks whether a refresh is due. Short, because a timer of a day
+    /// would drift while the Mac sleeps.
+    public static let checkInterval: TimeInterval = 60
 
-    public static func isDue(lastRefresh: Date?, now: Date) -> Bool {
-        guard let lastRefresh else { return true }
-        return now.timeIntervalSince(lastRefresh) >= interval
+    /// `lastRefresh` is the last refresh that came back with the account, `lastAttempt` the
+    /// last one sent, whatever came of it. `waitingForPlan`: a pairing is stopped by the
+    /// relay's plan refusal. Once the account is entitled, its lease reconnects the pairing
+    /// and asking often helps no more.
+    public static func isDue(lastRefresh: Date?, lastAttempt: Date?, now: Date, waitingForPlan: Bool = false, entitled: Bool = false) -> Bool {
+        let sinceAttempt = lastAttempt.map { now.timeIntervalSince($0) } ?? .infinity
+        if waitingForPlan && !entitled { return sinceAttempt >= waitingForPlanInterval }
+        if let lastRefresh, now.timeIntervalSince(lastRefresh) < interval { return false }
+        return sinceAttempt >= retryInterval
+    }
+
+    /// Whether opening the Account pane asks for the account.
+    public static func isDueOnOpen(lastAttempt: Date?, now: Date) -> Bool {
+        guard let lastAttempt else { return true }
+        return now.timeIntervalSince(lastAttempt) >= onOpenInterval
+    }
+}
+
+/// What Delete account warns about. Deleting cancels a subscription stew bills, but not
+/// one bought in the App Store: only the user can cancel that, on the iPhone.
+public enum AccountDeletion {
+    public static func message(for account: Account?) -> String {
+        guard let account, account.appStoreRenews else {
+            return "Any subscription is canceled now, and your account and its data are deleted. This cannot be undone."
+        }
+        return "Your account and its data are deleted now. This cannot be undone. "
+            + "Your App Store subscription is not canceled: Apple keeps billing it until you cancel it on your iPhone in Settings ▸ Apple ID ▸ Subscriptions."
     }
 }
 
@@ -278,18 +315,38 @@ public struct AccountPlanSummary: Equatable, Sendable {
     public var status: String
     public var tone: Tone
     public var hint: String
-    /// Whether billing has something to manage: the account paid at some point.
+    /// Whether billing has something to manage: the account paid at some point. Never for
+    /// an App Store subscription, which is managed on the iPhone.
     public var hasBilling: Bool
     /// The line under the offers.
     public var subscribeHint = "Checkout opens in your browser."
+    /// Whether to ask for a voucher code before the checkout. Not for a checkout that waits
+    /// for the App Store subscription to end: that page takes the code itself.
+    public var asksForVoucher = true
+    /// The notice once a checkout went through.
+    public var paidNotice = "Payment received. Your plan is active."
+    /// While an App Store subscription renews: that the web plan costs less, and how to
+    /// switch.
+    public var webPlan: Note?
+
+    /// A row of its own: a short text and the hint under it.
+    public struct Note: Equatable, Sendable {
+        public var text: String
+        public var hint: String
+    }
+
+    /// Where an App Store subscription is managed.
+    public static let manageOnPhone = "Manage it on your iPhone: Settings ▸ Apple ID ▸ Subscriptions."
 
     /// Days left, counted up: 30 hours is 2 days.
     public static func daysLeft(until end: Date, now: Date) -> Int {
         max(0, Int((end.timeIntervalSince(now) / 86_400).rounded(.up)))
     }
 
-    public init(plan: AccountPlan, now: Date, dateText: (Date) -> String) {
+    /// `appStore` names an App Store subscription that ended, when it was the last plan.
+    public init(plan: AccountPlan, appStore: AccountAppStoreSubscription? = nil, now: Date, dateText: (Date) -> String) {
         var plan = plan
+        let fromAppStore = plan.source == .appStore
         let liveGift = plan.giftEndsAt.map { $0 > now } ?? (plan.status == .gift)
         /// When the trial or the paid period ends, whichever is later.
         let otherEnd = [plan.trialEndsAt, plan.currentPeriodEnd].compactMap { $0 }.max()
@@ -298,14 +355,21 @@ public struct AccountPlanSummary: Equatable, Sendable {
         let endedGift = plan.giftEndsAt.flatMap { giftEnd in
             giftEnd <= now && (plan.status == .gift || (plan.status == .expired && giftEnd >= (otherEnd ?? .distantPast))) ? giftEnd : nil
         }
+        // The App Store subscription is what ended when it was the last thing that paid.
+        let endedAppStore = appStore.flatMap { subscription in
+            subscription.expiresAt.flatMap { end in
+                !fromAppStore && end <= now && plan.status == .expired && end >= (otherEnd ?? .distantPast) ? end : nil
+            }
+        }
         if plan.status == .gift, !liveGift { plan.status = .expired }
-        let paidName: String
+        var paidName: String
         switch plan.interval {
         case .month: paidName = "stew Pro, monthly"
         case .year: paidName = "stew Pro, yearly"
         case .other, nil: paidName = "stew Pro"
         }
-        hasBilling = plan.interval != nil || [.active, .pastDue, .canceled].contains(plan.status)
+        if fromAppStore { paidName += " (App Store)" }
+        hasBilling = !fromAppStore && (plan.interval != nil || [.active, .pastDue, .canceled].contains(plan.status))
         let periodEnd = plan.currentPeriodEnd
         switch plan.status {
         case .trial:
@@ -320,6 +384,16 @@ public struct AccountPlanSummary: Equatable, Sendable {
                 tone = .attention
                 hint = "Subscribe to use the iPhone relay again."
             }
+        case .active where plan.cancelAtPeriodEnd && fromAppStore:
+            name = paidName
+            status = "Not renewing"
+            tone = .attention
+            let ends = periodEnd.map { "ends \(dateText($0))" } ?? "ends"
+            hint = "\(periodEnd.map { "Ends \(dateText($0))." } ?? "Ends at the end of this period.") \(Self.manageOnPhone)"
+            // The server's offers start the web plan when the App Store period ends.
+            subscribeHint = "Starts when your App Store subscription \(ends). Checkout opens in your browser, where you can add a voucher code."
+            asksForVoucher = false
+            paidNotice = "Subscribed. The web plan starts when your App Store subscription \(ends)."
         case .active where plan.cancelAtPeriodEnd:
             name = paidName
             status = "Not renewing"
@@ -331,6 +405,18 @@ public struct AccountPlanSummary: Equatable, Sendable {
             status = "Active"
             tone = .good
             hint = periodEnd.map { "Renews \(dateText($0))." } ?? "Renews automatically."
+            if fromAppStore {
+                hint += " \(Self.manageOnPhone)"
+                webPlan = Note(
+                    text: "Costs less than the App Store",
+                    hint: "To switch, cancel the App Store subscription on your iPhone, then subscribe here. The web plan starts when the App Store period ends."
+                )
+            }
+        case .pastDue where fromAppStore:
+            name = paidName
+            status = "Payment problem"
+            tone = .attention
+            hint = "Apple could not renew the subscription. Update the payment method on your iPhone to keep the iPhone relay."
         case .pastDue:
             name = paidName
             status = "Payment problem"
@@ -353,6 +439,9 @@ public struct AccountPlanSummary: Equatable, Sendable {
             if let endedGift {
                 name = "stew Pro (gift)"
                 hint = "Ended \(dateText(endedGift)). Subscribe to use the iPhone relay again."
+            } else if let endedAppStore {
+                name = paidName + " (App Store)"
+                hint = "Ended \(dateText(endedAppStore)). Subscribe to use the iPhone relay again."
             } else {
                 name = plan.interval == nil ? "Trial" : paidName
                 hint = "Subscribe to use the iPhone relay again."
