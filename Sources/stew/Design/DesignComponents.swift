@@ -285,18 +285,6 @@ struct GroupedList<Content: View>: View {
     }
 }
 
-/// The label of a section outside the inspector grid, in Settings and the popover.
-struct SectionLabel: View {
-    let text: String
-
-    var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 10, weight: .semibold))
-            .tracking(0.6)
-            .foregroundStyle(Palette.secondary)
-    }
-}
-
 /// The one form of a hint: smaller, muted text under the thing it explains.
 struct Hint: View {
     let text: Text

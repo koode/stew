@@ -477,7 +477,7 @@ private struct MissedRow: View {
     var body: some View {
         PopoverRow(
             kind: Self.kind(entry), title: entry.summary, detail: entry.session,
-            detailLead: "\(entry.outcomeLabel) \(HistoryEntry.timeText(entry.ended))",
+            detailLead: "\(entry.outcomeLabel) \(DateText.moment(entry.ended))",
             help: entry.cwd.map { "\(entry.summary)\n\($0)" }, unseen: unseen
         ) {
             Button(action: action) {

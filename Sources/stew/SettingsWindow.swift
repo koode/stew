@@ -308,6 +308,18 @@ struct SettingsView: View {
 }
 
 extension SettingsTab {
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .keys: "Keys"
+        case .agents: "Agents"
+        case .phone: "iPhone"
+        case .account: "Account"
+        case .approvals: "Approvals"
+        case .history: "History"
+        }
+    }
+
     /// The source list's symbol and tile color.
     var sidebarSymbol: String {
         switch self {
@@ -369,7 +381,7 @@ struct SettingsSidebar: View {
         let selected = model.tab == .account
         let open = { model.tab = .account }
         if account.signedIn, let details = account.account {
-            let card = AccountPlanCard(plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: Date(), dateText: SettingsDate.text)
+            let card = AccountPlanCard(plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: Date(), dateText: DateText.moment)
             SidebarAccountRow(title: details.email, selected: selected, action: open) {
                 Avatar(initial: Avatar.initial(of: details.email))
             } detail: {
@@ -579,7 +591,7 @@ struct GeneralSettings: View {
     private var updateHint: String {
         guard let lastCheck = updater.state.lastCheck else { return "Never checked for updates." }
         let result = updater.state.lastResult.map { " \($0)" } ?? ""
-        return "Last checked \(SettingsDate.text(lastCheck)).\(result)"
+        return "Last checked \(DateText.moment(lastCheck)).\(result)"
     }
 
     private func picker(_ label: String, _ selection: Binding<Double>, _ choices: [(String, Double)]) -> some View {

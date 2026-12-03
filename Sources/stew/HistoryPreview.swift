@@ -23,7 +23,7 @@ final class HistoryPreview {
             var request = waiting.request
             request.timeout = 0
             request.maxWait = nil
-            mode = .late(ended: "\(entry.outcome.label(for: entry.agent)) \(SettingsDate.text(entry.ended))")
+            mode = .late(ended: "\(entry.outcome.label(for: entry.agent)) \(DateText.moment(entry.ended))")
             item = Item(request: request, connection: nil)
             item.lateEntryID = entry.id
             coordinator.onPreviewAnswer = onAnswer
@@ -81,74 +81,6 @@ final class HistoryPreview {
     }
 }
 
-/// The right side of History: the selected request as the panel showed it, then what
-/// the panel does not show (when it was asked and ended, what Claude was told).
-struct HistoryPreviewPane: View {
-    @ObservedObject var model: HistoryModel
-    let entry: HistoryEntry
-    let preview: HistoryPreview
-    /// Whether the preview has the keyboard, so the panel's shortcuts apply.
-    var focused: Bool
-
-    var body: some View {
-        GeometryReader { geometry in
-            // The panel's width, or less in a narrow window. What follows the card lines
-            // up with it.
-            let width = min(RootView.width(for: preview.coordinator.current), max(geometry.size.width - 2 * Self.inset, 360))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    PreviewCard(coordinator: preview.coordinator, entry: entry, width: width)
-                    if case .late = preview.mode {
-                        Hint(lateHint)
-                    }
-                    if let message = model.message {
-                        Notice(message.tone, message.text)
-                    }
-                    HistoryDetails(entry: entry, model: model)
-                }
-                .frame(width: width, alignment: .leading)
-                .padding(Self.inset)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    static let inset: CGFloat = 20
-
-    private var lateHint: String {
-        let keys = focused ? "" : " Click the request to use the panel's keys."
-        let agent = entry.agent.name
-        if entry.outcome == .later {
-            return "\(agent) gets the secret at its next step. stew keeps it in memory only until then.\(keys)"
-        }
-        return entry.secret == true
-            ? "It timed out, so \(agent) gets your answer at its next step. stew keeps the secret in memory only until then.\(keys)"
-            : "It timed out, so \(agent) gets your answer at its next step.\(keys)"
-    }
-}
-
-/// The panel's card: the same views, background and width as the floating panel, and
-/// for an ended request the outcome where the buttons were.
-private struct PreviewCard: View {
-    @ObservedObject var coordinator: Coordinator
-    let entry: HistoryEntry
-    let width: CGFloat
-
-    var body: some View {
-        Group {
-            if let item = coordinator.current {
-                ItemCard(item: item, coordinator: coordinator, interactive: true, endedEntry: entry)
-            } else {
-                // Answered a moment ago: the history reloads with the late outcome.
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(Spacing.inset)
-            }
-        }
-        .frame(width: width, alignment: .leading)
-        .environment(\.panelTextWidth, width - 2 * Spacing.inset)
-        .modifier(PanelBackground(glass: false))
-    }
-}
-
 /// How an ended request ended, where the panel had its buttons.
 struct OutcomeBanner: View {
     let entry: HistoryEntry
@@ -160,7 +92,7 @@ struct OutcomeBanner: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(outcome.tone)
                 .frame(width: 14)
-            Text(entry.outcomeLine(timeText: SettingsDate.text))
+            Text(entry.outcomeLine(timeText: DateText.moment))
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Palette.text)
                 .monospacedDigit()
@@ -173,78 +105,8 @@ struct OutcomeBanner: View {
     }
 }
 
-/// What History knows beyond the panel: times, the risk, the answers, what Claude was
-/// told, a late answer and its delivery, and "Allow next time…" for a missed blocked call.
-struct HistoryDetails: View {
-    let entry: HistoryEntry
-    @ObservedObject var model: HistoryModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SettingsCard {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
-                    row("Asked", SettingsDate.text(entry.received))
-                    row(entry.missed ? "Timed out" : "Ended", SettingsDate.text(entry.ended))
-                    if let severity = entry.severity {
-                        row("Risk", [severity.label, entry.reversibility].compactMap { $0 }.joined(separator: " · "))
-                    }
-                    if let answers = entry.answers, !answers.isEmpty {
-                        row("Answers", Self.answerText(answers))
-                    }
-                    if let text = entry.text {
-                        row("Answer", text)
-                    } else if entry.secret == true, entry.outcome == .answered {
-                        row("Answer", Self.secretEntered)
-                    }
-                    if let grant = entry.grant {
-                        row("Allowed", Self.grantText(grant))
-                    }
-                    // The agent hears about a needs item only when it waited for it, so
-                    // the row shows the user's note instead.
-                    if entry.kind == "needs" {
-                        if let answer = entry.answer, !answer.isEmpty { row("Answer", answer) }
-                        if let note = entry.note, !note.isEmpty { row("Note", note) }
-                    } else {
-                        row("\(entry.agent.name) was told", toldAgent)
-                    }
-                    if let late = entry.late {
-                        row("Answered late", SettingsDate.text(late.answered))
-                        if let answers = late.answers, !answers.isEmpty {
-                            row("Answers", Self.answerText(answers))
-                        }
-                        if let text = late.text {
-                            row("Answer", text)
-                        } else if entry.secret == true, late.outcome == .answered {
-                            row("Answer", Self.secretEntered)
-                        }
-                        if let grant = late.grant {
-                            row("Allowed", Self.grantText(grant))
-                        }
-                        row("\(entry.agent.name) is told", late.message)
-                        if let delivery = model.deliveryText(entry) {
-                            row("Delivery", delivery)
-                        }
-                    }
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if entry.missed, let blocked = entry.blocked, !blocked.grantScopes.isEmpty {
-                SettingRow(hint: "In \(URL(fileURLWithPath: blocked.projectRoot).lastPathComponent), without asking.") {
-                    Menu("Allow next time…") {
-                        ForEach(blocked.grantScopes, id: \.self) { scope in
-                            Section(Self.scopeTitle(scope)) {
-                                Button("For 1 hour") { model.allow(scope, .hour, for: blocked) }
-                                Button("Always") { model.allow(scope, .always, for: blocked) }
-                            }
-                        }
-                    }
-                    .fixedSize()
-                }
-            }
-        }
-    }
-
+/// What History knows beyond the panel, as text for the inspector's rows.
+enum HistoryDetails {
     /// Shown for a secret instead of its value, which stew never stores.
     static let secretEntered = "A secret was entered. stew does not keep it."
 
@@ -255,8 +117,6 @@ struct HistoryDetails: View {
     static func grantText(_ grant: GrantChoice) -> String {
         "\(grant.scope.value), \(grant.duration == .always ? "always" : "for 1 hour")"
     }
-
-    private var toldAgent: String { Self.toldAgent(entry) }
 
     /// The status the agent got, with the note that came with it.
     static func toldAgent(_ entry: HistoryEntry) -> String {
@@ -279,20 +139,6 @@ struct HistoryDetails: View {
         case .exact: "This command: \(scope.value)"
         case .pattern: "Commands that start like this: \(scope.value)"
         case .category: "Anything auto mode blocks as \(scope.value)"
-        }
-    }
-
-    @ViewBuilder
-    private func row(_ label: String, _ value: String) -> some View {
-        GridRow {
-            Text(label)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Palette.secondary)
-                .gridColumnAlignment(.trailing)
-            Text(value)
-                .font(.system(size: 12))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
