@@ -205,9 +205,8 @@ private struct AgentCard: View {
     /// something is missing.
     private var configured: some View {
         let agent = state.agent
-        let name = agent == .claudeCode ? "Claude" : "Codex"
         return VStack(alignment: .leading, spacing: 7) {
-            part("Skill", "Lets \(name) ask you through stew", installed: state.skillInstalled ? .yes : .no)
+            part("Skill", "Lets \(agent.name) ask you through stew", installed: state.skillInstalled ? .yes : .no)
             part(
                 "Hooks", agent == .claudeCode ? "Ask you when auto mode blocks a call" : "Ask you before Codex asks for approval",
                 installed: state.hooks == .complete ? .yes : state.hooks == .partial ? .older : .no

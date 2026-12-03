@@ -143,7 +143,7 @@ struct ItemCard: View {
     private func statusBar(risk: RiskDisplay?) -> some View {
         VStack(spacing: 0) {
             Hairline()
-            StatusBar(folder: item.request.session.cwd, agent: item.request.session.codingAgent.name) {
+            StatusBar(folder: item.request.session.cwd, agent: item.request.session.codingAgent.productName) {
                 if coordinator.historyPreview == nil {
                     if item.timeLimit != nil, risk == nil {
                         CompactClock(item: item, coordinator: coordinator)
