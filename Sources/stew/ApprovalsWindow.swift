@@ -42,62 +42,79 @@ final class ApprovalsModel: ObservableObject {
 struct ApprovalsView: View {
     @ObservedObject var model: ApprovalsModel
 
+    /// The fixed columns of the table; Allows, with its kind under it, takes the rest.
+    private enum Column {
+        static let project: CGFloat = 110
+        static let until: CGFloat = 112
+        static let action: CGFloat = 72
+    }
+
     var body: some View {
-        SettingsPane(tab: .approvals) {
-            VStack(alignment: .leading, spacing: 10) {
+        WindowPage(title: SettingsTab.approvals.title, subtitle: "Calls that auto mode blocks, let through without asking") {
+            FormStack {
                 if model.grants.isEmpty {
-                    SettingsCard {
-                        EmptyState(
-                            symbol: "lock.open",
-                            title: "No standing approvals",
-                            message: "Choose \"Allow more…\" on a blocked call to add one."
-                        )
-                        .frame(maxHeight: .infinity)
+                    FormGroup {
+                        FormCell {
+                            EmptyState(
+                                symbol: "checkmark.shield",
+                                title: "No standing approvals",
+                                message: "Choose Allow more… on a blocked call to add one."
+                            )
+                        }
                     }
                 } else {
-                    SettingsCard {
-                        Table(model.grants) {
-                            TableColumn("Allows") { grant in
-                                Text(grant.value)
-                                    .font(.system(size: 12, design: grant.kind == .category ? .default : .monospaced))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .help(grant.value)
-                            }
-                            .width(min: 160, ideal: 196)
-                            TableColumn("Kind") { grant in
-                                Text(kindLabel(grant.kind)).font(.system(size: 12))
-                            }
-                            .width(132)
-                            TableColumn("Project") { grant in
-                                Text(grant.projectRoot.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Any").font(.system(size: 12))
-                                    .help(grant.projectRoot ?? "")
-                            }
-                            .width(86)
-                            TableColumn("Until") { grant in
-                                Text(grant.expires.map(SettingsDate.text) ?? "Always").font(.system(size: 12)).monospacedDigit()
-                            }
-                            .width(104)
-                            TableColumn("") { grant in
-                                Button("Revoke", role: .destructive) { model.revoke(grant) }
-                                    .buttonStyle(.bordered)
-                            }
-                            .width(72)
-                        }
-                        .scrollContentBackground(.hidden)
-                        .alternatingRowBackgrounds(.disabled)
+                    FormGroup(footer: "Rules in a project's .claude/settings.local.json are enforced by Claude Code itself.") {
+                        header
+                        ForEach(model.grants) { grant in row(grant) }
                     }
                 }
-                Hint("Rules in a project's .claude/settings.local.json are enforced by Claude Code itself.")
                 if let error = model.error {
                     Notice(.error, error)
                 }
             }
-            .padding(.horizontal, SettingsMetrics.inset)
-            .padding(.top, 14)
-            .padding(.bottom, SettingsMetrics.inset)
         }
         .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in model.reload() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            TableHeading("Allows").frame(maxWidth: .infinity, alignment: .leading)
+            TableHeading("Project").frame(width: Column.project, alignment: .leading)
+            TableHeading("Until").frame(width: Column.until, alignment: .leading)
+            Color.clear.frame(width: Column.action, height: 1)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+    }
+
+    private func row(_ grant: Grant) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(grant.value)
+                    .font(grant.kind == .category ? TypeScale.callout : TypeScale.mono)
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(grant.value)
+                Text(kindLabel(grant.kind))
+                    .font(TypeScale.caption)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(grant.projectRoot.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Any")
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(grant.projectRoot ?? "")
+                .frame(width: Column.project, alignment: .leading)
+            Text(grant.expires.map(SettingsDate.text) ?? "Always")
+                .monospacedDigit()
+                .frame(width: Column.until, alignment: .leading)
+            FormButton("Revoke", role: .destructive) { model.revoke(grant) }
+                .frame(width: Column.action, alignment: .trailing)
+        }
+        .font(TypeScale.callout)
+        .foregroundStyle(Palette.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
     }
 
     private func kindLabel(_ kind: Grant.Kind) -> String {
