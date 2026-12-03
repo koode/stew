@@ -9,8 +9,9 @@ enum NeedsStyle {
 }
 
 /// What the agent needs the user to do: the steps, commands to copy, links to open, the
-/// other answers the agent offered, and Done or Not now. No time limit, so no clock. Once
-/// its session cleared it, how it ended takes the buttons' place, as in History.
+/// other answers the agent offered, and Done; the header's close key is Not now. No time
+/// limit, so no clock. Once its session cleared it, how it ended takes the buttons'
+/// place, as in History.
 struct NeedsBody: View {
     let needs: NeedsRequest
     @ObservedObject var item: Item
@@ -103,7 +104,6 @@ struct NeedsBody: View {
         ActionButton(title: "Decline", shortcut: keymap[.deny]) { coordinator.perform(.deny) }
         ActionButton(title: "Note", shortcut: keymap[.other]) { coordinator.perform(.other) }
         Spacer(minLength: 8)
-        ActionButton(title: "Not now", shortcut: keymap[.dismiss]) { coordinator.perform(.dismiss) }
     }
 
     private func doneButton(_ keymap: Keymap) -> some View {
