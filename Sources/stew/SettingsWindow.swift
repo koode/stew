@@ -635,10 +635,11 @@ struct AgentsSettingsTab: View {
         SettingsPane(tab: .agents) {
             SettingsForm {
                 Section(CodingAgent.claudeCode.productName) {
-                    SettingRow(hint: "When auto mode blocks a call, stew asks you, and an approved call is retried once. When Claude Code asks in the terminal, stew asks too, and the first answer counts. Questions and things Claude needs you to do can come to stew too. Changes ~/.claude/settings.json; a backup is written first.") {
+                    SettingRow(hint: "Blocked calls, terminal prompts, questions and needs from Claude Code come to stew.") {
                         LabeledContent("Hooks") { hookControls(.claudeCode, state: model.hookState) }
                     }
-                    SettingRow(hint: "Where Claude Code's questions (AskUserQuestion) appear. Unattended means background and remote sessions; a session you are typing in keeps asking in the terminal.") {
+                    .help("When auto mode blocks a call, stew asks you, and an approved call is retried once. When Claude Code asks in the terminal, stew asks too, and the first answer counts. Changes ~/.claude/settings.json; a backup is written first.")
+                    SettingRow(hint: "Unattended means background and remote sessions. A session you type in asks in the terminal.") {
                         Picker("Questions", selection: Binding(
                             get: { model.config.routeQuestions },
                             set: { value in model.update { $0.routeQuestions = value } }
@@ -648,11 +649,13 @@ struct AgentsSettingsTab: View {
                             Text("Always in the terminal").tag(QuestionRouting.never)
                         }
                     }
+                    .help("Where Claude Code's questions (AskUserQuestion) appear.")
                 }
                 Section(CodingAgent.codex.productName) {
-                    SettingRow(hint: "When Codex is about to ask for approval, stew asks you first. If you do not answer in time, Codex asks in the terminal as usual. Changes \(SessionResolver.abbreviate(Hooks.codexHooksPath, home: Paths.home)); a backup is written first.") {
+                    SettingRow(hint: "stew asks before Codex does. If you do not answer in time, Codex asks in the terminal.") {
                         LabeledContent("Hooks") { hookControls(.codex, state: model.codexHookState) }
                     }
+                    .help("Changes \(SessionResolver.abbreviate(Hooks.codexHooksPath, home: Paths.home)); a backup is written first.")
                     if model.codexHookState != .none {
                         Notice(.error, "Codex skips new or changed hooks until you trust them. Open /hooks in Codex and trust the stew hooks.")
                     }
@@ -661,7 +664,7 @@ struct AgentsSettingsTab: View {
                     }
                 }
                 Section("Needs you") {
-                    SettingRow(hint: "When an agent ends a turn with a \"needs input:\" line, stew shows it as something that needs you, with its steps and commands. It goes away when you write to that session. Unattended means Claude Code's background and remote sessions; Codex does not say whether you are watching, so its items appear only with Always in stew.") {
+                    SettingRow(hint: "An agent's \"needs input:\" line shows with its steps and commands, until you write to that session.") {
                         Picker("Needs you from agents", selection: Binding(
                             get: { model.config.autoNeeds },
                             set: { value in model.update { $0.autoNeeds = value } }
@@ -671,23 +674,26 @@ struct AgentsSettingsTab: View {
                             Text("Never").tag(QuestionRouting.never)
                         }
                     }
+                    .help("Unattended means Claude Code's background and remote sessions. Codex does not say whether you are watching, so its items appear only with Always in stew.")
                 }
                 Section("Risk check") {
-                    SettingRow(hint: "For direct stew permit calls and Codex approvals: Claude Code or Codex checks the command against your Claude Code auto mode rules, or stew's default rules without Claude Code. Runs on your Claude or ChatGPT plan only, never on API billing.") {
+                    SettingRow(hint: "For stew permit calls and Codex approvals. Runs on your Claude or ChatGPT plan, never on API billing.") {
                         Toggle("Risk check", isOn: Binding(
                             get: { model.config.classifier.enabled },
                             set: { value in model.update { $0.classifier.enabled = value } }
                         ))
                     }
-                    SettingRow(hint: "The asking agent checks Claude Code's requests with Claude and Codex's with Codex, and uses the other one when that one is missing or not logged in. Claude Code or Codex checks every request with that one only.") {
+                    .help("Claude Code or Codex checks the command against your Claude Code auto mode rules, or stew's default rules without Claude Code.")
+                    SettingRow(hint: "The asking agent uses the other one when it is missing or not logged in.") {
                         Picker("Check with", selection: classifierBinding(\.backend)) {
                             Text("The asking agent (Recommended)").tag(RiskCheckBackend.agent.rawValue)
                             Text(CodingAgent.claudeCode.productName).tag(RiskCheckBackend.claude.rawValue)
                             Text(CodingAgent.codex.productName).tag(RiskCheckBackend.codex.rawValue)
                         }
                     }
+                    .help("The asking agent checks Claude Code's requests with Claude and Codex's with Codex. Claude Code or Codex checks every request with that one only.")
                     .disabled(!model.config.classifier.enabled)
-                    SettingRow(hint: "Haiku takes about 5 seconds per check. Larger models are slower and use more of your plan. Codex checks with \(model.config.classifier.codexModel); classifier.codexModel in the config changes it.") {
+                    SettingRow(hint: "Haiku takes about 5 seconds per check. Larger models are slower and use more of your plan.") {
                         Picker("Claude model", selection: Binding(
                             get: { model.config.classifier.model },
                             set: { value in model.update { $0.classifier.model = value } }
@@ -697,9 +703,11 @@ struct AgentsSettingsTab: View {
                             Text("Opus").tag("opus")
                         }
                     }
-                    SettingRow(hint: "The check also rates how bad an action is if it runs: low, medium, high or critical risk, with a line on whether it can be undone. Critical actions take \(strongApproveText) to approve, like calls the check says are never allowed.") {
+                    .help("Codex checks with \(model.config.classifier.codexModel); classifier.codexModel in the config changes it.")
+                    SettingRow(hint: "Critical actions take \(strongApproveText) to approve, like calls the check says are never allowed.") {
                         Toggle("Stronger approve for critical", isOn: classifierBinding(\.criticalNeedsStrongApprove))
                     }
+                    .help("The check also rates how bad an action is if it runs: low, medium, high or critical risk, with a line on whether it can be undone.")
                     .disabled(!model.config.classifier.enabled)
                     SettingRow(hint: "Added to the time to answer for high and critical risk actions, so there is time to read them.") {
                         Picker("Extra time for high risk", selection: classifierBinding(\.highExtraTime)) {
@@ -707,7 +715,7 @@ struct AgentsSettingsTab: View {
                         }
                     }
                     .disabled(!model.config.classifier.enabled)
-                    SettingRow(hint: "Approve on the iPhone first shows the action, the command and whether it can be undone. For critical, you also hold Approve down.") {
+                    SettingRow(hint: "Approve first shows the action, the command and whether it can be undone. For critical, hold it down.") {
                         Picker("Extra confirmation on iPhone", selection: classifierBinding(\.phoneConfirmation)) {
                             Text("High and critical").tag(SeverityRules.PhoneScope.highAndCritical)
                             Text("Critical only").tag(SeverityRules.PhoneScope.critical)
