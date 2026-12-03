@@ -423,7 +423,7 @@ struct HistoryFacts: View {
             }
             if entry.missed, let blocked = entry.blocked, !blocked.grantScopes.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Menu("Allow next time…") {
+                    Menu("Allow next time") {
                         ForEach(blocked.grantScopes, id: \.self) { scope in
                             Section(HistoryDetails.scopeTitle(scope)) {
                                 Button("For 1 hour") { model.allow(scope, .hour, for: blocked) }
