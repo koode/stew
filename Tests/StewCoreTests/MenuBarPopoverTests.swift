@@ -11,28 +11,46 @@ private func entry(_ outcome: HistoryEntry.Outcome, minutes: Double) -> HistoryE
     )
 }
 
+private func waiting(_ entries: [HistoryEntry]) -> LateMailbox {
+    let request = StewRequest(session: SessionInfo(name: "s", id: "session-1"), prompt: .permission(PermissionRequest(action: "Push", reason: "Release")))
+    return LateMailbox(waiting: entries.map { LateRequest(entryID: $0.id, request: request, missed: $0.ended) })
+}
+
 @Suite struct MenuBarPopoverContentTests {
     private let needs = [NeedsItem(id: "n1", created: start, session: SessionInfo(name: "s"), needs: NeedsRequest(title: "Log in"))]
-    private let entries = [entry(.approved, minutes: 1), entry(.timedOut, minutes: 2), entry(.later, minutes: 3), entry(.denied, minutes: 4)]
+    private let timedOut = entry(.timedOut, minutes: 2)
+    private let later = entry(.later, minutes: 3)
+    private let finished = [entry(.approved, minutes: 1), entry(.denied, minutes: 4)]
+    private var now: Date { start.addingTimeInterval(10 * 60) }
 
-    @Test func listsNeedsThenTheNewestRequests() {
-        let content = MenuBarPopoverContent(state: MenuBarState(openNeeds: needs), entries: entries, missedOnly: false)
+    @Test func listsNeedsAndTheMissedRequestsThatCanStillBeAnswered() {
+        let content = MenuBarPopoverContent(
+            state: MenuBarState(openNeeds: needs), entries: finished + [timedOut, later], mailbox: waiting([timedOut, later]), now: now
+        )
         #expect(content.needs.map(\.id) == ["n1"])
-        #expect(content.history.map(\.summary) == ["denied 4", "later 3", "timedOut 2", "approved 1"])
+        #expect(content.missed.map(\.summary) == ["later 3", "timedOut 2"])
+        #expect(content.answerable == [timedOut.id, later.id])
     }
 
-    @Test func missedOnlyKeepsWhatCanStillBeAnswered() {
-        let content = MenuBarPopoverContent(state: MenuBarState(), entries: entries, missedOnly: true)
-        #expect(content.history.map(\.summary) == ["later 3", "timedOut 2"])
+    @Test func leavesOutMissedRequestsAnsweredLateOrTooOld() {
+        var answered = timedOut
+        answered.late = LateOutcome(answered: now, outcome: .approved, message: "Approved")
+        let content = MenuBarPopoverContent(
+            state: MenuBarState(), entries: [answered, later], mailbox: waiting([answered, later]), now: start.addingTimeInterval(LateMailbox.lifetime + 3600)
+        )
+        #expect(content.missed.isEmpty)
     }
 
-    @Test func marksMissedSeenOnlyWhenTheListShows() {
-        #expect(MenuBarPopoverContent(state: MenuBarState(), entries: entries, missedOnly: false).marksMissedSeen)
-        let onlyNeeds = MenuBarPopoverContent(state: MenuBarState(openNeeds: needs), entries: [], missedOnly: false)
-        #expect(!onlyNeeds.marksMissedSeen)
-        #expect(!onlyNeeds.isEmpty)
-        let nothingMissed = MenuBarPopoverContent(state: MenuBarState(), entries: [entry(.approved, minutes: 1)], missedOnly: true)
-        #expect(!nothingMissed.marksMissedSeen)
-        #expect(nothingMissed.isEmpty)
+    @Test func keepsAnUnseenMissedRequestThatCannotBeAnsweredLate() {
+        let content = MenuBarPopoverContent(state: MenuBarState(), entries: [timedOut, later], mailbox: LateMailbox(), unseen: [timedOut.id], now: now)
+        #expect(content.missed.map(\.id) == [timedOut.id])
+        #expect(content.answerable.isEmpty)
+    }
+
+    @Test func showsTheNewestMissedAndCountsTheRest() {
+        let missed = (1...6).map { entry(.timedOut, minutes: Double($0)) }
+        let content = MenuBarPopoverContent(state: MenuBarState(), entries: missed, mailbox: waiting(missed), now: now)
+        #expect(content.shownMissed.map(\.summary) == ["timedOut 6", "timedOut 5", "timedOut 4", "timedOut 3"])
+        #expect(content.moreMissed == 2)
     }
 }

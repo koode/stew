@@ -1,20 +1,30 @@
 import Foundation
 
-/// What the menu bar popover lists: the open needs items first, then every finished
-/// request, newest first, or only the missed ones.
+/// What the menu bar popover lists besides the panel's own requests: the open needs
+/// items, and the missed requests that still wait for an answer. The full history is
+/// in History.
 public struct MenuBarPopoverContent: Equatable, Sendable {
     public var needs: [NeedsItem]
-    public var history: [HistoryEntry]
+    /// Missed requests, newest first: those that can still be answered late, and those
+    /// the user has not seen yet.
+    public var missed: [HistoryEntry]
+    /// The missed requests that can still be answered late.
+    public var answerable: Set<UUID>
 
-    public init(state: MenuBarState, entries: [HistoryEntry], missedOnly: Bool) {
+    /// The most missed requests the popover lists; History has the rest.
+    public static let missedShown = 4
+
+    public init(state: MenuBarState, entries: [HistoryEntry], mailbox: LateMailbox, unseen: Set<UUID> = [], now: Date = Date()) {
         needs = state.openNeeds
-        history = History.filtered(entries, missedOnly: missedOnly)
+        let open = entries.filter { $0.answerableLater && $0.late == nil }
+        answerable = Set(open.filter { mailbox.waiting($0.id, now: now) != nil }.map(\.id))
+        missed = open.filter { [answerable] entry in answerable.contains(entry.id) || unseen.contains(entry.id) }
+            .sorted { $0.ended > $1.ended }
     }
 
-    public var isEmpty: Bool { needs.isEmpty && history.isEmpty }
+    /// The missed requests the popover lists.
+    public var shownMissed: [HistoryEntry] { Array(missed.prefix(Self.missedShown)) }
 
-    /// Opening the popover counts as seeing the missed requests, the same as opening
-    /// History, but only when its list of requests shows: with nothing in it, the user
-    /// saw nothing.
-    public var marksMissedSeen: Bool { !history.isEmpty }
+    /// How many more missed requests History has.
+    public var moreMissed: Int { max(0, missed.count - Self.missedShown) }
 }

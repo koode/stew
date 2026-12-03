@@ -14,9 +14,9 @@ final class PauseModel: ObservableObject {
 }
 
 /// The stew item in the menu bar: the app icon with what waits on the user. A click
-/// opens the popover with the open needs items, the requests and the selected one; a
-/// right-click or control-click opens the menu for the open needs items, History,
-/// Settings, the pause and a waiting update.
+/// opens the popover with what waits: the panel's requests, the open needs items and
+/// the missed requests. A right-click or control-click opens the menu for the open
+/// needs items, History, Settings, the pause and a waiting update.
 final class MenuBarController: NSObject, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var state = MenuBarState()
@@ -26,9 +26,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     /// Counts down "Pausing in 0:45…" while the menu is open.
     private var countdown: Timer?
     let popover = MenuBarPopoverController()
-    /// True while the item shows only to anchor the popover, with the icon hidden in
-    /// Settings: it goes again when the popover closes.
-    private var anchorOnly = false
     var onOpenNeeds: (String) -> Void = { _ in }
     var onHistory: () -> Void = {}
     var onSettings: () -> Void = {}
@@ -38,43 +35,15 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     var onUpdate: () -> Void = {}
     var onHide: () -> Void = {}
 
-    override init() {
-        super.init()
-        popover.onClose = { [weak self] in self?.dropAnchor() }
-    }
-
     func update(_ state: MenuBarState) {
         self.state = state
         popover.model.state = state
-        if state.isVisible { anchorOnly = false }
-        guard state.isVisible || anchorOnly else {
+        guard state.isVisible else {
             popover.close()
             removeItem()
             return
         }
         showItem()
-    }
-
-    /// The popover on the requests, for `stew history`, the menu's History and the
-    /// notice about missed requests. With the icon hidden, the item shows until the
-    /// popover closes, to anchor it.
-    func showHistory(missedOnly: Bool, select entryID: UUID? = nil) {
-        if statusItem == nil {
-            anchorOnly = true
-            showItem()
-        }
-        // A new item, or one whose menu just closed, gets its place in the menu bar in
-        // the next pass of the run loop.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let button = self.statusItem?.button else { return }
-            self.popover.show(from: button, missedOnly: missedOnly, select: entryID)
-        }
-    }
-
-    private func dropAnchor() {
-        guard anchorOnly else { return }
-        anchorOnly = false
-        if !state.isVisible { removeItem() }
     }
 
     private func removeItem() {
@@ -414,15 +383,15 @@ struct MenuPreview: View {
                     HStack(spacing: 8) {
                         Text(entry.title)
                             .fixedSize()
-                            .foregroundStyle(entry.isEnabled ? Color.primary : Ink.secondary)
+                            .foregroundStyle(entry.isEnabled ? Color.primary : Palette.secondary)
                         Spacer(minLength: 16)
                         if let badge = entry.badge {
-                            Text("\(badge)").monospacedDigit().foregroundStyle(Ink.secondary)
+                            Text("\(badge)").monospacedDigit().foregroundStyle(Palette.secondary)
                         }
                         if entry.hasSubmenu {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Ink.secondary)
+                                .foregroundStyle(Palette.secondary)
                         }
                     }
                     .font(.system(size: 13))

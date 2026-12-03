@@ -195,7 +195,7 @@ final class Coordinator: ObservableObject {
     var panelKeysSuspended = false {
         didSet { if panelKeysSuspended != oldValue { onChange?() } }
     }
-    /// The previews that have the keyboard: History's and the menu bar popover's.
+    /// The previews that have the keyboard, such as History's.
     private var previewKeyOwners: Set<String> = []
 
     /// A preview, named by `owner`, takes the panel's keys or lets go of them. The
@@ -231,7 +231,7 @@ final class Coordinator: ObservableObject {
     var history: HistoryStore?
     /// Where the daemon keeps its copies of request images.
     var imageStore = RequestImageStore(directory: Paths.images)
-    /// Opens the menu bar popover on its requests; true shows only missed requests. The
+    /// Opens History on its requests; true shows only missed requests. The
     /// id selects that request.
     var onOpenHistory: ((Bool, UUID?) -> Void)?
     /// Called after a late answer is stored, so the History tab shows it.
@@ -1292,8 +1292,7 @@ final class Coordinator: ObservableObject {
         menuBarChanged()
     }
 
-    /// Opens the history in the menu bar popover, which counts as seeing the missed
-    /// requests in it.
+    /// Opens History, which counts as seeing the missed requests in it.
     func openHistory(missedOnly: Bool, select entryID: UUID? = nil) {
         onOpenHistory?(missedOnly, entryID)
         historySeen()
