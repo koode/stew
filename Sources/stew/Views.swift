@@ -341,7 +341,7 @@ enum ClockState {
 /// Helpers for the clock in the status bar and in the risk header.
 enum TimeLimit {
     /// The clock turns orange for the last this many seconds.
-    static let urgentSeconds: TimeInterval = 15
+    static let urgentSeconds: TimeInterval = 30
 
     /// What happens when the clock runs out, for the clock's tooltip.
     static func runsOutText(_ request: StewRequest) -> String {
@@ -367,8 +367,8 @@ enum TimeLimit {
         seconds >= 60 ? "+\(Int(seconds / 60)) min" : "+\(Int(seconds)) s"
     }
 
-    /// The clock's text in the width of its widest value, its digits at the trailing
-    /// edge, so going from 10:00 to 9:59 moves nothing beside it.
+    /// The clock's text in the width of its widest value, from its leading edge, so the
+    /// time stays beside the ring and going from 10:00 to 9:59 moves nothing beside it.
     static func reserved<Clock: View>(_ prefix: String, @ViewBuilder clock: () -> Clock) -> some View {
         ZStack(alignment: .leading) {
             Text(prefix + "00:00").hidden()
