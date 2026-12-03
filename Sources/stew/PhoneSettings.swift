@@ -32,7 +32,6 @@ struct PhoneSettingsTab: View {
 
     private static let waits: [(String, Double)] = [("Instantly", 0), ("3 seconds", 3), ("5 seconds", 5), ("10 seconds", 10), ("30 seconds", 30), ("1 minute", 60), ("2 minutes", 120)]
     private static let pairHint = "Requests that stay open while you are away arrive as notifications you can answer, end-to-end encrypted."
-    private static let encryptionHelp = "Everything is end-to-end encrypted; the relay cannot read requests or answers."
 
     private let sample: PhonePaneSample
 
@@ -51,94 +50,100 @@ struct PhoneSettingsTab: View {
     }
 
     var body: some View {
-        SettingsPane(tab: .phone) {
-            SettingsForm {
+        WindowPage(title: SettingsTab.phone.title) {
+            FormStack {
                 if let confirming = link.confirming {
-                    Section("Pair an iPhone") {
-                        ConfirmPairing(pairing: confirming, link: link, digits: sample.digits, mismatch: sample.mismatch) { name in justPaired = name }
+                    FormGroup(title: "Pair an iPhone") {
+                        FormCell(vertical: 14) {
+                            ConfirmPairing(pairing: confirming, link: link, digits: sample.digits, mismatch: sample.mismatch) { name in justPaired = name }
+                        }
                     }
                 } else if let code = link.pairingCode {
-                    Section("Pair an iPhone") {
-                        PairingCodeView(code: code, expires: link.pairingCodeExpires) { link.cancelPairing() }
+                    FormGroup(title: "Pair an iPhone") {
+                        FormCell(vertical: 14) {
+                            PairingCodeView(code: code, expires: link.pairingCodeExpires) { link.cancelPairing() }
+                        }
                     }
                 }
                 if !(pairingInProgress && link.paired.isEmpty) {
-                    Section("Paired iPhones") {
+                    FormGroup(title: "Paired iPhones") {
                         if let justPaired {
-                            Notice(.success, "Paired with \(justPaired). Requests can now go to it.")
+                            FormCell { Notice(.success, "Paired with \(justPaired). Requests can now go to it.") }
                         }
                         if let error = link.pairingError {
-                            if link.pairingPlan != nil {
-                                Notice(.error, error, action: ("Open Account", { model.tab = .account }))
-                            } else {
-                                Notice(.error, error)
+                            FormCell {
+                                if link.pairingPlan != nil {
+                                    Notice(.error, error, action: ("Open Account", { model.tab = .account }))
+                                } else {
+                                    Notice(.error, error)
+                                }
                             }
                         }
                         if link.paired.isEmpty, let message = gate.message {
-                            EmptyState(symbol: "iphone", title: PhonePlanGate.title, message: message) {
-                                subscribeButton
+                            FormCell {
+                                EmptyState(symbol: "iphone", title: PhonePlanGate.title, message: message) {
+                                    subscribeButton
+                                }
                             }
                         } else if link.paired.isEmpty {
-                            EmptyState(symbol: "iphone", title: "No iPhone paired yet", message: Self.pairHint) {
-                                pairButton
+                            FormCell {
+                                EmptyState(symbol: "iphone", title: "No iPhone paired yet", message: Self.pairHint) {
+                                    pairButton
+                                }
                             }
                         } else {
                             ForEach(link.paired) { pairing in
-                                PairedPhoneRow(
-                                    pairing: pairing, status: link.statuses[pairing.pairingId],
-                                    onTest: { link.sendTest(to: pairing.pairingId) },
-                                    onUnpair: { unpairing = pairing },
-                                    onPlan: { model.tab = .account }
-                                )
+                                FormCell {
+                                    PairedPhoneRow(
+                                        pairing: pairing, status: link.statuses[pairing.pairingId],
+                                        onTest: { link.sendTest(to: pairing.pairingId) },
+                                        onUnpair: { unpairing = pairing },
+                                        onPlan: { model.tab = .account }
+                                    )
+                                }
                             }
                             if !pairingInProgress, gate != .open {
-                                SettingRow(hint: "\(PhonePlanGate.title).") { subscribeButton }
-                                    .help(gate.message ?? "")
+                                FormRow(label: PhonePlanGate.title, hint: gate.message) { subscribeButton }
                             } else if !pairingInProgress {
-                                SettingRow(hint: Self.pairHint) { pairButton }
+                                FormRow(label: "Another iPhone", hint: Self.pairHint) { pairButton }
                             }
                         }
                     }
                 }
-                Section("Sending") {
-                    SettingRow(hint: "Someone at the Mac answers in the panel, so When I'm away sends only while nobody is.") {
+                FormGroup(title: "Sending") {
+                    FormRow(label: "Send requests", hint: "Someone at the Mac answers in the panel, so When I'm away sends only while nobody is.") {
                         Picker("Send requests", selection: Binding(
                             get: { model.config.phone.mode },
                             set: { value in model.update { $0.phone.push = value.rawValue } }
                         )) {
                             ForEach(Self.modes, id: \.1) { Text($0.0).tag($0.1) }
                         }
+                        .labelsHidden()
+                        .fixedSize()
                     }
                     if model.config.phone.mode == .away {
-                        SettingRow(hint: "You count as away after this long without keyboard or mouse input, or at once when the screen locks.") {
-                            Picker("Away after", selection: Binding(
+                        FormRow(label: "Away after", hint: "You count as away after this long without keyboard or mouse input, or at once when the screen locks.") {
+                            picker("Away after", Binding(
                                 get: { model.config.phone.idleAfter },
                                 set: { value in model.update { $0.phone.idleAfter = value } }
-                            )) {
-                                ForEach(Self.awayAfters, id: \.1) { Text($0.0).tag($0.1) }
-                            }
+                            ), Self.awayAfters)
                         }
                     }
-                    SettingRow(hint: "A request goes to your iPhone only after it has been open this long. The time to answer still applies there.") {
-                        Picker("Wait before sending", selection: Binding(
+                    FormRow(label: "Wait before sending", hint: "A request goes to your iPhone only after it has been open this long. The time to answer still applies there.") {
+                        picker("Wait before sending", Binding(
                             get: { model.config.phone.after },
                             set: { value in model.update { $0.phone.after = value } }
-                        )) {
-                            ForEach(Self.waits, id: \.1) { Text($0.0).tag($0.1) }
-                        }
+                        ), Self.waits)
                     }
-                    SettingRow(hint: "While a request is open in the stew app, its clock pauses, up to this long.") {
-                        Picker("Longest pause while open on iPhone", selection: Binding(
+                    FormRow(label: "Longest pause while open on iPhone", hint: "While a request is open in the stew app, its clock pauses, up to this long. It runs again 30 seconds after you leave the request.") {
+                        picker("Longest pause while open on iPhone", Binding(
                             get: { model.config.phone.viewingCap },
                             set: { value in model.update { $0.phone.viewingCap = value } }
-                        )) {
-                            ForEach(Self.viewingCaps, id: \.1) { Text($0.0).tag($0.1) }
-                        }
+                        ), Self.viewingCaps)
                     }
-                    .help("The clock runs again 30 seconds after you leave the request. After this long open, it times out anyway.")
                 }
-                Section("Connection") {
-                    SettingRow(hint: "For new pairings; a paired iPhone keeps its relay. relay-next gets new relay versions first.") {
+                FormGroup(title: "Connection") {
+                    FormRow(label: "Relay", hint: "For new pairings; a paired iPhone keeps its relay. relay-next gets new relay versions first. The relay cannot read requests or answers.") {
                         let relay = model.config.phone.relay
                         let offered = PhoneConfig.offeredRelay(relay)
                         Picker("Relay", selection: Binding(
@@ -150,6 +155,8 @@ struct PhoneSettingsTab: View {
                                 Text("\(relay) (set in config.json)").tag(relay)
                             }
                         }
+                        .labelsHidden()
+                        .fixedSize()
                     }
                 }
             }
@@ -169,17 +176,22 @@ struct PhoneSettingsTab: View {
 
     /// Settings ▸ Account has the sign-in and the plans.
     private var subscribeButton: some View {
-        Button(PhonePlanGate.subscribe) { model.tab = .account }
-            .buttonStyle(.borderedProminent)
+        FormButton(PhonePlanGate.subscribe, role: .primary) { model.tab = .account }
     }
 
     private var pairButton: some View {
-        Button("Pair an iPhone…") {
+        FormButton("Pair an iPhone…", role: .primary) {
             justPaired = nil
             link.startPairing()
         }
-        .buttonStyle(.borderedProminent)
-        .help(Self.encryptionHelp)
+    }
+
+    private func picker(_ label: String, _ selection: Binding<Double>, _ choices: [(String, Double)]) -> some View {
+        Picker(label, selection: selection) {
+            ForEach(choices, id: \.1) { Text($0.0).tag($0.1) }
+        }
+        .labelsHidden()
+        .fixedSize()
     }
 }
 
@@ -195,36 +207,38 @@ struct PairedPhoneRow: View {
     @State private var testSent = false
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "iphone")
-                .font(.system(size: 15))
-                .foregroundStyle(Ink.secondary)
-                .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.06)))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(pairing.phoneName ?? "iPhone").font(.system(size: 13, weight: .medium))
-                Text("Paired \(SettingsDate.text(pairing.pairedAt ?? pairing.createdAt))")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Ink.secondary)
-                    .monospacedDigit()
-            }
-            Spacer()
-            connection
-            if neededPlan != nil {
-                Button("Open Account", action: onPlan)
-                    .help("Sign in and choose a plan in Settings ▸ Account")
-            } else {
-                Button(testSent ? "Sent" : "Send test") {
-                    guard onTest() else { return }
-                    testSent = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { testSent = false }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 10) {
+                KindTile(symbol: "iphone", color: .blue, size: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(pairing.phoneName ?? "iPhone")
+                        .font(TypeScale.bodyMedium)
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text("Paired \(SettingsDate.text(pairing.pairedAt ?? pairing.createdAt))")
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Palette.secondary)
+                        .monospacedDigit()
                 }
-                .disabled(!isConnected || testSent)
-                .help(isConnected ? "Send a test notification to this iPhone" : "The relay is not connected")
+                Spacer(minLength: 8)
+                connection
+                if neededPlan != nil {
+                    FormButton("Open Account", action: onPlan)
+                } else {
+                    FormButton(testSent ? "Sent" : "Send test") {
+                        guard onTest() else { return }
+                        testSent = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { testSent = false }
+                    }
+                    .disabled(!isConnected || testSent)
+                }
+                FormButton("Unpair", role: .destructive, action: onUnpair)
             }
-            Button("Unpair", role: .destructive, action: onUnpair)
+            if let note = statusNote {
+                Hint(note).padding(.leading, 38)
+            }
         }
-        .padding(.vertical, 2)
     }
 
     private var isConnected: Bool {
@@ -237,16 +251,28 @@ struct PairedPhoneRow: View {
         return nil
     }
 
+    /// What to do about a connection that is not up, under the row.
+    private var statusNote: String? {
+        switch status {
+        case .failed: "stew keeps retrying."
+        case .refused: "Check that this Mac's clock is right. stew keeps retrying."
+        case .stopped(.unsupportedProtocol): "The relay needs a newer stew."
+        case .stopped(.planRequired(let plan)): "\(plan.message) stew connects again once your plan reaches the relay."
+        case .stopped: "The relay no longer knows this pairing. Unpair, then pair again."
+        case .connected, .connecting, nil: nil
+        }
+    }
+
     @ViewBuilder
     private var connection: some View {
         switch status {
-        case .connected: StatusPill(text: "Connected", tone: Tone.green.color)
-        case .failed: StatusPill(text: "Relay unreachable", tone: Tone.orange.color).help("stew keeps retrying.")
-        case .refused: StatusPill(text: "Relay refused this Mac", tone: Tone.orange.color).help("Check that this Mac's clock is right. stew keeps retrying.")
-        case .stopped(.unsupportedProtocol): StatusPill(text: "Update stew", tone: Tone.orange.color).help("The relay needs a newer stew.")
-        case .stopped(.planRequired(let plan)): StatusPill(text: "Plan needed", tone: Tone.orange.color).help("\(plan.message) stew connects again once your plan reaches the relay.")
-        case .stopped: StatusPill(text: "Pairing gone", tone: Tone.orange.color).help("The relay no longer knows this pairing. Unpair, then pair again.")
-        case .connecting, nil: StatusPill(text: "Connecting…", tone: Ink.secondary)
+        case .connected: StatusPill(text: "Connected", tone: .green)
+        case .failed: StatusPill(text: "Relay unreachable", tone: .orange)
+        case .refused: StatusPill(text: "Relay refused this Mac", tone: .orange)
+        case .stopped(.unsupportedProtocol): StatusPill(text: "Update stew", tone: .orange)
+        case .stopped(.planRequired): StatusPill(text: "Plan needed", tone: .orange)
+        case .stopped: StatusPill(text: "Pairing gone", tone: .orange)
+        case .connecting, nil: StatusPill(text: "Connecting…", tone: nil)
         }
     }
 }
@@ -267,7 +293,7 @@ struct PairingLayout<Tile: View, Steps: View, Footer: View>: View {
                 VStack(alignment: .leading, spacing: 16) { steps }
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Divider()
+            Hairline()
             HStack(spacing: 8) { footer }
         }
         .padding(.vertical, 8)
@@ -291,7 +317,7 @@ struct PairingStep<Content: View>: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text(title)
                     .font(.system(size: 13, weight: progress == .active ? .semibold : .regular))
-                    .foregroundStyle(progress == .upcoming ? Ink.secondary : Color.primary)
+                    .foregroundStyle(progress == .upcoming ? Palette.secondary : Color.primary)
                     .fixedSize(horizontal: false, vertical: true)
                 content
             }
@@ -304,19 +330,19 @@ struct PairingStep<Content: View>: View {
         case .done:
             Image(systemName: "checkmark")
                 .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Brand.paprika)
+                .foregroundStyle(Palette.paprika)
         case .active:
             Text("\(number)")
                 .font(.system(size: 11, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
                 .frame(width: 20, height: 20)
-                .background(Circle().fill(Brand.paprika))
+                .background(Circle().fill(Palette.paprika))
         case .upcoming:
             Text("\(number)")
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundStyle(Ink.secondary)
+                .foregroundStyle(Palette.secondary)
                 .frame(width: 20, height: 20)
-                .overlay(Circle().strokeBorder(Ink.secondary.opacity(0.5)))
+                .overlay(Circle().strokeBorder(Palette.secondary.opacity(0.5)))
         }
     }
 }
@@ -352,10 +378,11 @@ struct PairingCodeView: View {
         } steps: {
             PairingStep(number: 1, progress: .active, title: "Open stew on your iPhone and tap Pair a Mac.")
             PairingStep(number: 2, progress: .active, title: "Point the camera at this code.") {
-                SettingRow(hint: copied
-                    ? "Copied for 1 minute. Paste it in the stew app on your iPhone."
-                    : "No camera at hand? Copy it; Universal Clipboard brings it to your iPhone.") {
-                    Button("Copy code") { copy() }
+                VStack(alignment: .leading, spacing: 4) {
+                    FormButton("Copy code") { copy() }
+                    Hint(copied
+                        ? "Copied for 1 minute. Paste it in the stew app on your iPhone."
+                        : "No camera at hand? Copy it; Universal Clipboard brings it to your iPhone.")
                 }
             }
             PairingStep(number: 3, progress: .upcoming, title: "Type the six digits your iPhone shows.")
@@ -364,7 +391,7 @@ struct PairingCodeView: View {
                 PairingCountdown(expires: expires)
             }
             Spacer()
-            Button("Cancel", action: onCancel)
+            FormButton("Cancel", action: onCancel)
         }
     }
 
@@ -410,7 +437,7 @@ struct PairingCountdown: View {
                     .monospacedDigit()
             }
             .font(.system(size: 12))
-            .foregroundStyle(left < 60 ? Tone.orange.color : Ink.secondary)
+            .foregroundStyle(left < 60 ? Tone.orange.color : Palette.secondary)
         }
     }
 }
@@ -440,18 +467,18 @@ struct ConfirmPairing: View {
             VStack(spacing: 10) {
                 Image(systemName: "iphone.radiowaves.left.and.right")
                     .font(.system(size: 54, weight: .light))
-                    .foregroundStyle(Brand.paprika)
+                    .foregroundStyle(Palette.paprika)
                 Text(phoneName)
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                 Text("wants to pair")
                     .font(.system(size: 11))
-                    .foregroundStyle(Ink.secondary)
+                    .foregroundStyle(Palette.secondary)
             }
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Brand.paprika.opacity(0.10)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.paprika.opacity(0.10)))
         } steps: {
             PairingStep(number: 1, progress: .done, title: "Open stew on your iPhone and tap Pair a Mac.")
             PairingStep(number: 2, progress: .done, title: "\(phoneName) scanned the code.")
@@ -466,9 +493,8 @@ struct ConfirmPairing: View {
             }
         } footer: {
             Spacer()
-            Button("Reject", role: .destructive) { link.unpair(pairing.pairingId) }
-            Button("Confirm", action: confirm)
-                .buttonStyle(.borderedProminent)
+            FormButton("Reject", role: .destructive) { link.unpair(pairing.pairingId) }
+            FormButton("Confirm", role: .primary, action: confirm)
                 .keyboardShortcut(.defaultAction)
                 .disabled(digits.count != 6)
         }
@@ -497,7 +523,7 @@ struct DigitsField: View {
             ForEach(0..<6, id: \.self) { index in
                 box(index)
                 if index == 2 {
-                    Text("–").font(.system(size: 15)).foregroundStyle(Ink.secondary).frame(width: 10)
+                    Text("–").font(.system(size: 15)).foregroundStyle(Palette.secondary).frame(width: 10)
                 }
             }
         }
@@ -521,12 +547,12 @@ struct DigitsField: View {
     private func box(_ index: Int) -> some View {
         let characters = Array(digits)
         let current = focused && index == min(characters.count, 5)
-        let stroke: Color = mismatch ? Tone.orange.color : current ? Brand.paprika : Color.primary.opacity(0.18)
+        let stroke: Color = mismatch ? Tone.orange.color : current ? Palette.paprika : Palette.strongHairline
         return Text(index < characters.count ? String(characters[index]) : " ")
             .font(.system(size: 20, weight: .semibold, design: .rounded))
             .monospacedDigit()
             .frame(width: 32, height: 40)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.field))
             .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(stroke, lineWidth: current || mismatch ? 2 : 1))
     }
 }
