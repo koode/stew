@@ -136,6 +136,60 @@ private let start = SignInStart(signInId: "sgn_1", pollToken: "poll", expiresAt:
         #expect(account.plan.cancelAtPeriodEnd == false)
     }
 
+    @Test func readsAnAppStoreSubscription() throws {
+        let json = """
+        {"id":"a","email":"e@x.io",
+         "plan":{"status":"active","source":"app_store","currentPeriodEnd":"2026-12-01T10:00:00Z","cancelAtPeriodEnd":false,"interval":"month"},
+         "entitled":true,"offers":[],"appAccountToken":"6f1c2d3e-0000-4000-8000-000000000000","canSubscribeInApp":false,
+         "appStore":{"productId":"nl.koode.stew.pro.monthly","renews":true,"expiresAt":"2026-12-01T10:00:00Z","sandbox":true}}
+        """
+        let account = try AccountClient.decodeAccount(Data(json.utf8))
+        #expect(account.plan.source == .appStore)
+        #expect(account.billedByAppStore)
+        #expect(account.appStoreRenews)
+        #expect(account.appStore == AccountAppStoreSubscription(
+            productId: "nl.koode.stew.pro.monthly", renews: true, expiresAt: Date(timeIntervalSince1970: 1_796_119_200), sandbox: true
+        ))
+        #expect(account.canSubscribeInApp == false)
+        #expect(account.appAccountToken == "6f1c2d3e-0000-4000-8000-000000000000")
+        let again = try AccountClient.decodeAccount(try JSONEncoder.iso8601.encode(account))
+        #expect(again == account)
+    }
+
+    @Test func aServerWithoutTheAppStoreFieldsLeavesThemOut() throws {
+        let account = try AccountClient.decodeAccount(Data(accountJSON.utf8))
+        #expect(account.plan.source == nil)
+        #expect(account.appStore == nil)
+        #expect(account.canSubscribeInApp == nil)
+        #expect(account.appAccountToken == nil)
+        #expect(!account.billedByAppStore)
+        #expect(!account.appStoreRenews)
+    }
+
+    @Test func readsEverySourceAndKeepsAnUnknownOne() throws {
+        let names = ["app_store": AccountPlanSource.appStore, "stripe": .stripe, "gift": .gift, "trial": .trial]
+        for (name, source) in names {
+            #expect(AccountPlanSource(rawValue: name) == source)
+            #expect(source.rawValue == name)
+        }
+        let json = #"{"id":"a","email":"e@x.io","plan":{"status":"active","source":"play_store"},"entitled":true,"appStore":null,"canSubscribeInApp":null}"#
+        let account = try AccountClient.decodeAccount(Data(json.utf8))
+        #expect(account.plan.source == .other("play_store"))
+        #expect(account.appStore == nil)
+        #expect(account.canSubscribeInApp == nil)
+    }
+
+    @Test func anAppStorePartThatDoesNotDecodeLeavesTheRest() throws {
+        let json = #"{"id":"a","email":"e@x.io","plan":{"status":"trial"},"entitled":true,"appStore":{"expiresAt":"not a time"},"canSubscribeInApp":"yes","appAccountToken":""}"#
+        let account = try AccountClient.decodeAccount(Data(json.utf8))
+        #expect(account.plan.status == .trial)
+        #expect(account.appStore == nil)
+        #expect(account.canSubscribeInApp == nil)
+        #expect(account.appAccountToken == nil)
+        let sparse = #"{"id":"a","email":"e@x.io","plan":{"status":"expired"},"entitled":false,"appStore":{"renews":false}}"#
+        #expect(try AccountClient.decodeAccount(Data(sparse.utf8)).appStore == AccountAppStoreSubscription(renews: false))
+    }
+
     @Test func readsTimesWithFractionalSeconds() throws {
         let json = #"{"id":"a","email":"e@x.io","plan":{"status":"active","currentPeriodEnd":"2026-12-01T10:00:00.250Z","interval":"year"},"entitled":true}"#
         let account = try AccountClient.decodeAccount(Data(json.utf8))
@@ -499,11 +553,85 @@ private let start = SignInStart(signInId: "sgn_1", pollToken: "poll", expiresAt:
         #expect(wait.step(account: sampleAccount(status: .active), now: started.addingTimeInterval(900)) == .paid)
     }
 
+    @Test func aWebPlanLinedUpBehindTheAppStoreCountsAsPaid() {
+        let wait = PaymentWait(startedAt: started)
+        let offer = AccountOffer(interval: .month, label: "$5 / month", url: URL(string: "https://account.stewcli.com/checkout/start?account=a")!)
+        var account = sampleAccount(status: .active, cancelAtPeriodEnd: true)
+        account.plan.source = .appStore
+        account.offers = [offer]
+        #expect(wait.step(account: account, now: started.addingTimeInterval(5)) == .keepWaiting)
+        account.offers = []
+        #expect(wait.step(account: account, now: started.addingTimeInterval(10)) == .paid)
+        // Without the source, no offers is not a sign of a payment.
+        account.plan.source = .stripe
+        #expect(wait.step(account: account, now: started.addingTimeInterval(15)) == .keepWaiting)
+    }
+}
+
+@Suite struct AccountRefreshTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func ago(_ seconds: TimeInterval) -> Date { now.addingTimeInterval(-seconds) }
+
     @Test func refreshesOnceADay() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        #expect(AccountRefresh.isDue(lastRefresh: nil, now: now))
-        #expect(!AccountRefresh.isDue(lastRefresh: now.addingTimeInterval(-23 * 3600), now: now))
-        #expect(AccountRefresh.isDue(lastRefresh: now.addingTimeInterval(-24 * 3600), now: now))
+        #expect(AccountRefresh.isDue(lastRefresh: nil, lastAttempt: nil, now: now))
+        #expect(!AccountRefresh.isDue(lastRefresh: ago(23 * 3600), lastAttempt: ago(23 * 3600), now: now))
+        #expect(AccountRefresh.isDue(lastRefresh: ago(24 * 3600), lastAttempt: ago(24 * 3600), now: now))
+    }
+
+    @Test func triesAgainHourlyAfterAFailure() {
+        #expect(!AccountRefresh.isDue(lastRefresh: nil, lastAttempt: ago(59 * 60), now: now))
+        #expect(AccountRefresh.isDue(lastRefresh: nil, lastAttempt: ago(3600), now: now))
+        #expect(!AccountRefresh.isDue(lastRefresh: ago(25 * 3600), lastAttempt: ago(10 * 60), now: now))
+    }
+
+    @Test func refreshesEveryFewMinutesWhileAPairingWaitsForAPlan() {
+        #expect(AccountRefresh.waitingForPlanInterval == 5 * 60)
+        #expect(!AccountRefresh.isDue(lastRefresh: ago(4 * 60), lastAttempt: ago(4 * 60), now: now, waitingForPlan: true))
+        #expect(AccountRefresh.isDue(lastRefresh: ago(5 * 60), lastAttempt: ago(5 * 60), now: now, waitingForPlan: true))
+        // A failed refresh is tried again just as often.
+        #expect(AccountRefresh.isDue(lastRefresh: ago(3600), lastAttempt: ago(5 * 60), now: now, waitingForPlan: true))
+        #expect(AccountRefresh.isDue(lastRefresh: nil, lastAttempt: nil, now: now, waitingForPlan: true))
+    }
+
+    @Test func backToOnceADayOnceEntitled() {
+        #expect(!AccountRefresh.isDue(lastRefresh: ago(5 * 60), lastAttempt: ago(5 * 60), now: now, waitingForPlan: true, entitled: true))
+        #expect(!AccountRefresh.isDue(lastRefresh: ago(23 * 3600), lastAttempt: ago(23 * 3600), now: now, waitingForPlan: true, entitled: true))
+        #expect(AccountRefresh.isDue(lastRefresh: ago(24 * 3600), lastAttempt: ago(24 * 3600), now: now, waitingForPlan: true, entitled: true))
+        #expect(!AccountRefresh.isDue(lastRefresh: ago(5 * 60), lastAttempt: ago(5 * 60), now: now, waitingForPlan: false))
+    }
+
+    @Test func openingThePaneAsksAtMostOnceAMinute() {
+        #expect(AccountRefresh.isDueOnOpen(lastAttempt: nil, now: now))
+        #expect(!AccountRefresh.isDueOnOpen(lastAttempt: ago(59), now: now))
+        #expect(AccountRefresh.isDueOnOpen(lastAttempt: ago(60), now: now))
+    }
+}
+
+@Suite struct AccountDeletionTests {
+    @Test func cancelsAnySubscriptionStewBills() {
+        let message = AccountDeletion.message(for: sampleAccount(status: .active))
+        #expect(message.hasPrefix("Any subscription is canceled now"))
+        #expect(AccountDeletion.message(for: nil) == message)
+    }
+
+    @Test func saysARenewingAppStoreSubscriptionIsCanceledOnTheIPhone() {
+        var account = sampleAccount(status: .active)
+        account.plan.source = .appStore
+        let message = AccountDeletion.message(for: account)
+        #expect(!message.contains("Any subscription is canceled"))
+        #expect(message.contains("Apple keeps billing it until you cancel it on your iPhone in Settings ▸ Apple ID ▸ Subscriptions."))
+        // The App Store part decides when the server sends it.
+        account.appStore = AccountAppStoreSubscription(renews: false)
+        #expect(AccountDeletion.message(for: account).hasPrefix("Any subscription is canceled now"))
+        account.plan.source = nil
+        account.appStore = AccountAppStoreSubscription(renews: true)
+        #expect(AccountDeletion.message(for: account).contains("Apple keeps billing it"))
+    }
+
+    @Test func anAppStoreSubscriptionThatDoesNotRenewNeedsNothing() {
+        var account = sampleAccount(status: .active, cancelAtPeriodEnd: true)
+        account.plan.source = .appStore
+        #expect(AccountDeletion.message(for: account).hasPrefix("Any subscription is canceled now"))
     }
 }
 
@@ -667,6 +795,69 @@ private let start = SignInStart(signInId: "sgn_1", pollToken: "poll", expiresAt:
             status: .active, currentPeriodEnd: now.addingTimeInterval(20 * 86_400), interval: .year, giftEndsAt: now.addingTimeInterval(-86_400)
         ))
         #expect(paidAfterGift.hint == "Renews D20.")
+    }
+
+    @Test func aRenewingAppStoreSubscription() {
+        let monthly = summary(AccountPlan(status: .active, currentPeriodEnd: now.addingTimeInterval(20 * 86_400), interval: .month, source: .appStore))
+        #expect(monthly.name == "stew Pro, monthly (App Store)")
+        #expect(monthly.status == "Active")
+        #expect(monthly.tone == .good)
+        #expect(monthly.hint == "Renews D20. Manage it on your iPhone: Settings ▸ Apple ID ▸ Subscriptions.")
+        #expect(!monthly.hasBilling)
+        #expect(monthly.webPlan?.text == "Costs less than the App Store")
+        #expect(monthly.webPlan?.hint == "To switch, cancel the App Store subscription on your iPhone, then subscribe here. The web plan starts when the App Store period ends.")
+        #expect(summary(AccountPlan(status: .active, interval: .year, source: .appStore)).name == "stew Pro, yearly (App Store)")
+        #expect(summary(AccountPlan(status: .active, source: .appStore)).name == "stew Pro (App Store)")
+    }
+
+    @Test func anAppStoreSubscriptionThatDoesNotRenew() {
+        let plan = summary(AccountPlan(
+            status: .active, currentPeriodEnd: now.addingTimeInterval(20 * 86_400), cancelAtPeriodEnd: true, interval: .year, source: .appStore
+        ))
+        #expect(plan.name == "stew Pro, yearly (App Store)")
+        #expect(plan.status == "Not renewing")
+        #expect(plan.tone == .attention)
+        #expect(plan.hint == "Ends D20. Manage it on your iPhone: Settings ▸ Apple ID ▸ Subscriptions.")
+        #expect(!plan.hasBilling)
+        #expect(plan.webPlan == nil)
+        #expect(plan.subscribeHint.hasPrefix("Starts when your App Store subscription ends D20."))
+        #expect(!plan.asksForVoucher)
+        #expect(plan.paidNotice == "Subscribed. The web plan starts when your App Store subscription ends D20.")
+    }
+
+    @Test func aStripePlanKeepsItsForms() {
+        let plan = summary(AccountPlan(status: .active, currentPeriodEnd: now.addingTimeInterval(20 * 86_400), interval: .month, source: .stripe))
+        #expect(plan.name == "stew Pro, monthly")
+        #expect(plan.hint == "Renews D20.")
+        #expect(plan.hasBilling)
+        #expect(plan.webPlan == nil)
+        #expect(plan.asksForVoucher)
+        #expect(plan.subscribeHint == "Checkout opens in your browser.")
+        #expect(plan.paidNotice == "Payment received. Your plan is active.")
+    }
+
+    @Test func anAppStorePaymentProblemPointsToTheIPhone() {
+        let plan = summary(AccountPlan(status: .pastDue, interval: .month, source: .appStore))
+        #expect(plan.status == "Payment problem")
+        #expect(plan.hint.contains("on your iPhone"))
+        #expect(!plan.hint.contains("Manage billing"))
+        #expect(!plan.hasBilling)
+    }
+
+    @Test func anEndedAppStoreSubscriptionShowsWithItsEnd() {
+        let ended = AccountAppStoreSubscription(renews: false, expiresAt: now.addingTimeInterval(-2 * 86_400))
+        let plan = AccountPlanSummary(
+            plan: AccountPlan(status: .expired, trialEndsAt: now.addingTimeInterval(-40 * 86_400)), appStore: ended, now: now,
+            dateText: { "D\(Int($0.timeIntervalSince(self.now) / 86_400))" }
+        )
+        #expect(plan.name == "stew Pro (App Store)")
+        #expect(plan.status == "Expired")
+        #expect(plan.hint == "Ended D-2. Subscribe to use the iPhone relay again.")
+        // A later trial or paid period is what ended then.
+        let beforeTrial = AccountPlanSummary(
+            plan: AccountPlan(status: .expired, trialEndsAt: now.addingTimeInterval(-86_400)), appStore: ended, now: now, dateText: { _ in "" }
+        )
+        #expect(beforeTrial.name == "Trial")
     }
 
     @Test func anUnknownStatusShowsItsName() {
@@ -843,4 +1034,13 @@ private let start = SignInStart(signInId: "sgn_1", pollToken: "poll", expiresAt:
         #expect(older.heardFromPending == nil)
         #expect(older.announcedVersions == ["0.2.0"])
     }
+}
+
+private extension JSONEncoder {
+    /// Writes times the way the account server does.
+    static let iso8601: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }()
 }

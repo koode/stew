@@ -49,6 +49,11 @@ final class AccountModel: ObservableObject {
     private var stateStore: DaemonStateStore?
     private var sendingHeardFrom = false
     private var lastRefresh: Date?
+    /// When the last refresh went out, whatever came of it.
+    private var lastAttempt: Date?
+    /// Whether the relay stopped a pairing for want of a plan: the account is then asked
+    /// for every few minutes.
+    private var waitingForPlan: () -> Bool = { false }
     /// The session generation a refresh in flight started in, if any.
     private var refreshingIn: Int?
     private var generation = AccountSessionGeneration()
@@ -57,19 +62,33 @@ final class AccountModel: ObservableObject {
     private var paymentTimer: Timer?
     private var dailyTimer: Timer?
 
-    /// Reads the session, refreshes the account, and checks every hour whether a day has
-    /// passed since the last refresh: a timer of 24 hours would drift while the Mac sleeps.
-    func start(store: AccountTokenStore, state: DaemonStateStore, onLease: @escaping (String?) -> Void) {
+    /// Reads the session, refreshes the account, and checks every minute whether a refresh
+    /// is due (`AccountRefresh`): once a day, or every few minutes while a pairing waits for
+    /// a plan.
+    func start(
+        store: AccountTokenStore, state: DaemonStateStore, waitingForPlan: @escaping () -> Bool, onLease: @escaping (String?) -> Void
+    ) {
         self.store = store
         self.onLease = onLease
+        self.waitingForPlan = waitingForPlan
         stateStore = state
         heardFromDone = state.state.heardFromDone
         signedIn = store.read() != nil
         refresh()
-        dailyTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
-            guard let self, AccountRefresh.isDue(lastRefresh: self.lastRefresh, now: Date()) else { return }
+        dailyTimer = Timer.scheduledTimer(withTimeInterval: AccountRefresh.checkInterval, repeats: true) { [weak self] _ in
+            guard let self, AccountRefresh.isDue(
+                lastRefresh: self.lastRefresh, lastAttempt: self.lastAttempt, now: Date(),
+                waitingForPlan: self.waitingForPlan(), entitled: self.account?.entitled == true
+            ) else { return }
             self.refresh()
         }
+    }
+
+    /// The Account pane opened: asks again unless it just did, so a change made on the
+    /// iPhone shows.
+    func paneOpened() {
+        guard store != nil, AccountRefresh.isDueOnOpen(lastAttempt: lastAttempt, now: Date()) else { return }
+        refresh()
     }
 
     /// Sample state for `stew snapshot`, which never starts the model.
@@ -211,6 +230,7 @@ final class AccountModel: ObservableObject {
         let started = generation.current
         guard refreshingIn != started, let token = store?.read(), let client = client() else { return }
         refreshingIn = started
+        lastAttempt = Date()
         run({ try await client.account(token: token) }) { [weak self] result in
             guard let self else { return }
             if self.refreshingIn == started { self.refreshingIn = nil }
