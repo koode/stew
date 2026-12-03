@@ -207,7 +207,7 @@ enum Daemon {
             popover.onUpdate = menuBar.onUpdate
             popover.onAnswerLate = { entryID in coordinator.answerLate(entryID: entryID) }
             popover.onShowInHistory = { entryID in coordinator.openHistory(missedOnly: true, select: entryID) }
-            popover.onSeen = { coordinator.historySeen() }
+            popover.onSeen = { listed in coordinator.missedSeen(listed) }
             coordinator.onMenuBarChange = { state in menuBar.update(state) }
             awayWatcher.start { awaySince in coordinator.idleUserReturned(awaySince: awaySince) }
             // Locking the screen counts as leaving and unlocking it as coming back, for

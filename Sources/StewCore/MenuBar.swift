@@ -177,8 +177,8 @@ public enum MenuBarBadge {
     /// Timeouts and secrets to enter later that ended after the user last opened History
     /// and have no late answer yet. With no `seenAt`, every one counts. The history keeps
     /// whole seconds, so one that ended in the second History opened counts as seen.
-    public static func unseenMissed(_ entries: [HistoryEntry], seenAt: Date?) -> Int {
-        History.unseenMissedIDs(entries, seenAt: seenAt).count
+    public static func unseenMissed(_ entries: [HistoryEntry], seenAt: Date?, seenIDs: Set<UUID> = []) -> Int {
+        History.unseenMissedIDs(entries, seenAt: seenAt, seenIDs: seenIDs).count
     }
 }
 
@@ -188,6 +188,9 @@ public struct DaemonState: Codable, Equatable, Sendable {
     public var pause: PauseState?
     /// When the user last opened History: missed requests before it count as seen.
     public var historySeenAt: Date?
+    /// Missed requests after `historySeenAt` that the popover listed: seen too. The
+    /// popover lists only the newest few, so the rest stay unseen.
+    public var missedSeenIDs: Set<UUID>
     /// The version of the daemon that ran last, to notice that stew was updated.
     public var lastRunVersion: String?
     /// The update the daemon installed before it restarted, with its release notes.
@@ -212,10 +215,11 @@ public struct DaemonState: Codable, Equatable, Sendable {
 
     public init(
         pause: PauseState? = nil, historySeenAt: Date? = nil, lastRunVersion: String? = nil, installedUpdate: InstalledUpdate? = nil, announcedVersions: [String] = [],
-        heardFromDone: [String] = [], heardFromPending: HeardFromPending? = nil
+        heardFromDone: [String] = [], heardFromPending: HeardFromPending? = nil, missedSeenIDs: Set<UUID> = []
     ) {
         self.pause = pause
         self.historySeenAt = historySeenAt
+        self.missedSeenIDs = missedSeenIDs
         self.lastRunVersion = lastRunVersion
         self.installedUpdate = installedUpdate
         self.announcedVersions = announcedVersions
@@ -227,11 +231,38 @@ public struct DaemonState: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         pause = try? container.decodeIfPresent(PauseState.self, forKey: .pause)
         historySeenAt = try? container.decodeIfPresent(Date.self, forKey: .historySeenAt)
+        missedSeenIDs = (try? container.decodeIfPresent(Set<UUID>.self, forKey: .missedSeenIDs)) ?? []
         lastRunVersion = try? container.decodeIfPresent(String.self, forKey: .lastRunVersion)
         installedUpdate = try? container.decodeIfPresent(InstalledUpdate.self, forKey: .installedUpdate)
         announcedVersions = (try? container.decodeIfPresent([String].self, forKey: .announcedVersions)) ?? []
         heardFromDone = (try? container.decodeIfPresent([String].self, forKey: .heardFromDone)) ?? []
         heardFromPending = try? container.decodeIfPresent(HeardFromPending.self, forKey: .heardFromPending)
+    }
+
+    /// The missed requests in `entries` the user has not seen yet.
+    public func unseenMissedIDs(_ entries: [HistoryEntry]) -> Set<UUID> {
+        History.unseenMissedIDs(entries, seenAt: historySeenAt, seenIDs: missedSeenIDs)
+    }
+
+    /// History showed at `now`: every missed request so far counts as seen. Returns those
+    /// that were not seen before, to keep their dot while History shows.
+    public mutating func historySeen(_ entries: [HistoryEntry], at now: Date) -> Set<UUID> {
+        let unseen = unseenMissedIDs(entries)
+        historySeenAt = now
+        missedSeenIDs = []
+        return unseen
+    }
+
+    /// The popover listed `listed`: those missed requests count as seen, the rest stay
+    /// unseen. Returns the listed ones that were not seen before, to keep their dot while
+    /// the popover shows.
+    public mutating func missedSeen(_ listed: Set<UUID>, in entries: [HistoryEntry]) -> Set<UUID> {
+        let unseen = unseenMissedIDs(entries)
+        let newlySeen = unseen.intersection(listed)
+        // Only requests still unseen by date need their id kept.
+        let stillCounted = History.unseenMissedIDs(entries, seenAt: historySeenAt)
+        missedSeenIDs = missedSeenIDs.union(newlySeen).intersection(stillCounted)
+        return newlySeen
     }
 
     public static func decode(_ data: Data) -> DaemonState {

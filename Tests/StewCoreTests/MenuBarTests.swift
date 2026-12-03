@@ -208,13 +208,36 @@ private func entry(_ outcome: HistoryEntry.Outcome, minutesAfterStart minutes: D
         let state = DaemonState(
             pause: PauseState.starting(at: start, minutes: 30), historySeenAt: start, lastRunVersion: "0.1.0",
             installedUpdate: DaemonState.InstalledUpdate(version: "0.2.0", notes: "https://stewcli.com/changelog#0.2.0"),
-            announcedVersions: ["0.2.0"]
+            announcedVersions: ["0.2.0"], missedSeenIDs: [UUID()]
         )
         #expect(DaemonState.decode(try state.encoded()) == state)
         #expect(DaemonState.decode(Data("not json".utf8)) == DaemonState())
         let partial = DaemonState.decode(Data(#"{"lastRunVersion":"0.1.0","pause":{"since":3}}"#.utf8))
         #expect(partial.lastRunVersion == "0.1.0")
         #expect(partial.pause == nil)
+        #expect(partial.missedSeenIDs.isEmpty)
+    }
+
+    @Test func historySeenCountsEveryMissedRequestSeen() {
+        let entries = [entry(.timedOut, minutesAfterStart: 5), entry(.later, minutesAfterStart: 6), entry(.timedOut, minutesAfterStart: 7)]
+        var state = DaemonState(historySeenAt: start)
+        _ = state.missedSeen([entries[2].id], in: entries)
+        #expect(state.unseenMissedIDs(entries) == [entries[0].id, entries[1].id])
+        // History returns the ones not seen before, then counts every one seen.
+        #expect(state.historySeen(entries, at: start.addingTimeInterval(10 * 60)) == [entries[0].id, entries[1].id])
+        #expect(state.unseenMissedIDs(entries).isEmpty)
+        #expect(state.missedSeenIDs.isEmpty)
+    }
+
+    @Test func popoverSeenIDsLeaveTheCountAnsweredLate() {
+        var entries = [entry(.timedOut, minutesAfterStart: 5), entry(.timedOut, minutesAfterStart: 6)]
+        var state = DaemonState(historySeenAt: start)
+        #expect(state.missedSeen([entries[0].id], in: entries) == [entries[0].id])
+        #expect(MenuBarBadge.unseenMissed(entries, seenAt: state.historySeenAt, seenIDs: state.missedSeenIDs) == 1)
+        // A seen id for a request answered late since is dropped the next time.
+        entries[0].late = LateOutcome(answered: start, outcome: .approved, message: "m")
+        _ = state.missedSeen([], in: entries)
+        #expect(state.missedSeenIDs.isEmpty)
     }
 }
 

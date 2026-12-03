@@ -92,6 +92,17 @@ private func entry(_ outcome: HistoryEntry.Outcome, endedMinutesAgo minutes: Dou
         #expect(History.missed(entries, since: start.addingTimeInterval(-6 * 60)).count == 1)
     }
 
+    @Test func missedLeavesOutRequestsAnsweredLateUnlessSelected() {
+        var answered = entry(.timedOut, endedMinutesAgo: 3)
+        answered.late = LateOutcome(answered: start, outcome: .approved, message: "m")
+        let waiting = entry(.timedOut, endedMinutesAgo: 1)
+        #expect(!answered.stillMissed && waiting.stillMissed)
+        #expect(History.filtered([answered, waiting], missedOnly: true).map(\.id) == [waiting.id])
+        // Answered late while selected: it stays listed, showing how it ended.
+        #expect(History.filtered([answered, waiting], missedOnly: true, keeping: answered.id).map(\.id) == [waiting.id, answered.id])
+        #expect(History.filtered([answered, waiting], missedOnly: false).count == 2)
+    }
+
     @Test func keepsThePickElseSelectsTheNewest() {
         let entries = [entry(.timedOut, endedMinutesAgo: 9), entry(.approved, endedMinutesAgo: 5), entry(.timedOut, endedMinutesAgo: 1)]
         let all = History.filtered(entries, missedOnly: false)

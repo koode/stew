@@ -111,8 +111,8 @@ final class SettingsWindowController {
     /// How History widened the window, to undo when another tab opens. Nil when it did not.
     private var historyWidening: HistoryWidening?
     /// Called each time the History pane shows, which counts as seeing missed requests.
-    /// Returns when History showed before, so the requests missed since keep a dot.
-    var onHistoryShown: (() -> Date?)?
+    /// Returns those not seen before, so they keep a dot.
+    var onHistoryShown: (() -> Set<UUID>)?
 
     init(updater: Updater, pause: PauseModel, onSaved: @escaping () -> Void) {
         self.updater = updater
@@ -233,7 +233,7 @@ final class SettingsWindowController {
     /// requests count as seen.
     private func historyShown() {
         history.open(missedOnly: history.missedOnly)
-        history.markUnseen(since: onHistoryShown?() ?? nil)
+        history.markUnseen(onHistoryShown?() ?? [])
         guard let window, window.frame.width < Self.historyWidth, let screen = window.screen else { return }
         var frame = window.frame
         let before = frame.width
