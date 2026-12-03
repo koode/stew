@@ -31,7 +31,8 @@ struct PhoneSettingsTab: View {
     }
 
     private static let waits: [(String, Double)] = [("Instantly", 0), ("3 seconds", 3), ("5 seconds", 5), ("10 seconds", 10), ("30 seconds", 30), ("1 minute", 60), ("2 minutes", 120)]
-    private static let pairHint = "Requests that stay open while you are away arrive as notifications you can answer. Everything is end-to-end encrypted; the relay cannot read requests or answers."
+    private static let pairHint = "Requests that stay open while you are away arrive as notifications you can answer, end-to-end encrypted."
+    private static let encryptionHelp = "Everything is end-to-end encrypted; the relay cannot read requests or answers."
 
     private let sample: PhonePaneSample
 
@@ -91,7 +92,8 @@ struct PhoneSettingsTab: View {
                                 )
                             }
                             if !pairingInProgress, gate != .open {
-                                SettingRow(hint: "\(PhonePlanGate.title). \(gate.message ?? "")") { subscribeButton }
+                                SettingRow(hint: "\(PhonePlanGate.title).") { subscribeButton }
+                                    .help(gate.message ?? "")
                             } else if !pairingInProgress {
                                 SettingRow(hint: Self.pairHint) { pairButton }
                             }
@@ -125,7 +127,7 @@ struct PhoneSettingsTab: View {
                             ForEach(Self.waits, id: \.1) { Text($0.0).tag($0.1) }
                         }
                     }
-                    SettingRow(hint: "While a request is open in the stew app, its clock pauses, and runs again 30 seconds after you leave it. After this long open, it times out anyway.") {
+                    SettingRow(hint: "While a request is open in the stew app, its clock pauses, up to this long.") {
                         Picker("Longest pause while open on iPhone", selection: Binding(
                             get: { model.config.phone.viewingCap },
                             set: { value in model.update { $0.phone.viewingCap = value } }
@@ -133,7 +135,10 @@ struct PhoneSettingsTab: View {
                             ForEach(Self.viewingCaps, id: \.1) { Text($0.0).tag($0.1) }
                         }
                     }
-                    SettingRow(hint: "Used for new pairings. A paired iPhone keeps the relay it paired with. relay-next gets new relay versions first.") {
+                    .help("The clock runs again 30 seconds after you leave the request. After this long open, it times out anyway.")
+                }
+                Section("Connection") {
+                    SettingRow(hint: "For new pairings; a paired iPhone keeps its relay. relay-next gets new relay versions first.") {
                         let relay = model.config.phone.relay
                         let offered = PhoneConfig.offeredRelay(relay)
                         Picker("Relay", selection: Binding(
@@ -174,6 +179,7 @@ struct PhoneSettingsTab: View {
             link.startPairing()
         }
         .buttonStyle(.borderedProminent)
+        .help(Self.encryptionHelp)
     }
 }
 
@@ -348,7 +354,7 @@ struct PairingCodeView: View {
             PairingStep(number: 2, progress: .active, title: "Point the camera at this code.") {
                 SettingRow(hint: copied
                     ? "Copied for 1 minute. Paste it in the stew app on your iPhone."
-                    : "No camera at hand? Universal Clipboard brings the code to your iPhone, where you can paste it instead of scanning.") {
+                    : "No camera at hand? Copy it; Universal Clipboard brings it to your iPhone.") {
                     Button("Copy code") { copy() }
                 }
             }
