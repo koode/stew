@@ -102,19 +102,24 @@ struct AccountSettingsTab: View {
                 plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: Date(), dateText: SettingsDate.text
             )
             Section("Signed in") {
+                // Each button sits on the row it acts on, as in System Settings, rather
+                // than on a row of its own with no name.
                 LabeledContent("Email") {
-                    Text(details.email)
-                        .foregroundStyle(Ink.secondary)
-                        .textSelection(.enabled)
+                    HStack(spacing: 10) {
+                        Text(details.email)
+                            .foregroundStyle(Ink.secondary)
+                            .textSelection(.enabled)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Button(account.busy == .signOut ? "Signing out…" : "Sign out") { account.signOut() }
+                            .disabled(account.busy != nil)
+                    }
                 }
                 if let problem = account.problem {
                     Notice(.error, problem, action: ("Try again", { account.refresh() }))
                 }
-                HStack {
-                    Spacer()
-                    Button(account.busy == .signOut ? "Signing out…" : "Sign out") { account.signOut() }
-                        .disabled(account.busy != nil)
-                    Button(account.busy == .delete ? "Deleting…" : "Delete account…", role: .destructive) { deleting = true }
+                LabeledContent("Delete account") {
+                    Button(account.busy == .delete ? "Deleting…" : "Delete…", role: .destructive) { deleting = true }
                         .disabled(account.busy != nil)
                 }
             }
