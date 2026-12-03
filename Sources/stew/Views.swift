@@ -371,22 +371,29 @@ struct CompactClock: View {
         }
     }
 
+    /// Ring, time and a pause mark after the time. The mark's place is kept while the clock
+    /// runs, so pausing and resuming never moves the time or More time.
+    private func running(remaining: TimeInterval, fraction: Double, urgent: Bool, paused: Bool) -> some View {
+        HStack(spacing: 6) {
+            CountdownRing(fraction: fraction, urgent: urgent)
+            TimeLimit.reserved("") {
+                Text(TimeLimit.format(remaining)).foregroundStyle(urgent ? Tone.orange.color : Palette.secondary)
+            }
+            Image(systemName: "pause.fill")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(Palette.secondary)
+                .opacity(paused ? 1 : 0)
+                .accessibilityHidden(!paused)
+                .accessibilityLabel("Paused")
+        }
+    }
+
     @ViewBuilder private func label(_ state: ClockState) -> some View {
         switch state {
         case .running(let remaining, let fraction):
-            HStack(spacing: 6) {
-                CountdownRing(fraction: fraction, urgent: state.urgent)
-                TimeLimit.reserved("") {
-                    Text(TimeLimit.format(remaining)).foregroundStyle(state.urgent ? Tone.orange.color : Palette.secondary)
-                }
-            }
+            running(remaining: remaining, fraction: fraction, urgent: state.urgent, paused: false)
         case .paused(let remaining, let fraction):
-            HStack(spacing: 6) {
-                CountdownRing(fraction: fraction)
-                TimeLimit.reserved("Paused ") {
-                    Text("Paused \(TimeLimit.format(remaining))").foregroundStyle(Palette.secondary)
-                }
-            }
+            running(remaining: remaining, fraction: fraction, urgent: false, paused: true)
         case .waitsUpTo(let remaining):
             TimeLimit.reserved("Waits up to ") {
                 Text("Waits up to \(TimeLimit.format(remaining))").foregroundStyle(Palette.secondary)

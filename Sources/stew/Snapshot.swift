@@ -402,6 +402,13 @@ enum Snapshot {
                 reason: "The disk is almost full and the backups are older than a month."
             ))
         }),
+        ("permission-paused", { coordinator in
+            // The clock pauses while a note is typed; the pause mark keeps its place.
+            let item = permission(branchCommand, risk: .off, timeout: 120)
+            coordinator.show(item)
+            item.deadline = nil
+            item.pausedRemaining = 94
+        }),
         ("permission-viewing", { coordinator in
             let item = permission(branchCommand, risk: .off, timeout: 120)
             item.viewing = ViewingPause(phoneName: "Abby's iPhone", pairingId: "pair", started: Date())
