@@ -65,7 +65,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
         menu.autoenablesItems = false
         menu.delegate = self
-        fill(menu, with: state.entries(timeText: Coordinator.clockText))
+        fill(menu, with: state.entries(timeText: DateText.ahead))
     }
 
     @objc private func clicked(_ sender: NSStatusBarButton) {
@@ -113,7 +113,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     /// current each time the menu opens.
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === self.menu else { return }
-        fill(menu, with: state.entries(timeText: Coordinator.clockText))
+        fill(menu, with: state.entries(timeText: DateText.ahead))
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -135,7 +135,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     /// Updates the titles of the open menu in place, so it stays open.
     private func refreshTitles(of menu: NSMenu) {
-        let entries = state.entries(timeText: Coordinator.clockText)
+        let entries = state.entries(timeText: DateText.ahead)
         guard entries.count == menu.items.count else { return }
         for (entry, item) in zip(entries, menu.items) where !entry.isSeparator && item.title != entry.title {
             item.title = entry.title
@@ -206,7 +206,7 @@ enum StatusIcon {
     static func description(of state: MenuBarState) -> String {
         var parts = ["stew"]
         switch state.pause {
-        case .until(let date): parts.append("paused until \(Coordinator.clockText(date))")
+        case .until(let date): parts.append("paused until \(DateText.ahead(date))")
         case .untilBack: parts.append("paused until you're back")
         // The tooltip is not redrawn each second, so it gives no countdown.
         case .startsAt: parts.append("pausing soon")
@@ -355,7 +355,7 @@ struct MenuPreview: View {
     let entries: [MenuEntry]
 
     init(state: MenuBarState) {
-        entries = state.entries(timeText: Coordinator.clockText)
+        entries = state.entries(timeText: DateText.ahead)
     }
 
     /// A submenu on its own.

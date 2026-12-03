@@ -115,8 +115,8 @@ struct AccountSettingsTab: View {
     private var signedIn: some View {
         if let details = account.account {
             let now = Date()
-            let summary = AccountPlanSummary(plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: now, dateText: DateText.moment)
-            let card = AccountPlanCard(plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: now, dateText: DateText.moment)
+            let summary = AccountPlanSummary(plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: now, dateText: DateText.ahead)
+            let card = AccountPlanCard(plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: now, dateText: DateText.ahead)
             if account.paymentOutcome == .paid {
                 Notice(.success, summary.paidNotice)
             }

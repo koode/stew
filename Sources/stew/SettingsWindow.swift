@@ -383,7 +383,7 @@ struct SettingsSidebar: View {
         let selected = model.tab == .account
         let open = { model.tab = .account }
         if account.signedIn, let details = account.account {
-            let card = AccountPlanCard(plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: Date(), dateText: DateText.moment)
+            let card = AccountPlanCard(plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: Date(), dateText: DateText.ahead)
             SidebarAccountRow(title: details.email, selected: selected, action: open) {
                 Avatar(initial: Avatar.initial(of: details.email))
             } detail: {
@@ -572,14 +572,14 @@ struct GeneralSettings: View {
             if let display = pause.display {
                 // Each second, for the countdown before Until I'm back begins.
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    StatusPill(text: display.title(now: context.date, timeText: Coordinator.clockText), tone: .orange)
+                    StatusPill(text: display.title(now: context.date, timeText: DateText.ahead), tone: .orange)
                 }
                 FormButton(display.isPaused ? "Resume" : "Cancel", role: .primary) { pause.onResume() }
             } else {
                 TimelineView(.everyMinute) { context in
                     Menu("Pause…") {
                         ForEach(PauseChoice.menu(morningHour: model.config.pauseMorningHour), id: \.self) { choice in
-                            Button(choice.title(now: context.date, calendar: .current, timeText: Coordinator.clockText)) { pause.onPause(choice) }
+                            Button(choice.title(now: context.date, calendar: .current, timeText: DateText.ahead)) { pause.onPause(choice) }
                         }
                     }
                     .fixedSize()
