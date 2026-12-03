@@ -62,9 +62,15 @@ struct RootView: View {
 
     private var width: CGFloat { Self.width(for: coordinator.current) }
 
-    /// The panel's width. One width for every kind: a question's preview sits under its
-    /// answers, a blocked call's grants fit in it too.
-    static func width(for item: Item?) -> CGFloat { 520 }
+    /// The panel's width for `item`: wider for a blocked call's grants and for options
+    /// with previews.
+    static func width(for item: Item?) -> CGFloat {
+        if item?.blocked != nil { return 560 }
+        guard case .question = item?.request.prompt,
+              let flow = item?.flow,
+              flow.current.options.contains(where: { $0.preview != nil }) else { return 520 }
+        return 720
+    }
 }
 
 /// Solid by default. Glass uses the regular (not clear) Liquid Glass variant with a tint
@@ -923,11 +929,14 @@ struct GrantPicker: View {
                 Button("Manage approvals…") { coordinator.openApprovals() }
                     .buttonStyle(BarButtonStyle())
             }
-            GroupedList {
-                ForEach(Array(scopes.enumerated()), id: \.offset) { index, scope in
-                    if index > 0 { Hairline().padding(.leading, OptionRow.textInset) }
-                    ScopeRow(scope: scope, shortcut: keymap.options[index], selected: index == coordinator.grantSelection) {
-                        coordinator.choose(option: index)
+            // On a short screen the scopes scroll, so Back, Always and For 1 hour stay on it.
+            CappedScroll(limit: Self.scopesHeight) {
+                GroupedList {
+                    ForEach(Array(scopes.enumerated()), id: \.offset) { index, scope in
+                        if index > 0 { Hairline().padding(.leading, OptionRow.textInset) }
+                        ScopeRow(scope: scope, shortcut: keymap.options[index], selected: index == coordinator.grantSelection) {
+                            coordinator.choose(option: index)
+                        }
                     }
                 }
             }
@@ -942,6 +951,10 @@ struct GrantPicker: View {
             }
         }
     }
+
+    /// The scopes' height in a panel taller than the screen: about two and a half rows,
+    /// so the cut row shows there is more.
+    static let scopesHeight: CGFloat = 150
 
     private func alwaysHint(_ scope: GrantChoice.Scope) -> String {
         switch scope.kind {
