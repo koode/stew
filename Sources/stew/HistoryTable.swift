@@ -72,7 +72,6 @@ struct HistoryView: View {
 
 /// The table's fixed columns. The request takes the rest of the width.
 enum HistoryColumns {
-    static let marker: CGFloat = 7
     static let kind: CGFloat = 20
     static let time: CGFloat = 62
     /// The outcome column hugs its longest pill, within these limits.
@@ -111,8 +110,7 @@ struct HistoryTable: View {
 
     private func header(outcomeWidth: CGFloat) -> some View {
         HStack(spacing: HistoryColumns.spacing) {
-            Color.clear.frame(width: HistoryColumns.marker, height: 1)
-            Color.clear.frame(width: HistoryColumns.kind, height: 1)
+            Color.clear.frame(width: UnseenDot.gutter + HistoryColumns.kind, height: 1)
             TableHeading("Request").frame(maxWidth: .infinity, alignment: .leading)
             TableHeading("Outcome").frame(width: outcomeWidth, alignment: .leading)
             TableHeading("Time").frame(width: HistoryColumns.time, alignment: .trailing)
@@ -214,16 +212,13 @@ struct HistoryTableRow: View {
     var body: some View {
         let kind = HistoryInspector.kind(of: entry)
         HStack(spacing: HistoryColumns.spacing) {
-            Circle()
-                .fill(unseen ? Palette.paprika : Color.clear)
-                .frame(width: 6, height: 6)
-                .frame(width: HistoryColumns.marker)
-                .accessibilityHidden(!unseen)
-                .accessibilityLabel("Not seen yet")
-            KindTile(symbol: kind.symbol, color: kind.tile, size: HistoryColumns.kind)
+            HStack(spacing: 0) {
+                UnseenDot(unseen: unseen).inGutter
+                KindTile(symbol: kind.symbol, color: kind.tile, size: HistoryColumns.kind)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry.summary)
-                    .font(.system(size: 12.5, weight: unseen ? .semibold : .medium))
+                    .font(unseen ? TypeScale.headline : TypeScale.bodyMedium)
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
                     .truncationMode(.tail)

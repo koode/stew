@@ -125,6 +125,29 @@ struct CountBadge: View {
     }
 }
 
+/// The one form of "not seen yet": a paprika dot. In a list it sits in a gutter before
+/// the row's tile, `gutter` wide, so tiles line up whether a row has one or not.
+struct UnseenDot: View {
+    var unseen = true
+
+    static let size: CGFloat = 7
+    /// The dot and the gap after it, up to the tile.
+    static let gutter: CGFloat = 11
+
+    var body: some View {
+        Circle()
+            .fill(unseen ? Palette.paprika : Color.clear)
+            .frame(width: Self.size, height: Self.size)
+            .accessibilityHidden(!unseen)
+            .accessibilityLabel("Not seen yet")
+    }
+
+    /// The dot at the start of its gutter.
+    var inGutter: some View {
+        frame(width: Self.gutter, alignment: .leading)
+    }
+}
+
 /// How a push button looks: the default action filled, the rest bordered, and the
 /// default action on a high-risk request tinted, so the warning stays the loudest thing.
 struct PanelButtonStyle: ButtonStyle {
