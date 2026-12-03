@@ -164,3 +164,31 @@ extension RiskBannerLook.Tint {
         accent.value(dark: isDark).over(PanelColors.body.value(dark: isDark), alpha: isDark ? Self.washDarkAlpha : Self.washLightAlpha)
     }
 }
+
+/// The Settings window's surfaces: an opaque content area, the source list beside it,
+/// and the grouped forms on the content. Warm like the panel, so the two read as one
+/// product.
+public enum WindowColors {
+    public static let content = Shade(light: 0xFCFBFA, dark: 0x1D1C1B)
+    public static let sidebar = Shade(light: 0xF0EEEB, dark: 0x292826)
+    public static let group = Shade(light: 0xFFFFFF, dark: 0x272624)
+    /// The selected row in the source list, over the sidebar.
+    public static let sidebarSelection = Overlay(lightAlpha: 0.075, darkAlpha: 0.1)
+
+    /// Every surface text sits on in the window, for the contrast tests: the content,
+    /// a group on it, the sidebar and its selected row, and a selected table row.
+    public static func surfaces(dark isDark: Bool) -> [RGB] {
+        let paprika = isDark ? Surface.paprikaDark : Surface.paprikaLight
+        let selection = isDark ? PanelColors.selectionDarkAlpha : PanelColors.selectionLightAlpha
+        let contentShade = content.value(dark: isDark)
+        let sidebarShade = sidebar.value(dark: isDark)
+        return [
+            contentShade,
+            group.value(dark: isDark),
+            sidebarShade,
+            sidebarSelection.over(sidebarShade, dark: isDark),
+            paprika.over(contentShade, alpha: selection),
+            PanelColors.hover.over(contentShade, dark: isDark),
+        ]
+    }
+}

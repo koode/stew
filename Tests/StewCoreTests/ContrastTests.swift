@@ -139,3 +139,22 @@ struct PanelColorTests {
         }
     }
 }
+
+struct WindowColorTests {
+    @Test func textAndPillsReadOnEveryWindowSurface() {
+        for dark in [false, true] {
+            for surface in WindowColors.surfaces(dark: dark) {
+                let primary = RGB.contrast(PanelColors.text.value(dark: dark), surface)
+                #expect(primary >= 7, Comment(rawValue: "primary on \(surface): \(primary)"))
+                let secondary = dark ? RGB.white.over(surface, alpha: Ink.secondaryDarkAlpha) : RGB.black.over(surface, alpha: Ink.secondaryLightAlpha)
+                #expect(RGB.contrast(secondary, surface) >= 4.5, Comment(rawValue: "secondary on \(surface)"))
+                #expect(RGB.contrast(secondary, secondary.over(surface, alpha: Tone.fillAlpha)) >= 4.5)
+                for tone in Tone.allCases {
+                    let text = dark ? tone.dark : tone.light
+                    let ratio = RGB.contrast(text, text.over(surface, alpha: Tone.fillAlpha))
+                    #expect(ratio >= 4.5, Comment(rawValue: "\(tone) on \(surface): \(ratio)"))
+                }
+            }
+        }
+    }
+}
