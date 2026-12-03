@@ -317,6 +317,50 @@ public enum History {
         entries.filter { !missedOnly || $0.answerableLater }.sorted { $0.ended > $1.ended }
     }
 
+    /// The entries whose request, session, folder or command contain every word of
+    /// `query`, ignoring case and accents. An empty query keeps them all.
+    public static func matching(_ entries: [HistoryEntry], query: String) -> [HistoryEntry] {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return entries }
+        return entries.filter { entry in
+            let text = [entry.summary, entry.session, entry.cwd, entry.command].compactMap { $0 }.joined(separator: " ")
+            return words.allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        }
+    }
+
+    /// Entries in a run of days, in the order given, each under its day's heading.
+    public struct Day: Equatable, Sendable {
+        /// "Today", "Yesterday", or the date: "Nov 28".
+        public var title: String
+        public var entries: [HistoryEntry]
+    }
+
+    /// `entries`, newest first, split by the day each ended on.
+    public static func days(_ entries: [HistoryEntry], now: Date, calendar: Calendar = .current) -> [Day] {
+        var days: [Day] = []
+        var current: Date?
+        for entry in entries {
+            let start = calendar.startOfDay(for: entry.ended)
+            if start != current {
+                current = start
+                days.append(Day(title: dayTitle(start, now: now, calendar: calendar), entries: []))
+            }
+            days[days.count - 1].entries.append(entry)
+        }
+        return days
+    }
+
+    static func dayTitle(_ day: Date, now: Date, calendar: Calendar) -> String {
+        if calendar.isDate(day, inSameDayAs: now) { return "Today" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) { return "Yesterday" }
+        var style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        style.calendar = calendar
+        style.timeZone = calendar.timeZone
+        style.locale = Locale(identifier: "en_US")
+        if !calendar.isDate(day, equalTo: now, toGranularity: .year) { style = style.year() }
+        return day.formatted(style)
+    }
+
     /// The request a list of `visible` requests, newest first, keeps selected: the
     /// user's pick while it is listed, else the newest. Nil only for an empty list.
     public static func keptSelection(_ current: UUID?, in visible: [HistoryEntry]) -> UUID? {
