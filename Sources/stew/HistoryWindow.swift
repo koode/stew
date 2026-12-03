@@ -175,7 +175,7 @@ final class HistoryModel: ObservableObject {
             return "No longer tracked: answers are kept for a day."
         }
         if let delivered = answer.delivered {
-            return "Delivered \(SettingsDate.text(delivered))\(answer.deliveredBy.map { ", at \($0)" } ?? "")."
+            return "Delivered \(DateText.moment(delivered))\(answer.deliveredBy.map { ", at \($0)" } ?? "")."
         }
         return "Waiting for the session's next step."
     }
@@ -251,90 +251,5 @@ struct HistoryMessage: Equatable {
     init(_ tone: Notice.Tone, _ text: String) {
         self.tone = tone
         self.text = text
-    }
-}
-
-/// The list of requests, in History and in the menu bar popover: a click or up and down
-/// select one. Plain keys only move the selection; they never answer anything. What
-/// `header` holds scrolls with the rows, above them.
-struct HistoryList<Header: View>: View {
-    @ObservedObject var model: HistoryModel
-    @ViewBuilder var header: Header
-    @FocusState private var listFocused: Bool
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    header
-                    LazyVStack(spacing: 2) {
-                        ForEach(model.visible) { entry in
-                            HistoryRow(entry: entry, unseen: model.unseen.contains(entry.id))
-                                .background(ListRowSelection(selected: entry.id == model.selection, focused: listFocused))
-                                .id(entry.id)
-                                .onTapGesture {
-                                    listFocused = true
-                                    model.selection = entry.id
-                                }
-                        }
-                    }
-                }
-                .padding(6)
-            }
-            .background(AreaReader { area in model.listArea = area })
-            .focusable()
-            .focused($listFocused)
-            .focusEffectDisabled()
-            .onMoveCommand { direction in
-                switch direction {
-                case .up: model.moveSelection(by: -1)
-                case .down: model.moveSelection(by: 1)
-                default: break
-                }
-            }
-            .onChange(of: model.selection) { _, selection in
-                guard let selection else { return }
-                withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(selection) }
-            }
-            .onAppear {
-                // Opened on a request further down, such as one asked for by id.
-                if let selection = model.selection { proxy.scrollTo(selection) }
-            }
-            .onChange(of: listFocused) { _, focused in
-                if focused { model.keysInPreview = false }
-            }
-            .onChange(of: model.previewClicks) {
-                // A click in the preview takes the keyboard from the list, so its
-                // selection dims, as in Mail.
-                listFocused = false
-            }
-        }
-    }
-}
-
-extension HistoryList where Header == EmptyView {
-    init(model: HistoryModel) {
-        self.init(model: model, header: { EmptyView() })
-    }
-}
-
-/// The selected request beside the list, as the panel showed it.
-struct HistoryDetail: View {
-    @ObservedObject var model: HistoryModel
-
-    var body: some View {
-        if let entry = model.selected, let preview = model.preview, preview.entryID == entry.id {
-            HistoryPreviewPane(model: model, entry: entry, preview: preview, focused: model.keysInPreview)
-                .id(preview.signature)
-                .background(AreaReader { area in model.previewArea = area })
-        } else {
-            EmptyState(
-                symbol: "rectangle.on.rectangle",
-                title: "No request selected",
-                message: "Select a request to see it as the panel showed it. One that timed out can still be answered from here."
-            )
-            .opacity(model.visible.isEmpty ? 0 : 1)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
     }
 }

@@ -216,7 +216,7 @@ struct PairedPhoneRow: View {
                         .foregroundStyle(Palette.text)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Text("Paired \(SettingsDate.text(pairing.pairedAt ?? pairing.createdAt))")
+                    Text("Paired \(DateText.moment(pairing.pairedAt ?? pairing.createdAt))")
                         .font(TypeScale.caption)
                         .foregroundStyle(Palette.secondary)
                         .monospacedDigit()

@@ -53,7 +53,6 @@ enum PopoverSnapshot {
                 print(path)
             }
         }
-        renderFilter(to: directory)
     }
 
     /// The sample mailbox, or for made-up missed requests one in which each still waits.
@@ -130,30 +129,6 @@ enum PopoverSnapshot {
         item.timeLimit = total
         item.grantedSeconds = total
         item.deadline = Date().addingTimeInterval(remaining)
-    }
-
-    /// The All and Missed filter in both states, through SwiftUI's renderer, which draws
-    /// the glass that an offscreen window leaves out.
-    private static func renderFilter(to directory: String) {
-        for missedOnly in [false, true] {
-            for dark in [false, true] {
-                let path = "\(directory)/history-filter-\(missedOnly ? "missed" : "all")-\(dark ? "dark" : "light").png"
-                let view = HistoryFilterPicker(missedOnly: .constant(missedOnly), missedCount: 3)
-                    .padding(16)
-                    .background(dark ? Color(white: 0.17) : Color(white: 0.93))
-                    .environment(\.colorScheme, dark ? .dark : .light)
-                MainActor.assumeIsolated {
-                    let renderer = ImageRenderer(content: AnyView(view))
-                    renderer.scale = 3
-                    // The first render can come out blank; the second has the content.
-                    _ = renderer.nsImage
-                    if let image = renderer.nsImage, let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) {
-                        try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-                        print(path)
-                    }
-                }
-            }
-        }
     }
 }
 

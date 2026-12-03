@@ -1244,7 +1244,7 @@ final class Coordinator: ObservableObject {
         PauseState.endText(
             date, now: Date(), calendar: .current,
             time: { time in PauseState.timeOfDay(time) },
-            dateAndTime: HistoryEntry.timeText
+            dateAndTime: DateText.moment
         )
     }
 

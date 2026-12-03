@@ -32,7 +32,7 @@ enum Snapshot {
         onlyPrefixes = only
         // Every pane, with sample approvals and history so their tables show.
         let historySample = HistorySample.make()
-        for tab in SettingsTab.order where tab != .phone && tab != .account {
+        for tab in SettingsTab.allCases where tab != .phone && tab != .account {
             let width = tab == .history ? SettingsWindowController.historyWidth : settingsSize.width
             settings("settings-\(tab.rawValue)", in: directory, width: width) { model, approvals, history in
                 model.tab = tab
@@ -42,7 +42,7 @@ enum Snapshot {
         }
         // Every pane in the window as wide as History makes it: the header and the
         // content keep one column on the left.
-        for tab in SettingsTab.order where tab != .phone && tab != .account && tab != .history {
+        for tab in SettingsTab.allCases where tab != .phone && tab != .account && tab != .history {
             settings("settings-\(tab.rawValue)-wide", in: directory, width: SettingsWindowController.historyWidth) { model, approvals, _ in
                 model.tab = tab
                 approvals.showSample(sampleGrants)

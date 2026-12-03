@@ -371,8 +371,8 @@ struct HistoryFacts: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: Spacing.row) {
-                row("Asked", SettingsDate.text(entry.received))
-                row(entry.missed ? "Timed out" : "Ended", SettingsDate.text(entry.ended))
+                row("Asked", DateText.moment(entry.received))
+                row(entry.missed ? "Timed out" : "Ended", DateText.moment(entry.ended))
                 if let folder = entry.cwd {
                     InspectorRow(label: "Folder", labelWidth: Self.labelWidth) {
                         Text(SessionResolver.abbreviate(folder, home: Paths.home))
@@ -408,7 +408,7 @@ struct HistoryFacts: View {
                     row("\(entry.agent.name) was told", HistoryDetails.toldAgent(entry))
                 }
                 if let late = entry.late {
-                    row("Answered late", SettingsDate.text(late.answered))
+                    row("Answered late", DateText.moment(late.answered))
                     if let answers = late.answers, !answers.isEmpty {
                         row("Answers", HistoryDetails.answerText(answers))
                     }

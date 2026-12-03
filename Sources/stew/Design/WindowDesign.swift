@@ -385,6 +385,40 @@ struct SegmentedPicker<Value: Hashable>: View {
     }
 }
 
+/// The one form of an empty list: a symbol, a short title, a sentence, and the action
+/// that fills it when there is one.
+struct EmptyState<Actions: View>: View {
+    let symbol: String
+    let title: String
+    let message: String
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(Palette.tertiary)
+                .frame(height: 34)
+            Text(title).font(TypeScale.headline).foregroundStyle(Palette.text)
+            Text(message)
+                .font(TypeScale.caption)
+                .foregroundStyle(Palette.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 380)
+                .fixedSize(horizontal: false, vertical: true)
+            actions.padding(.top, 6)
+        }
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+extension EmptyState where Actions == EmptyView {
+    init(symbol: String, title: String, message: String) {
+        self.init(symbol: symbol, title: title, message: message, actions: { EmptyView() })
+    }
+}
+
 /// A search field: a magnifier, the text, and a clear button while there is text.
 struct SearchField: View {
     @Binding var text: String
