@@ -13,15 +13,19 @@ struct RootView: View {
     var body: some View {
         Group {
             if let heightLimit {
-                ScrollView { content }
-                    .scrollIndicators(.visible)
-                    .frame(height: heightLimit)
+                // Panels with long sections cap them first (see `panelHeightLimited`),
+                // so this scrolls only what still does not fit, and hugs what does.
+                CappedHeight(limit: heightLimit) {
+                    ScrollView { content }
+                        .scrollIndicators(.visible)
+                }
             } else {
                 content
             }
         }
         .frame(width: width)
         .environment(\.panelTextWidth, width - 32)
+        .environment(\.panelHeightLimited, heightLimit != nil)
         .modifier(PanelBackground(glass: coordinator.panelLook == PanelLook.glass && PanelBackground.glassAvailable))
     }
 
@@ -418,6 +422,9 @@ struct CommandBox: View {
     var highlightTint: Color = Tone.orange.color
     /// Colors the command as shell. Off for code and for another tool's input.
     var shell = true
+    /// Off inside a section that scrolls as a whole, so a long command does not scroll
+    /// inside the scrolling section.
+    var scrolls = true
     @State private var revealed = false
     @Environment(\.panelTextWidth) private var textWidth
 
@@ -442,7 +449,7 @@ struct CommandBox: View {
             .padding(.vertical, 8)
         return Group {
             // Monospaced glyphs are 0.6 of the font size; the box has 10 pt padding each side.
-            if LongText.estimatedLines(command, perLine: Int((textWidth - 20) / 7.2)) > 12 {
+            if scrolls && LongText.estimatedLines(command, perLine: Int((textWidth - 20) / 7.2)) > 12 {
                 // Diff rows and blank lines that take no row can leave less than the
                 // estimate: the box then hugs its content rather than leaving a gap.
                 CappedHeight(limit: 220) { ScrollView { content } }
@@ -495,6 +502,47 @@ struct CappedHeight: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+/// A section that grows with its content. In a panel taller than the screen it grows
+/// up to `limit`, then scrolls in that height, as LongText does, so a long list keeps
+/// the panel's buttons on screen.
+struct CappedScroll<Content: View>: View {
+    let limit: CGFloat
+    @ViewBuilder var content: Content
+    /// The content is taller than `limit`: it moves aside for the scroller.
+    @State private var scrolls = false
+    @Environment(\.panelHeightLimited) private var heightLimited
+
+    var body: some View {
+        if heightLimited {
+            capped
+        } else {
+            content
+        }
+    }
+
+    private var capped: some View {
+        CappedHeight(limit: limit) {
+            ScrollView {
+                content
+                    .padding(.trailing, scrolls ? 12 : 0)
+                    .background(GeometryReader { proxy in
+                        Color.clear.preference(key: ContentHeightKey.self, value: proxy.size.height)
+                    })
+            }
+            .scrollIndicators(.visible)
+        }
+        .onPreferenceChange(ContentHeightKey.self) { height in scrolls = height > limit }
+    }
+}
+
+private struct ContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
@@ -1231,7 +1279,18 @@ private struct PanelTextWidthKey: EnvironmentKey {
     static let defaultValue: CGFloat = 488
 }
 
+private struct PanelHeightLimitedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    /// The panel at its natural height would be taller than the screen: sections that
+    /// can grow long cap their height and scroll, so the buttons stay on screen.
+    var panelHeightLimited: Bool {
+        get { self[PanelHeightLimitedKey.self] }
+        set { self[PanelHeightLimitedKey.self] = newValue }
+    }
+
     /// Width available to text in the panel, used to estimate line counts.
     var panelTextWidth: CGFloat {
         get { self[PanelTextWidthKey.self] }

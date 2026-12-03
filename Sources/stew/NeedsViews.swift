@@ -39,22 +39,30 @@ struct NeedsBody: View {
             if !needs.steps.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionLabel(text: "Steps")
-                    StepList(steps: needs.steps)
+                    CappedScroll(limit: Self.stepsHeight) { StepList(steps: needs.steps) }
                 }
             }
             if !needs.commands.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionLabel(text: needs.commands.count == 1 ? "Command" : "Commands")
-                    ForEach(Array(needs.commands.enumerated()), id: \.offset) { _, command in
-                        NeedsCommandRow(command: command)
+                    CappedScroll(limit: Self.commandsHeight) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(Array(needs.commands.enumerated()), id: \.offset) { _, command in
+                                NeedsCommandRow(command: command)
+                            }
+                        }
                     }
                 }
             }
             if !needs.links.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     SectionLabel(text: needs.links.count == 1 ? "Link" : "Links")
-                    ForEach(Array(needs.links.enumerated()), id: \.offset) { _, link in
-                        LinkRow(link: link)
+                    CappedScroll(limit: Self.linksHeight) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(Array(needs.links.enumerated()), id: \.offset) { _, link in
+                                LinkRow(link: link).frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
                     }
                 }
             }
@@ -98,6 +106,13 @@ struct NeedsBody: View {
             }
         }
     }
+
+    /// The tallest the steps, commands and links grow before they scroll when the panel
+    /// would not fit the screen, so a needs item with many of each still fits a small
+    /// laptop screen with its buttons.
+    static let stepsHeight: CGFloat = 124
+    static let commandsHeight: CGFloat = 150
+    static let linksHeight: CGFloat = 92
 
     @ViewBuilder
     private func secondaryButtons(_ keymap: Keymap) -> some View {
@@ -159,6 +174,7 @@ struct StepList: View {
 /// command as given.
 struct NeedsCommandRow: View {
     let command: NeedsCommand
+    @Environment(\.panelHeightLimited) private var heightLimited
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -168,7 +184,9 @@ struct NeedsCommandRow: View {
                     .foregroundStyle(Ink.secondary)
             }
             HStack(alignment: .top, spacing: 6) {
-                CommandBox(command: command.command)
+                // In a panel taller than the screen the commands section scrolls as a
+                // whole, so a long command does not scroll inside it.
+                CommandBox(command: command.command, scrolls: !heightLimited)
                 CopyButton(text: command.command)
             }
         }
