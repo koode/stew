@@ -70,9 +70,16 @@ enum Palette {
     static let paprika = Shade(light: Surface.paprikaLight, dark: Surface.paprikaDark).color
     /// Paprika for text and links, checked for contrast.
     static let paprikaText = Tone.paprika.color
+    /// Text and marks on a paprika fill, such as a step number in its disc.
+    static let onPaprika = Color.white
     /// The default action's fill, which white text reads on.
     static let action = PanelColors.action.color
     static let actionPressed = PanelColors.actionPressed.color
+    /// A QR code's card: white in both appearances, since cameras read dark modules on a
+    /// light ground, with a faint edge and shadow to lift it off the window.
+    static let codeCard = Color.white
+    static let codeCardEdge = Color.black.opacity(0.08)
+    static let codeCardShadow = Color.black.opacity(0.10)
     /// The selected answer or row.
     static let selection = Color.appearance(
         light: Surface.paprikaLight.nsColor.withAlphaComponent(PanelColors.selectionLightAlpha),

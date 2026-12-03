@@ -334,7 +334,7 @@ struct PairingStep<Content: View>: View {
         case .active:
             Text("\(number)")
                 .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
+                .foregroundStyle(Palette.onPaprika)
                 .frame(width: 20, height: 20)
                 .background(Circle().fill(Palette.paprika))
         case .upcoming:
@@ -369,10 +369,10 @@ struct PairingCodeView: View {
                     .padding(12)
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(.white)
-                            .shadow(color: .black.opacity(0.10), radius: 2, y: 1)
+                            .fill(Palette.codeCard)
+                            .shadow(color: Palette.codeCardShadow, radius: 2, y: 1)
                     )
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.black.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.codeCardEdge))
                     .accessibilityLabel("Pairing QR code")
             }
         } steps: {

@@ -350,7 +350,8 @@ enum StatusIcon {
 }
 
 /// The menu as SwiftUI, for `stew snapshot`: an NSMenu cannot be drawn offscreen. It
-/// follows the system menu's metrics and is built from the same entries.
+/// follows the system menu's metrics and is built from the same entries, and draws in
+/// the system's colors rather than the design layer's, as the real NSMenu does.
 struct MenuPreview: View {
     let entries: [MenuEntry]
 
