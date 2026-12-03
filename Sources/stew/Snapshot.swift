@@ -293,6 +293,16 @@ enum Snapshot {
                 links: [NeedsLink(url: "https://staging.example.com/login")]
             ), session: codexSession))
         }),
+        // The clock one second apart across 10:00, with a second request waiting: the
+        // counter and the more-time button must stay where they are.
+        ("clock-ten-minutes", { coordinator in
+            coordinator.show(permission(branchCommand, risk: .off, timeout: 600))
+            coordinator.show(permission(branchCommand, risk: .off, timeout: 600))
+        }),
+        ("clock-under-ten-minutes", { coordinator in
+            coordinator.show(permission(branchCommand, risk: .off, timeout: 599))
+            coordinator.show(permission(branchCommand, risk: .off, timeout: 600))
+        }),
         ("permission-checking", { coordinator in
             coordinator.show(permission(branchCommand, risk: .checking, timeout: 600))
         }),
