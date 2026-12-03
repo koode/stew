@@ -25,6 +25,7 @@ struct NeedsBody: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .help(needs.title)
             }
+            ItemImages(item: item, coordinator: coordinator)
             if (needs.why ?? "").isEmpty == false || !needs.steps.isEmpty {
                 PanelRows {
                     if let why = needs.why, !why.isEmpty {

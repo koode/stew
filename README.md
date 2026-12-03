@@ -215,6 +215,8 @@ When Claude needs one value it cannot pick from a list, such as a domain, a name
 
 Claude and Codex can attach up to 3 images to a request: a screenshot of a UI state, an error on screen, or a picture per option of a question (`"image"` on the option in the question JSON). `--image PATH` takes PNG, JPEG, HEIC, GIF and WebP files of up to 30 MB, on `permit`, `notify`, `ask`, `input` and `needs`. The daemon keeps its own copy in `~/Library/Application Support/stew/images` (folders 0700, files 0600) for as long as the request is open or in the history, so the agent may delete its file at once.
 
+The panel shows the images under the request's title, and an option's image at the end of its row and larger under the answers for the highlighted answer. A click on an image, or ⌘Y for the first one, opens it full size in a window of its own that never takes the keyboard; ⌘Y again or its close button closes it. History shows the images of a past request for as long as their files are kept, and says when they are not.
+
 A paired iPhone gets a smaller copy of each image (at most 1600 pixels on the long side, without the file's metadata), encrypted on the Mac with the pairing's key and kept on the relay only until the request ends, for 24 hours at most. When the relay keeps no images, an upload fails, or the uploads take longer than 30 seconds, the phone gets the request without those images and says how many are on the Mac. It says the same once the relay deleted an image of a request that is still open, such as a needs item after 24 hours. A folder, a link to a folder or anything else that is not a regular file is refused; a link to an image is followed and the daemon keeps a copy of the image itself.
 
 ### The skill
@@ -373,6 +375,7 @@ Every key is ⌘ plus one key, and works only while a panel is visible. Presses 
 | ⌘5 | Give me 5 min, on a secret input |
 | ⌘L | I'll enter it later, on a secret input |
 | ⌘[ / ⌘] | Previous or next question |
+| ⌘Y | Open the request's first image full size, or close it again |
 | ⌘. | Dismiss without answering, or Not now on a needs item |
 | ⇧⌘. | Dismiss everything waiting (needs items get Not now) |
 | ⇧⌘↩ | Approve past a hard deny, or Always in Allow more… |
@@ -456,7 +459,7 @@ The window has seven panes, picked from its toolbar:
   "chord": "cmd",
   "keys": { "approve": "return", "deny": "d", "dismiss": ".", "dismissAll": "cmd+shift+.",
             "other": "o", "submit": "return", "next": "]", "previous": "[", "grant": "g", "extend": "e",
-            "enterSoon": "5", "enterLater": "l" },
+            "enterSoon": "5", "enterLater": "l", "openImage": "y" },
   "optionKeys": ["1", "2", "3", "4"],
   "hardDenyExtra": "shift",
   "armDelay": 0.5,

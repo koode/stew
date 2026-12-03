@@ -184,6 +184,8 @@ public enum HotkeyAction: String, CaseIterable, Codable, Sendable {
     case approve, deny, dismiss, dismissAll, other, submit, next, previous, grant, extend
     /// A secret input: "Give me 5 min" and "I'll enter it later".
     case enterSoon, enterLater
+    /// Opens a request's first image full size. Never answers the request.
+    case openImage
 }
 
 extension HotkeyAction {
@@ -194,7 +196,7 @@ extension HotkeyAction {
     public var engages: Bool {
         switch self {
         case .next, .previous, .submit: true
-        case .approve, .deny, .dismiss, .dismissAll, .other, .grant, .extend, .enterSoon, .enterLater: false
+        case .approve, .deny, .dismiss, .dismissAll, .other, .grant, .extend, .enterSoon, .enterLater, .openImage: false
         }
     }
 }
@@ -306,6 +308,7 @@ public struct StewConfig: Codable, Equatable, Sendable {
     /// Command chord. Deny is ⌘D (the macOS "Don't Save" key) rather than ⌘⌫, which deletes
     /// a line while typing. Dismiss is ⌘. (the macOS cancel key) rather than ⌘W, which closes
     /// terminal tabs. Question paging is ⌘] / ⌘[ rather than ⌘← / ⌘→, which move the cursor.
+    /// Open image is ⌘Y, Finder's Quick Look key.
     public static let defaultKeys: [String: String] = [
         HotkeyAction.approve.rawValue: "return",
         HotkeyAction.deny.rawValue: "d",
@@ -319,6 +322,7 @@ public struct StewConfig: Codable, Equatable, Sendable {
         HotkeyAction.extend.rawValue: "e",
         HotkeyAction.enterSoon.rawValue: "5",
         HotkeyAction.enterLater.rawValue: "l",
+        HotkeyAction.openImage.rawValue: "y",
     ]
 
     public init() {
@@ -421,7 +425,8 @@ public struct Keymap: Equatable, Sendable {
         func named(_ group: [HotkeyAction]) -> [(String, Shortcut)] {
             group.map { ($0.rawValue, actions[$0]!) }
         }
-        let common: [HotkeyAction] = [.dismiss, .dismissAll]
+        // Any request can have images, so opening one is on every kind of panel.
+        let common: [HotkeyAction] = [.dismiss, .dismissAll, .openImage]
         let approveExtra = ("approve past a hard deny, or always", actions[.approve]!.adding(hardDenyExtra))
         let groups = [
             named(common + [.approve, .deny, .other, .grant, .extend]) + [approveExtra],

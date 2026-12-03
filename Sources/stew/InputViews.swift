@@ -19,6 +19,7 @@ struct InputBody: View {
             if !inInspector {
                 LongText(text: input.question, size: 15, weight: .semibold, maxLines: 5)
             }
+            ItemImages(item: item, coordinator: coordinator)
             if let why = input.why, !why.isEmpty {
                 PanelRows {
                     InspectorRow(label: "Why") { LongText(text: why, size: 12, maxLines: 6) }
