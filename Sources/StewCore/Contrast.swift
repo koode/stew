@@ -99,6 +99,10 @@ public enum Surface {
     public static let dark = [RGB(hex: 0x1E1E1E), RGB(hex: 0x323232)]
     public static let paprikaLight = RGB(hex: 0xE4572E)
     public static let paprikaDark = RGB(hex: 0xF26A42)
+    /// The command box: the ink color at this opacity over the panel.
+    public static let commandBoxAlpha = 0.06
+    /// The risky part of a command, marked in the risk banner's tone at this opacity.
+    public static let riskMarkAlpha = 0.3
     /// A selected row in the focused list.
     public static let selectedAlpha = 0.16
     /// A selected row in a list without the keyboard, or a hovered one.

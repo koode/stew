@@ -66,6 +66,15 @@ public struct PermissionRequest: Codable, Equatable, Sendable {
         blocked?.toolName == HookCall.codeModeTool ? "Code" : "Command"
     }
 
+    /// Whether `command` is shell, which the panel colors as shell: a blocked Bash call,
+    /// or any other command that is not another tool's "Tool: input" line. Code Mode's
+    /// JavaScript and an MCP tool's input are not.
+    public var commandIsShell: Bool {
+        if let blocked { return blocked.toolName == "Bash" }
+        guard let command else { return false }
+        return command.prefixMatch(of: #/[A-Za-z_][A-Za-z0-9_]*: /#) == nil
+    }
+
     public init(action: String, command: String? = nil, reason: String, blocked: BlockedCall? = nil) {
         self.action = action
         self.command = command

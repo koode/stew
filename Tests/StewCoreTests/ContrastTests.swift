@@ -43,3 +43,41 @@ struct ContrastTests {
         #expect(RGB.contrast(systemBlue, systemBlue.over(.white, alpha: Tone.fillAlpha)) < 4.5)
     }
 }
+
+struct CommandColorTests {
+    /// The panel in each appearance, with the command box's shade on it.
+    private func boxes(dark: Bool) -> [RGB] {
+        let ink = dark ? RGB.white : RGB.black
+        return (dark ? Surface.dark : Surface.light).map { ink.over($0, alpha: Surface.commandBoxAlpha) }
+    }
+
+    @Test func everyShellColorReadsInTheCommandBox() {
+        for kind in ShellToken.Kind.allCases {
+            guard let tone = kind.tone else { continue }
+            for (text, boxes) in [(tone.light, boxes(dark: false)), (tone.dark, boxes(dark: true))] {
+                for box in boxes {
+                    let ratio = RGB.contrast(text, box)
+                    #expect(ratio >= 4.5, Comment(rawValue: "\(kind) on \(box): \(ratio)"))
+                }
+            }
+        }
+    }
+
+    /// The risky part's mark goes under the colors: each still reads on it, in every
+    /// tone the risk banner uses.
+    @Test func everyShellColorReadsOnTheRiskMark() {
+        for kind in ShellToken.Kind.allCases {
+            guard let tone = kind.tone else { continue }
+            for mark in [Tone.red, .orange, .amber, .green] {
+                for dark in [false, true] {
+                    let text = dark ? tone.dark : tone.light
+                    for box in boxes(dark: dark) {
+                        let marked = (dark ? mark.dark : mark.light).over(box, alpha: Surface.riskMarkAlpha)
+                        let ratio = RGB.contrast(text, marked)
+                        #expect(ratio >= 3, Comment(rawValue: "\(kind) on a \(mark) mark: \(ratio)"))
+                    }
+                }
+            }
+        }
+    }
+}
