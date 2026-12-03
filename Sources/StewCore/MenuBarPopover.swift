@@ -14,9 +14,11 @@ public struct MenuBarPopoverContent: Equatable, Sendable {
     /// The most missed requests the popover lists; History has the rest.
     public static let missedShown = 4
 
-    public init(state: MenuBarState, entries: [HistoryEntry], mailbox: LateMailbox, unseen: Set<UUID> = [], now: Date = Date()) {
+    /// `inPanel` are missed requests the panel shows again to answer late: they are
+    /// listed with the panel's requests, not twice.
+    public init(state: MenuBarState, entries: [HistoryEntry], mailbox: LateMailbox, unseen: Set<UUID> = [], inPanel: Set<UUID> = [], now: Date = Date()) {
         needs = state.openNeeds
-        let open = entries.filter { $0.answerableLater && $0.late == nil }
+        let open = entries.filter { $0.answerableLater && $0.late == nil && !inPanel.contains($0.id) }
         answerable = Set(open.filter { mailbox.waiting($0.id, now: now) != nil }.map(\.id))
         missed = open.filter { [answerable] entry in answerable.contains(entry.id) || unseen.contains(entry.id) }
             .sorted { $0.ended > $1.ended }

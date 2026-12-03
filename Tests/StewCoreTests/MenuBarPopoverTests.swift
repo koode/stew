@@ -47,6 +47,13 @@ private func waiting(_ entries: [HistoryEntry]) -> LateMailbox {
         #expect(content.answerable.isEmpty)
     }
 
+    @Test func leavesOutAMissedRequestThePanelShowsAgain() {
+        let content = MenuBarPopoverContent(
+            state: MenuBarState(), entries: [timedOut, later], mailbox: waiting([timedOut, later]), inPanel: [timedOut.id], now: now
+        )
+        #expect(content.missed.map(\.id) == [later.id])
+    }
+
     @Test func showsTheNewestMissedAndCountsTheRest() {
         let missed = (1...6).map { entry(.timedOut, minutes: Double($0)) }
         let content = MenuBarPopoverContent(state: MenuBarState(), entries: missed, mailbox: waiting(missed), now: now)
