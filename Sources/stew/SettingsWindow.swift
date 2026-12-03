@@ -509,16 +509,21 @@ struct GeneralSettings: View {
                         toggle("Install updates automatically", binding(\.autoUpdate))
                             .disabled(!updater.isReleaseBuild)
                     }
-                    FormRow(label: "Version", hint: updateHint) {
+                    FormRow(label: "Version") {
                         HStack(spacing: 8) {
+                            if let available = updater.availableVersion, updater.isReleaseBuild {
+                                StatusPill(text: "\(available) available", tone: .paprika)
+                            }
                             Text(AppVersion.running.description)
                                 .font(TypeScale.body)
                                 .monospacedDigit()
                                 .foregroundStyle(Palette.secondary)
+                                .multilineTextAlignment(.trailing)
                                 .textSelection(.enabled)
-                            if let available = updater.availableVersion, updater.isReleaseBuild {
-                                StatusPill(text: "\(available) available", tone: .paprika)
-                            }
+                        }
+                    }
+                    FormRow(label: "Check for updates", hint: updateHint) {
+                        HStack(spacing: 8) {
                             FormButton(updater.busy ? "Checking…" : "Check now") { updater.run(install: false) { _ in } }
                                 .disabled(updater.busy)
                             // Check now only reports; installing takes its own click.

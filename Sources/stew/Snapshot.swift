@@ -95,7 +95,7 @@ enum Snapshot {
         }
         // The Updates section after Check now found a newer version: a window tall enough
         // to show the whole General pane.
-        settings("settings-update-available", in: directory, height: 1280, updater: Updater(log: { _ in }, availableVersion: "0.2.0", releaseBuild: true)) { _, _, _ in }
+        settings("settings-update-available", in: directory, height: 1640, updater: Updater(log: { _ in }, availableVersion: "0.2.0", releaseBuild: true)) { _, _, _ in }
         // The whole Agents pane, down to the risk check's severity settings.
         settings("settings-agents-risk", in: directory, height: 1180) { model, _, _ in
             model.tab = .agents
