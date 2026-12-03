@@ -172,15 +172,17 @@ final class SettingsWindowController {
         changingTab = false
         if window == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 760, height: 640),
-                styleMask: [.titled, .closable, .resizable, .miniaturizable],
+                contentRect: NSRect(origin: .zero, size: Self.openingSize),
+                styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
             )
-            // The title bar takes the window's background, so it and the tab bar below
-            // read as one toolbar, as in other Settings windows.
+            // The content reaches up under a transparent title bar: the source list holds
+            // the window's buttons and each page draws its own title, as in System Settings.
             window.titlebarAppearsTransparent = true
             window.titlebarSeparatorStyle = .none
+            window.titleVisibility = .hidden
+            window.contentMinSize = Self.minimumSize
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: SettingsView(model: model, approvals: approvals, history: history, updater: updater, pause: pause))
             window.center()
@@ -210,8 +212,13 @@ final class SettingsWindowController {
         }
     }
 
-    /// History needs room for its list beside the panel's preview.
-    static let historyWidth: CGFloat = 1040
+    /// The size the window opens at, and the smallest it gets.
+    static let openingSize = CGSize(width: 840, height: 660)
+    static let minimumSize = CGSize(width: 760, height: 520)
+
+    /// History needs room beside the source list for its table and the inspector, which
+    /// shows the request at the panel's width.
+    static let historyWidth: CGFloat = 1240
 
     /// History opened: the newest request in its filter is selected, and the missed
     /// requests count as seen.
@@ -249,25 +256,32 @@ struct SettingsView: View {
     let updater: Updater
     var pause = PauseModel()
     var link: PhoneLink = .shared
-    var account: AccountModel = .shared
+    @ObservedObject var account: AccountModel = .shared
     /// Starting state of the iPhone pane, for `stew snapshot`.
     var phoneSample = PhonePaneSample()
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsTabBar(tabs: SettingsTab.order, selection: $model.tab)
-            Divider()
-            pane
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if let error = model.error {
-                Notice(.error, error)
-                    .padding(.horizontal, SettingsMetrics.inset)
-                    .padding(.bottom, 14)
+        HStack(spacing: 0) {
+            SettingsSidebar(model: model, approvals: approvals, history: history, account: account)
+                .frame(width: WindowMetrics.sidebarWidth)
+                .frame(maxHeight: .infinity)
+                .modifier(SidebarSurface())
+                .padding(WindowMetrics.sidebarInset)
+            VStack(spacing: 0) {
+                pane
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let error = model.error {
+                    Notice(.error, error)
+                        .padding(.horizontal, WindowMetrics.contentInset)
+                        .padding(.bottom, 14)
+                }
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
-        .tint(Brand.paprika)
-        .frame(minWidth: 680, minHeight: 500)
+        .background(Palette.windowContent)
+        .tint(Palette.paprika)
+        .frame(minWidth: SettingsWindowController.minimumSize.width, minHeight: SettingsWindowController.minimumSize.height)
+        // The source list reaches up under the title bar, where the window's buttons sit.
+        .ignoresSafeArea()
     }
 
     @ViewBuilder
@@ -284,6 +298,102 @@ struct SettingsView: View {
     }
 }
 
+extension SettingsTab {
+    /// The source list's symbol and tile color.
+    var sidebarSymbol: String {
+        switch self {
+        case .general: "gearshape.fill"
+        case .keys: "command"
+        case .agents: "terminal.fill"
+        case .phone: "iphone"
+        case .account: "person.fill"
+        case .approvals: "checkmark.shield.fill"
+        case .history: "clock.fill"
+        }
+    }
+
+    var tile: TileColor {
+        switch self {
+        case .general: .graphite
+        case .keys: .slate
+        case .agents: .paprika
+        case .phone: .blue
+        case .account: .paprika
+        case .approvals: .green
+        case .history: .indigo
+        }
+    }
+}
+
+/// The window's source list: the settings, then Activity with Approvals and History and
+/// their counts, and the account at the foot.
+struct SettingsSidebar: View {
+    @ObservedObject var model: SettingsModel
+    @ObservedObject var approvals: ApprovalsModel
+    @ObservedObject var history: HistoryModel
+    @ObservedObject var account: AccountModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Color.clear.frame(height: WindowMetrics.trafficLightsHeight)
+            ForEach([SettingsTab.general, .keys, .agents, .phone]) { tab in
+                row(tab)
+            }
+            SidebarHeading(title: "Activity")
+            row(.approvals, count: approvals.grants.count)
+            // The missed requests History has not shown yet.
+            row(.history, count: history.unseen.count, tone: .orange)
+            Spacer(minLength: 8)
+            accountRow
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func row(_ tab: SettingsTab, count: Int? = nil, tone: Tone? = nil) -> some View {
+        SidebarRow(title: tab.title, symbol: tab.sidebarSymbol, color: tab.tile, selected: model.tab == tab, count: count, countTone: tone) {
+            model.tab = tab
+        }
+    }
+
+    @ViewBuilder
+    private var accountRow: some View {
+        let selected = model.tab == .account
+        let open = { model.tab = .account }
+        if account.signedIn, let details = account.account {
+            let card = AccountPlanCard(plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: Date(), dateText: SettingsDate.text)
+            SidebarAccountRow(title: details.email, selected: selected, action: open) {
+                Avatar(initial: Avatar.initial(of: details.email))
+            } detail: {
+                StatusPill(text: card.sidebar, tone: card.tone.pillTone)
+            }
+        } else if account.signedIn {
+            SidebarAccountRow(title: "Account", selected: selected, action: open) {
+                KindTile(symbol: "person.fill", color: .graphite, size: 28)
+            } detail: {
+                Text("Loading…").font(TypeScale.caption).foregroundStyle(Palette.secondary)
+            }
+        } else {
+            SidebarAccountRow(title: "Sign in", selected: selected, action: open) {
+                KindTile(symbol: "person.fill", color: .graphite, size: 28)
+            } detail: {
+                Text("For the iPhone relay").font(TypeScale.caption).foregroundStyle(Palette.secondary).lineLimit(1)
+            }
+        }
+    }
+}
+
+extension AccountPlanCard.Tone {
+    /// The pill's tone: a trial blue, a live plan green, a problem orange.
+    var pillTone: Tone? {
+        switch self {
+        case .info: .blue
+        case .good: .green
+        case .attention: .orange
+        case .neutral: nil
+        }
+    }
+}
+
 struct GeneralSettings: View {
     @ObservedObject var model: SettingsModel
     @ObservedObject var updater: Updater
@@ -292,9 +402,10 @@ struct GeneralSettings: View {
     private static let limits: [(String, Double)] = [("No limit", 0), ("30 seconds", 30), ("1 minute", 60), ("2 minutes", 120), ("5 minutes", 300), ("10 minutes", 600)]
     private static let extensions: [(String, Double)] = [("30 seconds", 30), ("1 minute", 60), ("2 minutes", 120), ("5 minutes", 300)]
     private static let delays: [(String, Double)] = [("Off", 0), ("0.25 seconds", 0.25), ("0.5 seconds", 0.5), ("1 second", 1)]
-    private static let positions: [(String, String)] = [
-        ("Top right", "top-right"), ("Top center", "top-center"), ("Top left", "top-left"),
-        ("Bottom right", "bottom-right"), ("Bottom center", "bottom-center"), ("Bottom left", "bottom-left"),
+    /// The spots on the miniature display, top row then bottom row, left to right.
+    private static let positions: [[(title: String, value: String)]] = [
+        [("Top left", "top-left"), ("Top center", "top-center"), ("Top right", "top-right")],
+        [("Bottom left", "bottom-left"), ("Bottom center", "bottom-center"), ("Bottom right", "bottom-right")],
     ]
 
     /// The connected displays by name, and the saved one when it is not connected now.
@@ -317,74 +428,36 @@ struct GeneralSettings: View {
     private static let sounds = ["Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"]
 
     var body: some View {
-        SettingsPane(tab: .general) {
-            SettingsForm {
-                Section("Pause") {
-                    SettingRow(hint: "Requests, questions and inputs time out at once, and the agent is told you are away. Notifications and needs items still arrive.") {
-                        LabeledContent("Pause") {
-                            HStack(spacing: 8) {
-                                if let display = pause.display {
-                                    // Each second, for the countdown before Until I'm back begins.
-                                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                                        StatusPill(text: display.title(now: context.date, timeText: Coordinator.clockText), tone: Tone.orange.color)
-                                    }
-                                    Button(display.isPaused ? "Resume" : "Cancel") { pause.onResume() }
-                                        .buttonStyle(.borderedProminent)
-                                } else {
-                                    TimelineView(.everyMinute) { context in
-                                        Menu("Pause stew…") {
-                                            ForEach(PauseChoice.menu(morningHour: model.config.pauseMorningHour), id: \.self) { choice in
-                                                Button(choice.title(now: context.date, calendar: .current, timeText: Coordinator.clockText)) { pause.onPause(choice) }
-                                            }
-                                        }
-                                        .fixedSize()
-                                        .help("A pause ends at its time. Until I'm back ends at your first keyboard or mouse input after a minute, or when you unlock the screen.")
-                                    }
-                                }
-                            }
-                        }
+        WindowPage(title: SettingsTab.general.title) {
+            FormStack {
+                FormGroup(title: "Pause") {
+                    FormRow(label: "Pause stew", hint: "Requests, questions and inputs time out at once, and the agent is told you are away. Notifications and needs items still arrive. Until I'm back ends at your first input after a minute, or when you unlock the screen.") {
+                        pauseControl
                     }
-                    SettingRow(hint: "When Pause stew ▸ Until \(Self.hourText(model.config.pauseMorningHour)) ends: today if that hour is still ahead, else tomorrow.") {
+                    FormRow(label: "Pause until morning", hint: "Pause stew ▸ Until \(Self.hourText(model.config.pauseMorningHour)) ends at this hour: today while it is still ahead, else tomorrow.") {
                         Picker("Pause until morning", selection: binding(\.pauseMorningHour)) {
                             ForEach(Self.morningHours(including: model.config.pauseMorningHour), id: \.self) { hour in Text(Self.hourText(hour)).tag(hour) }
                         }
+                        .labelsHidden()
+                        .fixedSize()
                     }
                 }
-                Section("Menu bar") {
-                    SettingRow(hint: "When off, the icon still appears while something needs you. Opening Stew.app brings you here.") {
-                        Toggle("Show in menu bar", isOn: binding(\.menuBar))
+                FormGroup(title: "Timing") {
+                    FormRow(label: "Time to answer", hint: "For permission requests and questions. Then the agent is told you did not respond, and you can still answer from History.") {
+                        picker("Time to answer", binding(\.responseTimeout), Self.limits)
                     }
-                    SettingRow(hint: "Monochrome takes the menu bar's color, like the system icons.") {
-                        Picker("Icon", selection: binding(\.menuBarIcon)) {
-                            Text("Color").tag(MenuBarIconStyle.color)
-                            Text("Monochrome").tag(MenuBarIconStyle.monochrome)
-                        }
+                    FormRow(label: "More time", hint: "Added each time you press More time. The clock also pauses while you type a note.") {
+                        picker("More time", binding(\.extendBy), Self.extensions)
                     }
-                }
-                Section("Timing") {
-                    SettingRow(hint: "For permission requests and questions. Then the agent is told you did not respond, and you can still answer from History.") {
-                        Picker("Time to answer", selection: binding(\.responseTimeout)) {
-                            ForEach(Self.limits, id: \.1) { Text($0.0).tag($0.1) }
-                        }
-                    }
-                    SettingRow(hint: "Added each time you press More time. The clock also pauses while you type a note.") {
-                        Picker("More time", selection: binding(\.extendBy)) {
-                            ForEach(Self.extensions, id: \.1) { Text($0.0).tag($0.1) }
-                        }
-                    }
-                    SettingRow(hint: "Keys do nothing this long after a panel appears, so a shortcut meant for another app cannot answer it.") {
-                        Picker("Ignore keys at first", selection: binding(\.armDelay)) {
-                            ForEach(Self.delays, id: \.1) { Text($0.0).tag($0.1) }
-                        }
+                    FormRow(label: "Ignore keys at first", hint: "Keys do nothing this long after a panel appears, so a shortcut meant for another app cannot answer it.") {
+                        picker("Ignore keys at first", binding(\.armDelay), Self.delays)
                     }
                 }
-                Section("Panel") {
-                    SettingRow(hint: "Or drag the panel: it snaps to the nearest spot, on the display where you let it go.") {
-                        Picker("Position", selection: binding(\.position)) {
-                            ForEach(Self.positions, id: \.1) { Text($0.0).tag($0.1) }
-                        }
+                FormGroup(title: "Panel") {
+                    FormRow(label: "Position", hint: "Or drag the panel: it snaps to the nearest spot, on the display where you let it go.") {
+                        PositionPicker(spots: Self.positions, selection: binding(\.position))
                     }
-                    SettingRow(hint: "Dragging the panel to a display picks it here. While that display is not connected, the panel opens where the pointer is.") {
+                    FormRow(label: "Display", hint: "Dragging the panel to a display picks it here. While that display is not connected, the panel opens where the pointer is.") {
                         Picker("Display", selection: Binding(
                             get: { model.config.display ?? "" },
                             set: { value in model.update { $0.display = value.isEmpty ? nil : value } }
@@ -392,62 +465,97 @@ struct GeneralSettings: View {
                             Text("Where the pointer is").tag("")
                             ForEach(displays, id: \.1) { Text($0.0).tag($0.1) }
                         }
+                        .labelsHidden()
+                        .fixedSize()
                     }
-                    SettingRow(hint: PanelBackground.glassAvailable
+                    FormRow(label: "Look", hint: PanelBackground.glassAvailable
                         ? "Glass lets the windows behind the panel show through, tinted so the text stays readable."
                         : "Glass needs macOS 26 or later. The panel stays solid.") {
-                        Picker("Look", selection: binding(\.panelLook)) {
-                            Text("Solid").tag(PanelLook.solid)
-                            Text("Glass").tag(PanelLook.glass)
-                        }
-                        .disabled(!PanelBackground.glassAvailable)
+                        SegmentedPicker(label: "Look", choices: [("Solid", PanelLook.solid), ("Glass", PanelLook.glass)], selection: binding(\.panelLook))
+                            .disabled(!PanelBackground.glassAvailable)
                     }
-                    SettingRow(hint: "Plays when a panel appears.") {
-                        Picker("Sound", selection: Binding(
+                }
+                FormGroup(title: "Sound") {
+                    FormRow(label: "Arrival sound", hint: "Plays when a panel appears.") {
+                        Picker("Arrival sound", selection: Binding(
                             get: { model.config.sound ?? "" },
                             set: { value in model.update { $0.sound = value } }
                         )) {
                             Text("None").tag("")
                             ForEach(Self.sounds, id: \.self) { Text($0).tag($0) }
                         }
+                        .labelsHidden()
+                        .fixedSize()
                     }
-                    SettingRow(hint: "A short burst when you approve a request.") {
-                        Toggle("Confetti", isOn: binding(\.confetti))
+                    FormRow(label: "Confetti", hint: "A short burst when you approve a request.") {
+                        toggle("Confetti", binding(\.confetti))
                     }
                 }
-                Section("Updates") {
-                    SettingRow(hint: updater.isReleaseBuild ? updater.installNote ?? (model.config.autoUpdate ? "stew checks once a day and installs a new version when no request is open." : "stew checks once a day and tells you when a new version is available.") : Updater.sourceBuildNote) {
-                        Toggle("Install updates automatically", isOn: binding(\.autoUpdate))
+                FormGroup(title: "Menu bar") {
+                    FormRow(label: "Show in menu bar", hint: "When off, the icon still appears while something needs you. Opening Stew.app brings you here.") {
+                        toggle("Show in menu bar", binding(\.menuBar))
+                    }
+                    FormRow(label: "Icon", hint: "Monochrome takes the menu bar's color, like the system icons.") {
+                        Picker("Icon", selection: binding(\.menuBarIcon)) {
+                            Text("Color").tag(MenuBarIconStyle.color)
+                            Text("Monochrome").tag(MenuBarIconStyle.monochrome)
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                }
+                FormGroup(title: "Updates") {
+                    FormRow(label: "Install updates automatically", hint: updater.isReleaseBuild ? updater.installNote ?? (model.config.autoUpdate ? "stew checks once a day and installs a new version when no request is open." : "stew checks once a day and tells you when a new version is available.") : Updater.sourceBuildNote) {
+                        toggle("Install updates automatically", binding(\.autoUpdate))
                             .disabled(!updater.isReleaseBuild)
                     }
-                    SettingRow(hint: updateHint) {
-                        LabeledContent("Version") {
-                            HStack(spacing: 8) {
-                                Text(AppVersion.running.description).foregroundStyle(Ink.secondary)
-                                if let available = updater.availableVersion, updater.isReleaseBuild {
-                                    StatusPill(text: "\(available) available", tone: Tone.paprika.color)
-                                }
+                    FormRow(label: "Version", hint: updateHint) {
+                        HStack(spacing: 8) {
+                            Text(AppVersion.running.description)
+                                .font(TypeScale.body)
+                                .monospacedDigit()
+                                .foregroundStyle(Palette.secondary)
+                                .textSelection(.enabled)
+                            if let available = updater.availableVersion, updater.isReleaseBuild {
+                                StatusPill(text: "\(available) available", tone: .paprika)
+                            }
+                            FormButton(updater.busy ? "Checking…" : "Check now") { updater.run(install: false) { _ in } }
+                                .disabled(updater.busy)
+                            // Check now only reports; installing takes its own click.
+                            if updater.availableVersion != nil, updater.isReleaseBuild, updater.installNote == nil {
+                                FormButton("Install now", role: .primary) { updater.run(install: true) { _ in } }
+                                    .disabled(updater.busy)
                             }
                         }
                     }
-                    HStack {
-                        Spacer()
-                        Button(updater.busy ? "Checking…" : "Check now") { updater.run(install: false) { _ in } }
-                            .disabled(updater.busy)
-                        // Check now only reports; installing takes its own click.
-                        if updater.availableVersion != nil, updater.isReleaseBuild, updater.installNote == nil {
-                            Button("Install now") { updater.run(install: true) { _ in } }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(updater.busy)
-                        }
+                }
+                FormGroup(title: "Setup") {
+                    FormRow(label: "Set up stew", hint: "Install the skill and hooks for your agents, try a sample request, and see what the iPhone app adds.") {
+                        FormButton("Set up stew…") { model.onOpenSetup?() }
                     }
                 }
-                Section("Setup") {
-                    SettingRow(hint: "Install the skill and hooks for your agents, try a sample request, and see what the iPhone app adds.") {
-                        LabeledContent("Setup") {
-                            Button("Set up stew…") { model.onOpenSetup?() }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var pauseControl: some View {
+        HStack(spacing: 8) {
+            if let display = pause.display {
+                // Each second, for the countdown before Until I'm back begins.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    StatusPill(text: display.title(now: context.date, timeText: Coordinator.clockText), tone: .orange)
+                }
+                FormButton(display.isPaused ? "Resume" : "Cancel", role: .primary) { pause.onResume() }
+            } else {
+                TimelineView(.everyMinute) { context in
+                    Menu("Pause…") {
+                        ForEach(PauseChoice.menu(morningHour: model.config.pauseMorningHour), id: \.self) { choice in
+                            Button(choice.title(now: context.date, calendar: .current, timeText: Coordinator.clockText)) { pause.onPause(choice) }
                         }
                     }
+                    .fixedSize()
+                    .accessibilityLabel("Pause stew")
                 }
             }
         }
@@ -458,6 +566,20 @@ struct GeneralSettings: View {
         guard let lastCheck = updater.state.lastCheck else { return "Never checked for updates." }
         let result = updater.state.lastResult.map { " \($0)" } ?? ""
         return "Last checked \(SettingsDate.text(lastCheck)).\(result)"
+    }
+
+    private func picker(_ label: String, _ selection: Binding<Double>, _ choices: [(String, Double)]) -> some View {
+        Picker(label, selection: selection) {
+            ForEach(choices, id: \.1) { Text($0.0).tag($0.1) }
+        }
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    private func toggle(_ label: String, _ isOn: Binding<Bool>) -> some View {
+        Toggle(label, isOn: isOn)
+            .toggleStyle(.switch)
+            .labelsHidden()
     }
 
     private func binding<Value: Hashable>(_ keyPath: WritableKeyPath<StewConfig, Value>) -> Binding<Value> {
@@ -487,31 +609,25 @@ struct KeySettings: View {
     ]
 
     var body: some View {
-        SettingsPane(tab: .keys) {
-            Button("Reset keys to defaults") { model.resetKeys() }
+        WindowPage(title: SettingsTab.keys.title) {
+            FormButton("Reset to defaults") { model.resetKeys() }
         } content: {
-            SettingsForm {
-                Section {
+            FormStack {
+                FormGroup(title: "Answer", footer: "Click a key, then press the new combination. It needs Control, Option or Command, so plain typing never answers a panel. Esc cancels.") {
                     ForEach(Self.answering, id: \.0) { action, name in recorder(name, action) }
-                } header: {
-                    Text("Answer")
-                } footer: {
-                    Hint("Click a key, then press the new combination. It needs Control, Option or Command, so plain typing never answers a panel. Esc cancels.")
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Section("Move and dismiss") {
+                FormGroup(title: "Move and dismiss") {
                     ForEach(Self.moving, id: \.0) { action, name in recorder(name, action) }
                 }
-                Section("Options") {
+                FormGroup(title: "Options") {
                     ForEach(0..<4, id: \.self) { index in
-                        LabeledContent("Option \(index + 1)") {
+                        FormRow(label: "Option \(index + 1)") {
                             KeyRecorder(shortcut: model.keymap.options[index]) { model.setOptionShortcut($0, at: index) }
                         }
                     }
                 }
-                Section("Hard deny") {
-                    SettingRow(hint: "Approving a call that is never allowed, by auto mode or by the check, needs this key as well as Approve.") {
+                FormGroup(title: "Hard deny") {
+                    FormRow(label: "Extra key past a hard deny", hint: "Approving a call that is never allowed, by auto mode or by the check, needs this key as well as Approve.") {
                         Picker("Extra key past a hard deny", selection: Binding(
                             get: { model.config.hardDenyExtra },
                             set: { value in model.update { $0.hardDenyExtra = value } }
@@ -520,6 +636,8 @@ struct KeySettings: View {
                             Text("Option").tag("option")
                             Text("Control").tag("ctrl")
                         }
+                        .labelsHidden()
+                        .fixedSize()
                     }
                 }
             }
@@ -527,7 +645,7 @@ struct KeySettings: View {
     }
 
     private func recorder(_ name: String, _ action: HotkeyAction) -> some View {
-        LabeledContent(name) {
+        FormRow(label: name) {
             KeyRecorder(shortcut: model.keymap[action]) { model.setShortcut($0, for: action) }
         }
     }
@@ -548,8 +666,13 @@ struct KeyRecorder: View {
             (recording ? Text("Press keys…") : shortcut.text)
                 .font(.system(size: 12, weight: .medium, design: .rounded))
                 .monospacedDigit()
-                .frame(minWidth: 110)
+                .tracking(recording ? 0 : 0.4)
+                .foregroundStyle(recording ? Palette.paprikaText : Palette.text)
+                .frame(minWidth: 96)
+                .padding(.trailing, 5)
         }
+        .buttonStyle(PanelButtonStyle(role: .secondary, height: 26, fontSize: 12))
+        .overlay(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).strokeBorder(Palette.paprika.opacity(recording ? 0.8 : 0), lineWidth: 1))
         .onDisappear { stop() }
     }
 
@@ -617,83 +740,82 @@ struct AgentsSettingsTab: View {
         HStack(spacing: 8) {
             switch state {
             case .complete:
-                StatusPill(text: "Installed", tone: Tone.green.color)
-                Button("Uninstall") { model.setHooks(installed: false, agent: agent) }
+                StatusPill(text: "Installed", tone: .green)
+                FormButton("Uninstall") { model.setHooks(installed: false, agent: agent) }
             case .partial:
-                StatusPill(text: "Needs an update", tone: Tone.orange.color)
-                Button("Update") { model.setHooks(installed: true, agent: agent) }
-                    .buttonStyle(.borderedProminent)
+                StatusPill(text: "Needs an update", tone: .orange)
+                FormButton("Update", role: .primary) { model.setHooks(installed: true, agent: agent) }
             case .none:
-                StatusPill(text: "Not installed", tone: Ink.secondary)
-                Button("Install") { model.setHooks(installed: true, agent: agent) }
-                    .buttonStyle(.borderedProminent)
+                StatusPill(text: "Not installed", tone: nil)
+                FormButton("Install", role: .primary) { model.setHooks(installed: true, agent: agent) }
             }
         }
     }
 
+    private func routingPicker(_ label: String, _ selection: Binding<String>, last: String) -> some View {
+        Picker(label, selection: selection) {
+            Text("In stew for unattended sessions").tag(QuestionRouting.unattended)
+            Text("Always in stew").tag(QuestionRouting.always)
+            Text(last).tag(QuestionRouting.never)
+        }
+        .labelsHidden()
+        .fixedSize()
+    }
+
     var body: some View {
-        SettingsPane(tab: .agents) {
-            SettingsForm {
-                Section(CodingAgent.claudeCode.productName) {
-                    SettingRow(hint: "Blocked calls, terminal prompts, questions and needs from Claude Code come to stew.") {
-                        LabeledContent("Hooks") { hookControls(.claudeCode, state: model.hookState) }
+        let checkOn = model.config.classifier.enabled
+        WindowPage(title: SettingsTab.agents.title) {
+            FormStack {
+                FormGroup(title: CodingAgent.claudeCode.productName) {
+                    FormRow(label: "Hooks", hint: "Blocked calls, terminal prompts, questions and needs come to stew; an approved blocked call is retried once. Changes ~/.claude/settings.json, after a backup.") {
+                        hookControls(.claudeCode, state: model.hookState)
                     }
-                    .help("When auto mode blocks a call, stew asks you, and an approved call is retried once. When Claude Code asks in the terminal, stew asks too, and the first answer counts. Changes ~/.claude/settings.json; a backup is written first.")
-                    SettingRow(hint: "Unattended means background and remote sessions. A session you type in asks in the terminal.") {
-                        Picker("Questions", selection: Binding(
+                    FormRow(label: "Questions", hint: "Where AskUserQuestion questions appear. Unattended means background and remote sessions; a session you type in asks in the terminal.") {
+                        routingPicker("Questions", Binding(
                             get: { model.config.routeQuestions },
                             set: { value in model.update { $0.routeQuestions = value } }
-                        )) {
-                            Text("In stew for unattended sessions").tag(QuestionRouting.unattended)
-                            Text("Always in stew").tag(QuestionRouting.always)
-                            Text("Always in the terminal").tag(QuestionRouting.never)
-                        }
+                        ), last: "Always in the terminal")
                     }
-                    .help("Where Claude Code's questions (AskUserQuestion) appear.")
                 }
-                Section(CodingAgent.codex.productName) {
-                    SettingRow(hint: "stew asks before Codex does. If you do not answer in time, Codex asks in the terminal.") {
-                        LabeledContent("Hooks") { hookControls(.codex, state: model.codexHookState) }
+                FormGroup(title: CodingAgent.codex.productName) {
+                    FormRow(label: "Hooks", hint: "stew asks before Codex does; if you do not answer in time, Codex asks in the terminal. Changes \(SessionResolver.abbreviate(Hooks.codexHooksPath, home: Paths.home)), after a backup.") {
+                        hookControls(.codex, state: model.codexHookState)
                     }
-                    .help("Changes \(SessionResolver.abbreviate(Hooks.codexHooksPath, home: Paths.home)); a backup is written first.")
                     if model.codexHookState != .none {
-                        Notice(.error, "Codex skips new or changed hooks until you trust them. Open /hooks in Codex and trust the stew hooks.")
+                        FormCell { Notice(.error, "Codex skips new or changed hooks until you trust them. Open /hooks in Codex and trust the stew hooks.") }
                     }
                     if model.codexHooksDisabled {
-                        Notice(.error, "Hooks are off in \(SessionResolver.abbreviate(Hooks.codexConfigPath, home: Paths.home)) ([features] hooks = false), so Codex runs none of them.")
+                        FormCell { Notice(.error, "Hooks are off in \(SessionResolver.abbreviate(Hooks.codexConfigPath, home: Paths.home)) ([features] hooks = false), so Codex runs none of them.") }
                     }
                 }
-                Section("Needs you") {
-                    SettingRow(hint: "An agent's \"needs input:\" line shows with its steps and commands, until you write to that session.") {
-                        Picker("Needs you from agents", selection: Binding(
+                FormGroup(title: "Needs you") {
+                    FormRow(label: "Needs you from agents", hint: "An agent's \"needs input:\" line shows with its steps and commands, until you write to that session. Codex does not say whether you are watching, so its items show only with Always in stew.") {
+                        routingPicker("Needs you from agents", Binding(
                             get: { model.config.autoNeeds },
                             set: { value in model.update { $0.autoNeeds = value } }
-                        )) {
-                            Text("In stew for unattended sessions").tag(QuestionRouting.unattended)
-                            Text("Always in stew").tag(QuestionRouting.always)
-                            Text("Never").tag(QuestionRouting.never)
-                        }
+                        ), last: "Never")
                     }
-                    .help("Unattended means Claude Code's background and remote sessions. Codex does not say whether you are watching, so its items appear only with Always in stew.")
                 }
-                Section("Risk check") {
-                    SettingRow(hint: "For stew permit calls and Codex approvals. Runs on your Claude or ChatGPT plan, never on API billing.") {
+                FormGroup(title: "Risk check") {
+                    FormRow(label: "Risk check", hint: "Checks stew permit calls and Codex approvals against your Claude Code auto mode rules, or stew's own without Claude Code. Runs on your Claude or ChatGPT plan, never on API billing.") {
                         Toggle("Risk check", isOn: Binding(
                             get: { model.config.classifier.enabled },
                             set: { value in model.update { $0.classifier.enabled = value } }
                         ))
+                        .toggleStyle(.switch)
+                        .labelsHidden()
                     }
-                    .help("Claude Code or Codex checks the command against your Claude Code auto mode rules, or stew's default rules without Claude Code.")
-                    SettingRow(hint: "The asking agent uses the other one when it is missing or not logged in.") {
+                    FormRow(label: "Check with", hint: "The asking agent checks Claude Code's requests with Claude and Codex's with Codex, and uses the other one when it is missing or not logged in.") {
                         Picker("Check with", selection: classifierBinding(\.backend)) {
                             Text("The asking agent (Recommended)").tag(RiskCheckBackend.agent.rawValue)
                             Text(CodingAgent.claudeCode.productName).tag(RiskCheckBackend.claude.rawValue)
                             Text(CodingAgent.codex.productName).tag(RiskCheckBackend.codex.rawValue)
                         }
+                        .labelsHidden()
+                        .fixedSize()
                     }
-                    .help("The asking agent checks Claude Code's requests with Claude and Codex's with Codex. Claude Code or Codex checks every request with that one only.")
-                    .disabled(!model.config.classifier.enabled)
-                    SettingRow(hint: "Haiku takes about 5 seconds per check. Larger models are slower and use more of your plan.") {
+                    .disabled(!checkOn)
+                    FormRow(label: "Claude model", hint: "Haiku takes about 5 seconds per check; larger models are slower and use more of your plan. Codex checks with \(model.config.classifier.codexModel), set by classifier.codexModel in config.json.") {
                         Picker("Claude model", selection: Binding(
                             get: { model.config.classifier.model },
                             set: { value in model.update { $0.classifier.model = value } }
@@ -702,27 +824,34 @@ struct AgentsSettingsTab: View {
                             Text("Sonnet").tag("sonnet")
                             Text("Opus").tag("opus")
                         }
+                        .labelsHidden()
+                        .fixedSize()
                     }
-                    .help("Codex checks with \(model.config.classifier.codexModel); classifier.codexModel in the config changes it.")
-                    SettingRow(hint: "Critical actions take \(strongApproveText) to approve, like calls the check says are never allowed.") {
+                    .disabled(!checkOn)
+                    FormRow(label: "Stronger approve for critical", hint: "The check rates each action low, medium, high or critical risk. Critical ones take \(strongApproveText) to approve, like calls that are never allowed.") {
                         Toggle("Stronger approve for critical", isOn: classifierBinding(\.criticalNeedsStrongApprove))
+                            .toggleStyle(.switch)
+                            .labelsHidden()
                     }
-                    .help("The check also rates how bad an action is if it runs: low, medium, high or critical risk, with a line on whether it can be undone.")
-                    .disabled(!model.config.classifier.enabled)
-                    SettingRow(hint: "Added to the time to answer for high and critical risk actions, so there is time to read them.") {
+                    .disabled(!checkOn)
+                    FormRow(label: "Extra time for high risk", hint: "Added to the time to answer for high and critical risk actions, so there is time to read them.") {
                         Picker("Extra time for high risk", selection: classifierBinding(\.highExtraTime)) {
                             ForEach(Self.extraTimes, id: \.1) { Text($0.0).tag($0.1) }
                         }
+                        .labelsHidden()
+                        .fixedSize()
                     }
-                    .disabled(!model.config.classifier.enabled)
-                    SettingRow(hint: "Approve first shows the action, the command and whether it can be undone. For critical, hold it down.") {
+                    .disabled(!checkOn)
+                    FormRow(label: "Extra confirmation on iPhone", hint: "Approve first shows the action, the command and whether it can be undone. For critical, hold it down.") {
                         Picker("Extra confirmation on iPhone", selection: classifierBinding(\.phoneConfirmation)) {
                             Text("High and critical").tag(SeverityRules.PhoneScope.highAndCritical)
                             Text("Critical only").tag(SeverityRules.PhoneScope.critical)
                             Text("Off").tag(SeverityRules.PhoneScope.off)
                         }
+                        .labelsHidden()
+                        .fixedSize()
                     }
-                    .disabled(!model.config.classifier.enabled)
+                    .disabled(!checkOn)
                 }
             }
         }

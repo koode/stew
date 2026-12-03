@@ -93,7 +93,7 @@ private func card(_ plan: AccountPlan, appStore: AccountAppStoreSubscription? = 
             AccountPlan(status: .active, currentPeriodEnd: end, interval: .month, source: .appStore),
             appStore: AccountAppStoreSubscription(productId: "monthly", renews: true, expiresAt: end)
         )
-        #expect(appStore.figure == "Monthly, App Store")
+        #expect(appStore.figure == "Monthly")
         #expect(appStore.line.contains(AccountPlanSummary.manageOnPhone))
         let thenWeb = card(
             AccountPlan(status: .active, currentPeriodEnd: end, cancelAtPeriodEnd: true, interval: .year, source: .appStore),

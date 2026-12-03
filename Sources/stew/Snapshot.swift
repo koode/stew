@@ -27,7 +27,9 @@ enum Snapshot {
                 print(path)
             }
         }
-        if !only.isEmpty { exit(0) }
+        // Prefixes that name Settings scenarios go on to those; others end here.
+        guard only.isEmpty || only.contains(where: { $0.hasPrefix("settings") }) else { exit(0) }
+        onlyPrefixes = only
         // Every pane, with sample approvals and history so their tables show.
         let historySample = HistorySample.make()
         for tab in SettingsTab.order where tab != .phone && tab != .account {
@@ -96,7 +98,7 @@ enum Snapshot {
         // The Menu bar section while stew is paused.
         settings("settings-general-paused", in: directory, pause: PauseModel(display: .until(Date().addingTimeInterval(42 * 60)))) { _, _, _ in }
         // The glass look over a busy backdrop, as over other windows.
-        for dark in [false, true] {
+        for dark in [false, true] where onlyPrefixes.isEmpty {
             let coordinator = Coordinator()
             coordinator.lookOverride = PanelLook.glass
             coordinator.show(permission(branchCommand, risk: .done(RiskAssessment(
@@ -124,6 +126,7 @@ enum Snapshot {
         }
         PhoneSnapshot.render(to: directory) { view, dark, path in write(view, dark: dark, to: path) }
         AccountSnapshot.render(to: directory) { view, dark, path in write(view, dark: dark, to: path) }
+        guard onlyPrefixes.isEmpty else { exit(0) }
         SetupSnapshot.render(to: directory) { view, dark, path in write(view, dark: dark, to: path) }
         MenuBarSnapshot.render(to: directory) { view, dark, path in write(view, dark: dark, to: path) }
         PopoverSnapshot.render(to: directory) { view, dark, path in write(view, dark: dark, to: path) }
@@ -131,7 +134,11 @@ enum Snapshot {
     }
 
     /// The size the settings window opens at.
-    static let settingsSize = CGSize(width: 760, height: 640)
+    static let settingsSize = SettingsWindowController.openingSize
+
+    /// With `stew snapshot --only settings…`, the Settings images whose names start with
+    /// one of these; empty renders every one.
+    private static var onlyPrefixes: [String] = []
 
     /// Renders the settings window in light and dark after `prepare` sets its models.
     private static func settings(
@@ -830,6 +837,8 @@ enum Snapshot {
     }
 
     private static func write<Content: View>(_ view: Content, dark: Bool, to path: String) {
+        let name = URL(fileURLWithPath: path).lastPathComponent
+        guard onlyPrefixes.isEmpty || onlyPrefixes.contains(where: name.hasPrefix) else { return }
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let hosting = NSHostingView(rootView: view.padding(24).background(dark ? Color(white: 0.16) : Color(white: 0.86)))
         hosting.appearance = appearance

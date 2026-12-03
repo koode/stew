@@ -36,7 +36,7 @@ public struct AccountPlanCard: Equatable, Sendable {
     ) {
         let summary = AccountPlanSummary(plan: plan, appStore: appStore, nextPlan: nextPlan, now: now, dateText: dateText)
         let fromAppStore = plan.source == .appStore
-        let interval = Self.intervalName(plan.interval, appStore: fromAppStore)
+        let interval = Self.intervalName(plan.interval)
         // The gift line the summary adds beside a trial or a paid plan.
         let giftLine = summary.hint.split(separator: "\n").dropFirst().first.map(String.init)
         func withGift(_ text: String) -> String { giftLine.map { "\(text) \($0)" } ?? text }
@@ -65,7 +65,7 @@ public struct AccountPlanCard: Equatable, Sendable {
         case .active where plan.cancelAtPeriodEnd && fromAppStore:
             caption = plan.currentPeriodEnd.map { "Ends \(dateText($0))" }
             if let nextPlan {
-                let kind = Self.intervalName(nextPlan.interval, appStore: false)?.lowercased()
+                let kind = Self.intervalName(nextPlan.interval)?.lowercased()
                 line = "Bought in the App Store. Your \(kind.map { "\($0) " } ?? "")web plan starts when it ends."
             } else {
                 line = "Bought in the App Store. \(AccountPlanSummary.manageOnPhone)"
@@ -116,15 +116,13 @@ public struct AccountPlanCard: Equatable, Sendable {
         "\(days) \(days == 1 ? "day" : "days") left"
     }
 
-    /// "Monthly", "Yearly, App Store", or nil when the interval is not known.
-    static func intervalName(_ interval: AccountBillingInterval?, appStore: Bool) -> String? {
-        let name: String? = switch interval {
+    /// "Monthly", "Yearly", or nil when the interval is not known.
+    static func intervalName(_ interval: AccountBillingInterval?) -> String? {
+        switch interval {
         case .month: "Monthly"
         case .year: "Yearly"
         case .other, nil: nil
         }
-        guard let name else { return appStore ? "App Store" : nil }
-        return appStore ? "\(name), App Store" : name
     }
 
     private static func tone(_ tone: AccountPlanSummary.Tone) -> Tone {

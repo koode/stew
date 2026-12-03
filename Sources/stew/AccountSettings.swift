@@ -7,10 +7,12 @@ import StewCore
 struct AccountSettingsTab: View {
     @ObservedObject var account: AccountModel
     @State private var deleting = false
+    /// The checkout the user picked; nil picks the first offer the server lists.
+    @State private var chosenOffer: URL?
 
     var body: some View {
-        SettingsPane(tab: .account) {
-            SettingsForm {
+        WindowPage(title: SettingsTab.account.title) {
+            FormStack {
                 if account.signedIn {
                     signedIn
                 } else if let start = account.signIn.pending {
@@ -32,63 +34,77 @@ struct AccountSettingsTab: View {
         account.signIn.problem?.message(host: account.host)
     }
 
+    /// What stew Pro is, before there is an account to show.
+    private var introCard: some View {
+        HeroCard(
+            symbol: Self.planSymbol, color: .blue, title: "stew Pro", status: nil, statusTone: nil,
+            line: "Answer requests on your iPhone while you are away from the Mac. A new account starts with a free trial, no card needed. Everything else in stew is free."
+        ) { EmptyView() }
+    }
+
+    static let planSymbol = "iphone.radiowaves.left.and.right"
+
     @ViewBuilder
     private var signInForm: some View {
         let sending = account.signIn.phase == .sending
-        Section("Sign in") {
-            if let notice = account.signedOutNotice {
-                Notice(.error, notice)
+        introCard
+        if let notice = account.signedOutNotice {
+            Notice(.error, notice)
+        }
+        VStack(alignment: .trailing, spacing: 10) {
+            FormGroup(title: "Sign in") {
+                FormRow(label: "Email", hint: "stew emails you a sign-in code and link.") {
+                    TextField("Email", text: $account.signIn.email, prompt: Text(verbatim: "you@example.com"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .textContentType(.emailAddress)
+                        .frame(width: 260)
+                        .onSubmit { account.sendEmail() }
+                        .disabled(sending)
+                }
+                if let problem {
+                    FormCell { Notice(.error, problem) }
+                }
             }
-            SettingRow(hint: "stew emails you a sign-in code and link. A new account starts with a free trial, no card needed.") {
-                TextField("Email", text: $account.signIn.email, prompt: Text("you@example.com"))
-                    .textContentType(.emailAddress)
-                    .onSubmit { account.sendEmail() }
-                    .disabled(sending)
-            }
-            if let problem {
-                Notice(.error, problem)
-            }
-            HStack {
-                Spacer()
-                Button(sending ? "Sending…" : "Send sign-in email") { account.sendEmail() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!account.signIn.canSend)
-            }
+            FormButton(sending ? "Sending…" : "Send sign-in email", role: .primary) { account.sendEmail() }
+                .disabled(!account.signIn.canSend)
         }
     }
 
+    @ViewBuilder
     private func waiting(_ start: SignInStart) -> some View {
         let checking = account.signIn.isCheckingCode
         let wrongCode: Bool = {
             if case .wrongCode = account.signIn.problem { return true }
             return false
         }()
-        return Section("Check your email") {
-            SettingRow(hint: "Click the link in the email, or type the 6-digit code from it here.") {
-                LabeledContent("Sent to") {
-                    Text(account.signIn.sentTo ?? account.signIn.trimmedEmail)
-                        .foregroundStyle(Ink.secondary)
-                        .textSelection(.enabled)
+        introCard
+        VStack(alignment: .leading, spacing: 10) {
+            FormGroup(title: "Check your email") {
+                FormRow(label: "Sent to") {
+                    HStack(spacing: 10) {
+                        Text(account.signIn.sentTo ?? account.signIn.trimmedEmail)
+                            .font(TypeScale.body)
+                            .foregroundStyle(Palette.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                        FormButton("Use another email") { account.useAnotherEmail() }
+                    }
                 }
-            }
-            // A plain row rather than LabeledContent, which puts the label at the top of the
-            // boxes; here it sits in their middle.
-            HStack {
-                Text("Code")
-                Spacer()
-                DigitsField(digits: $account.code, mismatch: wrongCode, onSubmit: account.submitCode)
-                    .onChange(of: account.code) { account.codeEdited() }
-                    .disabled(checking || account.signIn.codesLocked)
-            }
-            if let problem {
-                Notice(.error, problem)
+                FormRow(label: "Code", hint: "Click the link in the email, or type the 6-digit code from it here.") {
+                    DigitsField(digits: $account.code, mismatch: wrongCode, onSubmit: account.submitCode)
+                        .onChange(of: account.code) { account.codeEdited() }
+                        .disabled(checking || account.signIn.codesLocked)
+                }
+                if let problem {
+                    FormCell { Notice(.error, problem) }
+                }
             }
             HStack(spacing: 8) {
                 AccountProgress(text: checking ? "Checking the code…" : "Waiting for you to click the link…")
                 Spacer()
-                Button("Use another email") { account.useAnotherEmail() }
-                Button("Sign in") { account.submitCode() }
-                    .buttonStyle(.borderedProminent)
+                FormButton("Sign in", role: .primary) { account.submitCode() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(account.code.count != 6 || checking || account.signIn.codesLocked)
             }
@@ -98,96 +114,115 @@ struct AccountSettingsTab: View {
     @ViewBuilder
     private var signedIn: some View {
         if let details = account.account {
-            let summary = AccountPlanSummary(
-                plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: Date(), dateText: SettingsDate.text
-            )
-            Section("Signed in") {
-                // Each button sits on the row it acts on, as in System Settings, rather
-                // than on a row of its own with no name.
-                LabeledContent("Email") {
-                    HStack(spacing: 10) {
-                        Text(details.email)
-                            .foregroundStyle(Ink.secondary)
-                            .textSelection(.enabled)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Button(account.busy == .signOut ? "Signing out…" : "Sign out") { account.signOut() }
+            let now = Date()
+            let summary = AccountPlanSummary(plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: now, dateText: SettingsDate.text)
+            let card = AccountPlanCard(plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: now, dateText: SettingsDate.text)
+            if account.paymentOutcome == .paid {
+                Notice(.success, summary.paidNotice)
+            }
+            if let problem = account.problem {
+                Notice(.error, problem, action: ("Try again", { account.refresh() }))
+            }
+            planCard(card)
+            if let webPlan = summary.webPlan {
+                FormGroup(title: "Web plan") {
+                    FormRow(label: webPlan.text, hint: webPlan.hint) { EmptyView() }
+                }
+            }
+            subscribe(summary)
+            if summary.hasBilling {
+                FormGroup(title: "Billing") {
+                    FormRow(label: "Subscription", hint: "Change the payment method, see invoices or cancel, on a Stripe page in your browser.") {
+                        FormButton(account.busy == .billing ? "Opening…" : "Manage billing", external: true) { account.manageBilling() }
                             .disabled(account.busy != nil)
                     }
-                }
-                if let problem = account.problem {
-                    Notice(.error, problem, action: ("Try again", { account.refresh() }))
-                }
-                LabeledContent("Delete account") {
-                    Button(account.busy == .delete ? "Deleting…" : "Delete…", role: .destructive) { deleting = true }
-                        .disabled(account.busy != nil)
                 }
             }
             if account.showsHeardFrom {
                 heardFromQuestion
             }
-            Section("Plan") {
-                if account.paymentOutcome == .paid {
-                    Notice(.success, summary.paidNotice)
-                }
-                SettingRow(hint: summary.hint) {
-                    LabeledContent("Current plan") {
-                        HStack(spacing: 8) {
-                            Text(summary.name).foregroundStyle(Ink.secondary)
-                            StatusPill(text: summary.status, tone: summary.tone.color)
-                        }
-                    }
-                }
-                if let webPlan = summary.webPlan {
-                    SettingRow(hint: webPlan.hint) {
-                        LabeledContent("Web plan") {
-                            Text(webPlan.text).foregroundStyle(Ink.secondary)
-                        }
-                    }
-                }
-                subscribe(summary)
-                if summary.hasBilling {
-                    SettingRow(hint: "Change the payment method, see invoices or cancel, on a Stripe page in your browser.") {
-                        LabeledContent("Billing") {
-                            Button(account.busy == .billing ? "Opening…" : "Manage billing") { account.manageBilling() }
-                                .disabled(account.busy != nil)
-                        }
-                    }
-                }
-            }
+            accountGroup(details)
         } else {
             // Signed in, and the first refresh has not come back yet.
-            Section("Signed in") {
-                HStack {
-                    AccountProgress(text: "Loading your account…")
-                    Spacer()
-                }
+            FormGroup(title: "Account") {
+                FormCell { AccountProgress(text: "Loading your account…") }
                 if let problem = account.problem {
-                    Notice(.error, problem, action: ("Try again", { account.refresh() }))
+                    FormCell { Notice(.error, problem, action: ("Try again", { account.refresh() })) }
                 }
-                HStack {
-                    Spacer()
-                    Button("Sign out") { account.signOut() }
+                FormRow(label: "Sign out") {
+                    FormButton(account.busy == .signOut ? "Signing out…" : "Sign out") { account.signOut() }
                         .disabled(account.busy != nil)
                 }
             }
         }
     }
 
+    private func planCard(_ card: AccountPlanCard) -> some View {
+        HeroCard(symbol: Self.planSymbol, color: .blue, title: "stew Pro", status: card.status, statusTone: card.tone.pillTone, line: card.line) {
+            if card.figure != nil || card.caption != nil {
+                VStack(alignment: .trailing, spacing: 4) {
+                    if let figure = card.figure {
+                        Text(figure)
+                            .font(.system(size: 15, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(card.figureUrgent ? Tone.orange.color : Palette.text)
+                    }
+                    if let caption = card.caption {
+                        Text(caption)
+                            .font(TypeScale.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.secondary)
+                    }
+                }
+                .fixedSize()
+            }
+        }
+    }
+
+    /// The signed-in address with Sign out, and Delete account on a row of its own.
+    private func accountGroup(_ details: Account) -> some View {
+        FormGroup(title: "Account") {
+            FormRow(label: "Email") {
+                HStack(spacing: 10) {
+                    Text(details.email)
+                        .font(TypeScale.body)
+                        .foregroundStyle(Palette.secondary)
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(details.email)
+                    FormButton(account.busy == .signOut ? "Signing out…" : "Sign out") { account.signOut() }
+                        .disabled(account.busy != nil)
+                }
+            }
+            FormRow(label: "Delete account", hint: details.appStoreRenews
+                ? "Deletes the account and its data. The App Store subscription goes on until you cancel it on your iPhone."
+                : "Cancels any subscription and deletes the account and its data. Settings on this Mac stay.") {
+                FormButton(account.busy == .delete ? "Deleting…" : "Delete…", role: .destructive) { deleting = true }
+                    .disabled(account.busy != nil)
+            }
+        }
+    }
+
     /// Asked once, after sign-in. Send or Skip hides it for good.
     private var heardFromQuestion: some View {
-        Section("Where did you hear about stew?") {
-            SettingRow(hint: "Optional, and asked only once. stewcli.com has no analytics, so this is how we learn what brought you here.") {
+        FormGroup(title: "Where did you hear about stew?", footer: "Optional, and asked only once. stewcli.com has no analytics, so this is how we learn what brought you here.") {
+            FormRow(label: "Source") {
                 Picker("Source", selection: $account.heardFrom.source) {
                     Text("Choose…").tag(HeardFromSource?.none)
                     ForEach(HeardFromSource.allCases, id: \.self) { source in
                         Text(source.label).tag(HeardFromSource?.some(source))
                     }
                 }
+                .labelsHidden()
+                .fixedSize()
             }
             if account.heardFrom.showsDetail {
-                SettingRow(hint: "Optional. Up to \(HeardFromQuestion.longestDetail) characters.") {
+                FormRow(label: "Where", hint: "Optional. Up to \(HeardFromQuestion.longestDetail) characters.") {
                     TextField("Where", text: $account.heardFrom.detail, prompt: Text("A newsletter, a podcast, a blog"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 260)
                         .onChange(of: account.heardFrom.detail) {
                             let limited = HeardFromQuestion.limited(account.heardFrom.detail)
                             if limited != account.heardFrom.detail { account.heardFrom.detail = limited }
@@ -195,12 +230,13 @@ struct AccountSettingsTab: View {
                         .onSubmit { account.sendHeardFrom() }
                 }
             }
-            HStack {
-                Spacer()
-                Button("Skip") { account.skipHeardFrom() }
-                Button("Send") { account.sendHeardFrom() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!account.heardFrom.canSend)
+            FormCell {
+                HStack(spacing: 8) {
+                    Spacer()
+                    FormButton("Skip") { account.skipHeardFrom() }
+                    FormButton("Send", role: .primary) { account.sendHeardFrom() }
+                        .disabled(!account.heardFrom.canSend)
+                }
             }
         }
     }
@@ -208,33 +244,103 @@ struct AccountSettingsTab: View {
     @ViewBuilder
     private func subscribe(_ summary: AccountPlanSummary) -> some View {
         if account.paymentWait != nil {
-            SettingRow(hint: "Finish the checkout in your browser. This page updates by itself once the payment is through.") {
-                LabeledContent("Subscribe") {
-                    HStack(spacing: 8) {
+            FormGroup(title: "Subscribe") {
+                FormRow(label: "Checkout", hint: "Finish the checkout in your browser. This page updates by itself once the payment is through.") {
+                    HStack(spacing: 10) {
                         AccountProgress(text: "Waiting for payment…")
-                        Button("Stop waiting") { account.stopWaitingForPayment() }
+                        FormButton("Stop waiting") { account.stopWaitingForPayment() }
                     }
                 }
             }
         } else if !account.offers.isEmpty {
-            if summary.asksForVoucher {
-                SettingRow(hint: "Applied at checkout. Leave empty if you have none.") {
-                    TextField("Voucher code", text: $account.voucher, prompt: Text("Code"))
-                        .autocorrectionDisabled()
-                }
-            }
-            SettingRow(hint: summary.subscribeHint) {
-                LabeledContent("Subscribe") {
-                    HStack(spacing: 8) {
-                        ForEach(account.offers, id: \.url) { offer in
-                            Button(offer.label) { account.subscribe(offer) }
+            let offers = account.offers
+            let chosen = offers.first { $0.url == chosenOffer } ?? offers[0]
+            let saving = OfferPricing.yearlySaving(in: offers)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Subscribe")
+                    .font(TypeScale.headline)
+                    .foregroundStyle(Palette.text)
+                    .padding(.leading, 2)
+                    .accessibilityAddTraits(.isHeader)
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(offers, id: \.url) { offer in
+                        PlanChoice(offer: offer, badge: offer.interval == .year ? saving?.text : nil, selected: offer.url == chosen.url) {
+                            chosenOffer = offer.url
                         }
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top, spacing: 16) {
+                    if summary.asksForVoucher {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Voucher code")
+                                .font(TypeScale.captionMedium)
+                                .foregroundStyle(Palette.secondary)
+                            TextField("Voucher code", text: $account.voucher, prompt: Text("Optional"))
+                                .labelsHidden()
+                                .textFieldStyle(.roundedBorder)
+                                .autocorrectionDisabled()
+                                .frame(width: 200)
+                            Hint("Applied at checkout.")
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    VStack(alignment: .trailing, spacing: 4) {
+                        if summary.asksForVoucher {
+                            // Lines the button up with the field beside it.
+                            Text(verbatim: " ").font(TypeScale.captionMedium).accessibilityHidden(true)
+                        }
+                        FormButton(Self.subscribeTitle(chosen), role: .primary, external: true) { account.subscribe(chosen) }
+                        Hint(summary.subscribeHint)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: 300, alignment: .trailing)
+                    }
+                }
+                if account.paymentOutcome == .gaveUp {
+                    Notice(.error, "No payment came through in 10 minutes. If you paid, stew picks it up at its next check.", action: ("Check now", { account.refresh() }))
+                }
             }
-            if account.paymentOutcome == .gaveUp {
-                Notice(.error, "No payment came through in 10 minutes. If you paid, stew picks it up at its next check.", action: ("Check now", { account.refresh() }))
+        }
+    }
+
+    /// "Subscribe monthly", "Subscribe yearly", or "Subscribe" for another plan.
+    static func subscribeTitle(_ offer: AccountOffer) -> String {
+        switch offer.interval {
+        case .month: "Subscribe monthly"
+        case .year: "Subscribe yearly"
+        case .other: "Subscribe"
+        }
+    }
+}
+
+/// A plan to pick: its price and period, what it costs over time, and the yearly
+/// saving the offers show.
+struct PlanChoice: View {
+    let offer: AccountOffer
+    let badge: String?
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        ChoiceCard(name: OfferPricing.name(offer), badge: badge, selected: selected, action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(OfferPricing.price(of: offer) ?? offer.label)
+                    .font(.system(size: 24, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if OfferPricing.price(of: offer) != nil, let period = OfferPricing.period(of: offer) {
+                    Text(period)
+                        .font(TypeScale.callout)
+                        .foregroundStyle(Palette.secondary)
+                        .fixedSize()
+                }
             }
+            Text(OfferPricing.detail(offer))
+                .font(TypeScale.caption)
+                .foregroundStyle(Palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -247,18 +353,8 @@ struct AccountProgress: View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
             Text(text)
-                .font(.system(size: 12))
-                .foregroundStyle(Ink.secondary)
-        }
-    }
-}
-
-extension AccountPlanSummary.Tone {
-    var color: Color {
-        switch self {
-        case .good: Tone.green.color
-        case .attention: Tone.orange.color
-        case .neutral: Ink.secondary
+                .font(TypeScale.callout)
+                .foregroundStyle(Palette.secondary)
         }
     }
 }
