@@ -69,7 +69,7 @@ final class HistoryModel: ObservableObject {
         rebuildPreview()
     }
 
-    var visible: [HistoryEntry] { History.matching(History.filtered(entries, missedOnly: missedOnly), query: query) }
+    var visible: [HistoryEntry] { History.matching(History.filtered(entries, missedOnly: missedOnly, keeping: selection), query: query) }
     var selected: HistoryEntry? { entries.first { $0.id == selection } }
     /// How many requests the Missed filter shows.
     var missedCount: Int { History.filtered(entries, missedOnly: true).count }
@@ -96,11 +96,11 @@ final class HistoryModel: ObservableObject {
         select(entryID)
     }
 
-    /// History showed. `seenBefore` is when it last showed: missed requests since then
-    /// get the unseen dot, until selected.
-    func markUnseen(since seenBefore: Date?) {
+    /// History showed. `newlySeen` are the missed requests not seen before it: they get
+    /// the unseen dot, until selected.
+    func markUnseen(_ newlySeen: Set<UUID>) {
         reload()
-        unseen.formUnion(History.unseenMissedIDs(entries, seenAt: seenBefore))
+        unseen.formUnion(newlySeen)
         if let selection { unseen.remove(selection) }
     }
 

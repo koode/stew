@@ -1,12 +1,11 @@
 import Foundation
 
 /// What the menu bar popover lists besides the panel's own requests: the open needs
-/// items, and the missed requests that still wait for an answer. The full history is
-/// in History.
+/// items, and the missed requests not answered since. The full history is in History.
 public struct MenuBarPopoverContent: Equatable, Sendable {
     public var needs: [NeedsItem]
-    /// Missed requests, newest first: those that can still be answered late, and those
-    /// the user has not seen yet.
+    /// Missed requests, newest first: the same set as History's Missed filter (see
+    /// `HistoryEntry.stillMissed`), less those the panel shows again.
     public var missed: [HistoryEntry]
     /// The missed requests that can still be answered late.
     public var answerable: Set<UUID>
@@ -16,16 +15,17 @@ public struct MenuBarPopoverContent: Equatable, Sendable {
 
     /// `inPanel` are missed requests the panel shows again to answer late: they are
     /// listed with the panel's requests, not twice.
-    public init(state: MenuBarState, entries: [HistoryEntry], mailbox: LateMailbox, unseen: Set<UUID> = [], inPanel: Set<UUID> = [], now: Date = Date()) {
+    public init(state: MenuBarState, entries: [HistoryEntry], mailbox: LateMailbox, inPanel: Set<UUID> = [], now: Date = Date()) {
         needs = state.openNeeds
-        let open = entries.filter { $0.answerableLater && $0.late == nil && !inPanel.contains($0.id) }
-        answerable = Set(open.filter { mailbox.waiting($0.id, now: now) != nil }.map(\.id))
-        missed = open.filter { [answerable] entry in answerable.contains(entry.id) || unseen.contains(entry.id) }
-            .sorted { $0.ended > $1.ended }
+        missed = History.filtered(entries, missedOnly: true).filter { !inPanel.contains($0.id) }
+        answerable = Set(missed.filter { mailbox.waiting($0.id, now: now) != nil }.map(\.id))
     }
 
     /// The missed requests the popover lists.
     public var shownMissed: [HistoryEntry] { Array(missed.prefix(Self.missedShown)) }
+
+    /// The ids of `shownMissed`: opening the popover marks these seen, and only these.
+    public var shownMissedIDs: Set<UUID> { Set(shownMissed.map(\.id)) }
 
     /// How many more missed requests History has.
     public var moreMissed: Int { max(0, missed.count - Self.missedShown) }

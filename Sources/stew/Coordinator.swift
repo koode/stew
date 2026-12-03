@@ -1271,7 +1271,7 @@ final class Coordinator: ObservableObject {
     /// Recounts the missed requests the user has not seen yet.
     func refreshMissed() {
         guard let history else { return }
-        let count = MenuBarBadge.unseenMissed(history.read(), seenAt: stateStore.state.historySeenAt)
+        let count = stateStore.state.unseenMissedIDs(history.read()).count
         guard count != missedCount else { return }
         missedCount = count
         menuBarChanged()
@@ -1292,14 +1292,25 @@ final class Coordinator: ObservableObject {
         refreshMissed()
     }
 
-    /// The history showed, in the popover or the History pane: missed requests so far
-    /// count as seen. Returns when it showed before.
+    /// The History pane showed: missed requests so far count as seen. Returns those that
+    /// were not seen before.
     @discardableResult
-    func historySeen() -> Date? {
-        let previous = stateStore.state.historySeenAt
-        stateStore.update { $0.historySeenAt = Date() }
+    func historySeen() -> Set<UUID> {
+        let entries = history?.read() ?? []
+        var unseen: Set<UUID> = []
+        stateStore.update { state in unseen = state.historySeen(entries, at: Date()) }
         refreshMissed()
-        return previous
+        return unseen
+    }
+
+    /// The popover listed the missed requests `listed`: they count as seen, the ones it
+    /// left out do not. Returns the listed ones that were not seen before.
+    func missedSeen(_ listed: Set<UUID>) -> Set<UUID> {
+        let entries = history?.read() ?? []
+        var unseen: Set<UUID> = []
+        stateStore.update { state in unseen = state.missedSeen(listed, in: entries) }
+        refreshMissed()
+        return unseen
     }
 
     private func changed() {

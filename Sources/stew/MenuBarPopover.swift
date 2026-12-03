@@ -34,8 +34,8 @@ final class MenuBarPopoverModel: ObservableObject {
     var onAnswerLate: (UUID) -> Bool = { _ in false }
     /// Opens History on one missed request.
     var onShowInHistory: (UUID) -> Void = { _ in }
-    /// Marks the missed requests seen and returns when they were seen before.
-    var onSeen: () -> Date? = { nil }
+    /// Marks the listed missed requests seen and returns those that were not seen before.
+    var onSeen: (Set<UUID>) -> Set<UUID> = { _ in [] }
 
     /// Follows the requests in `coordinator`'s panel.
     func watch(_ coordinator: Coordinator) {
@@ -44,7 +44,7 @@ final class MenuBarPopoverModel: ObservableObject {
     }
 
     var content: MenuBarPopoverContent {
-        MenuBarPopoverContent(state: state, entries: entries, mailbox: mailbox, unseen: unseen, inPanel: Set(panelItems.compactMap(\.lateEntryID)))
+        MenuBarPopoverContent(state: state, entries: entries, mailbox: mailbox, inPanel: Set(panelItems.compactMap(\.lateEntryID)))
     }
 
     /// The panel's requests that wait for an answer, front first. Notifications and
@@ -56,12 +56,13 @@ final class MenuBarPopoverModel: ObservableObject {
         }
     }
 
-    /// The popover opens: fresh history, and the missed requests in it count as seen.
-    /// Those that were new keep a dot until it closes.
+    /// The popover opens: fresh history, and the missed requests it lists count as seen;
+    /// those it leaves for History do not. The listed ones that were new keep a dot until
+    /// it closes.
     func opened() {
         reload()
         guard !isSample else { return }
-        unseen = History.unseenMissedIDs(entries, seenAt: onSeen())
+        unseen = onSeen(content.shownMissedIDs)
     }
 
     func reload() {

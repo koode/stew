@@ -85,10 +85,11 @@ extension HistoryEntry {
 
 extension History {
     /// Missed requests the user has not seen yet: the same ones the menu bar counts.
-    public static func unseenMissedIDs(_ entries: [HistoryEntry], seenAt: Date?) -> Set<UUID> {
+    /// Those that ended after `seenAt`, less `seenIDs`, the ones seen in the popover since.
+    public static func unseenMissedIDs(_ entries: [HistoryEntry], seenAt: Date?, seenIDs: Set<UUID> = []) -> Set<UUID> {
         let cutoff = seenAt.map(wholeSecond)
         return Set(entries.filter { entry in
-            entry.answerableLater && entry.late == nil && (cutoff.map { entry.ended > $0 } ?? true)
+            entry.stillMissed && !seenIDs.contains(entry.id) && (cutoff.map { entry.ended > $0 } ?? true)
         }.map(\.id))
     }
 }

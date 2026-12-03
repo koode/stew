@@ -80,6 +80,10 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
     /// later.
     public var answerableLater: Bool { outcome == .timedOut || outcome == .later }
 
+    /// Missed as the popover, History's Missed filter and the menu bar count it: timed out
+    /// or left to enter later, and not answered since. A late answer takes it out.
+    public var stillMissed: Bool { answerableLater && late == nil }
+
     /// A secret input that got its answer, now or late.
     public var secretEntered: Bool {
         secret == true && (outcome == .answered || late?.outcome == .answered)
@@ -311,10 +315,11 @@ public enum History {
         return entries.filter { $0.ended >= cutoff }
     }
 
-    /// Newest first, optionally only the missed ones and the secrets the user chose to
-    /// enter later, so both are easy to find.
-    public static func filtered(_ entries: [HistoryEntry], missedOnly: Bool) -> [HistoryEntry] {
-        entries.filter { !missedOnly || $0.answerableLater }.sorted { $0.ended > $1.ended }
+    /// Newest first, optionally only those still missed (see `stillMissed`). `keeping`
+    /// stays listed while missed only, so a request answered late in the list keeps its
+    /// place and shows how it ended until another is selected.
+    public static func filtered(_ entries: [HistoryEntry], missedOnly: Bool, keeping: UUID? = nil) -> [HistoryEntry] {
+        entries.filter { !missedOnly || $0.stillMissed || $0.id == keeping }.sorted { $0.ended > $1.ended }
     }
 
     /// The entries whose request, session, folder or command contain every word of

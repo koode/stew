@@ -32,19 +32,46 @@ private func waiting(_ entries: [HistoryEntry]) -> LateMailbox {
         #expect(content.answerable == [timedOut.id, later.id])
     }
 
-    @Test func leavesOutMissedRequestsAnsweredLateOrTooOld() {
+    @Test func leavesOutMissedRequestsAnsweredLate() {
         var answered = timedOut
         answered.late = LateOutcome(answered: now, outcome: .approved, message: "Approved")
-        let content = MenuBarPopoverContent(
-            state: MenuBarState(), entries: [answered, later], mailbox: waiting([answered, later]), now: start.addingTimeInterval(LateMailbox.lifetime + 3600)
-        )
-        #expect(content.missed.isEmpty)
+        let content = MenuBarPopoverContent(state: MenuBarState(), entries: [answered, later], mailbox: waiting([answered, later]), now: now)
+        #expect(content.missed.map(\.id) == [later.id])
     }
 
-    @Test func keepsAnUnseenMissedRequestThatCannotBeAnsweredLate() {
-        let content = MenuBarPopoverContent(state: MenuBarState(), entries: [timedOut, later], mailbox: LateMailbox(), unseen: [timedOut.id], now: now)
-        #expect(content.missed.map(\.id) == [timedOut.id])
+    @Test func listsAMissedRequestThatCanNoLongerBeAnswered() {
+        let content = MenuBarPopoverContent(
+            state: MenuBarState(), entries: [timedOut, later], mailbox: waiting([timedOut, later]), now: start.addingTimeInterval(LateMailbox.lifetime + 3600)
+        )
+        #expect(content.missed.map(\.id) == [later.id, timedOut.id])
         #expect(content.answerable.isEmpty)
+    }
+
+    @Test func countsTheSameMissedRequestsAsHistorysMissedFilter() {
+        var answered = entry(.timedOut, minutes: 5)
+        answered.late = LateOutcome(answered: now, outcome: .approved, message: "Approved")
+        let missed = (1...6).map { entry(.timedOut, minutes: Double($0) + 10) }
+        let entries = finished + [timedOut, later, answered] + missed
+        // Only some can still be answered: the count does not depend on it.
+        let content = MenuBarPopoverContent(state: MenuBarState(), entries: entries, mailbox: waiting(Array(missed.prefix(2))), now: now)
+        let filter = History.filtered(entries, missedOnly: true)
+        #expect(content.missed == filter)
+        #expect(content.missed.count == 8)
+        #expect(content.shownMissed.count + content.moreMissed == filter.count)
+    }
+
+    @Test func marksOnlyTheMissedRequestsItLists() {
+        let missed = (1...6).map { entry(.timedOut, minutes: Double($0)) }
+        let content = MenuBarPopoverContent(state: MenuBarState(), entries: missed, mailbox: waiting(missed), now: now)
+        #expect(content.shownMissedIDs == Set(missed.suffix(4).map(\.id)))
+        var state = DaemonState(historySeenAt: start.addingTimeInterval(-60))
+        #expect(state.unseenMissedIDs(missed).count == 6)
+        let newlySeen = state.missedSeen(content.shownMissedIDs, in: missed)
+        #expect(newlySeen == content.shownMissedIDs)
+        // The two older ones the popover left for History stay unseen.
+        #expect(state.unseenMissedIDs(missed) == Set(missed.prefix(2).map(\.id)))
+        // Listing them again finds nothing new.
+        #expect(state.missedSeen(content.shownMissedIDs, in: missed).isEmpty)
     }
 
     @Test func leavesOutAMissedRequestThePanelShowsAgain() {
