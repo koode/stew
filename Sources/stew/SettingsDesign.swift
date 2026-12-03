@@ -79,7 +79,7 @@ struct SettingsTabBar<Tab: PaneTab>: View {
                             .foregroundStyle(selected ? Brand.paprika : Ink.secondary)
                             .frame(height: 22)
                             .overlay(alignment: .topTrailing) {
-                                if isDone(tab) { DoneBadge().offset(x: 9, y: -3) }
+                                if isDone(tab) { DoneBadge().offset(x: 11, y: -2) }
                             }
                         Text(tab.title)
                             .font(.system(size: 11, weight: selected ? .medium : .regular))
@@ -103,15 +103,12 @@ struct SettingsTabBar<Tab: PaneTab>: View {
     }
 }
 
-/// The one form of "done" on a tab: a white check on a filled green disc.
+/// The one form of "done" on a tab: a plain green check at the corner of its symbol.
 struct DoneBadge: View {
     var body: some View {
         Image(systemName: "checkmark")
-            .font(.system(size: 7, weight: .heavy))
-            .foregroundStyle(.white)
-            .frame(width: 13, height: 13)
-            .background(Circle().fill(StewCore.Tone.green.color))
-            .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(StewCore.Tone.green.color)
             .accessibilityLabel("Done")
     }
 }
