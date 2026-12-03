@@ -172,12 +172,12 @@ enum Daemon {
             coordinator.pauseModel.onResume = { coordinator.resume() }
             // Only the real daemon has a menu bar item; a headless one answers `menu`.
             let menuBar = MenuBarController()
-            // The menu bar is the home of the history: `stew history`, the menu's History
-            // and the notice about missed requests open its popover, never Settings.
-            coordinator.onOpenHistory = { missedOnly, entryID in menuBar.showHistory(missedOnly: missedOnly, select: entryID) }
+            // `stew history`, the menu's History… and the notice about missed requests
+            // open History in Settings.
+            coordinator.onOpenHistory = { missedOnly, entryID in settings.showHistory(missedOnly: missedOnly, select: entryID) }
             coordinator.onLateAnswer = {
                 settings.reloadHistory()
-                menuBar.popover.model.history.reload()
+                menuBar.popover.model.reload()
             }
             menuBar.onOpenNeeds = { id in coordinator.openNeeds(id: id) }
             menuBar.onHistory = { coordinator.openHistory(missedOnly: false) }
@@ -198,14 +198,15 @@ enum Daemon {
                 }
             }
             let popover = menuBar.popover.model
-            popover.history.onLateAnswer = answerLate
-            popover.history.onClear = settings.onClearHistory
-            popover.history.onPreviewKeys = { owns in coordinator.previewKeys(taken: owns, by: "popover") }
+            popover.watch(coordinator)
             popover.onOpenNeeds = menuBar.onOpenNeeds
             popover.onSettings = menuBar.onSettings
+            popover.onHistory = { missedOnly in coordinator.openHistory(missedOnly: missedOnly) }
             popover.onPause = menuBar.onPause
             popover.onResume = menuBar.onResume
             popover.onUpdate = menuBar.onUpdate
+            popover.onAnswerLate = { entryID in coordinator.answerLate(entryID: entryID) }
+            popover.onShowInHistory = { entryID in coordinator.openHistory(missedOnly: true, select: entryID) }
             popover.onSeen = { coordinator.historySeen() }
             coordinator.onMenuBarChange = { state in menuBar.update(state) }
             awayWatcher.start { awaySince in coordinator.idleUserReturned(awaySince: awaySince) }

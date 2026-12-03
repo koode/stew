@@ -2,42 +2,134 @@ import AppKit
 import SwiftUI
 import StewCore
 
-/// The menu bar popover for `stew snapshot`, drawn offscreen like the menu: the list
-/// with the newest request selected, then each kind of request selected, and the filter
-/// on its own with its glass.
+/// The menu bar popover for `stew snapshot`, drawn offscreen like the menu: requests in
+/// the panel with their clocks, open needs items and missed requests, in each state of
+/// the pause and of an update, empty, and too many to fit.
 enum PopoverSnapshot {
+    private struct Scenario {
+        let name: String
+        var state = MenuBarState()
+        /// Requests in the panel, front first.
+        var panel: [Item] = []
+        var entries: [HistoryEntry] = []
+        var unseen: Set<UUID> = []
+    }
+
     static func render(to directory: String, write: (AnyView, Bool, String) -> Void) {
         let sample = HistorySample.make()
-        let seen = sample.entries.filter { !$0.answerableLater || $0.late != nil }
         let needs = [
             NeedsItem(id: "3f9a1c2e", created: Date(), session: SessionInfo(name: "release", cwd: "~/code/web-app"), needs: NeedsRequest(title: "Log in to npm so I can publish 2.4.0")),
             NeedsItem(id: "7b2d4e9f", created: Date(), session: SessionInfo(name: "mobile-app", cwd: "~/code/mobile-app"), needs: NeedsRequest(title: "Approve the build in App Store Connect")),
         ]
-        let missed = MenuBarState(openNeeds: needs, missedCount: 2)
-        var states: [(String, MenuBarState, [HistoryEntry], Bool, UUID?, Set<UUID>)] = [
-            ("menubar-popover", MenuBarState(), seen, false, nil, []),
-            ("menubar-popover-missed", missed, sample.entries, false, nil, sample.unseen),
-            ("menubar-popover-missed-only", missed, sample.entries, true, nil, sample.unseen),
-            ("menubar-popover-paused", MenuBarState(missedCount: 2, pause: .until(Date().addingTimeInterval(42 * 60))), sample.entries, false, nil, sample.unseen),
-            ("menubar-popover-pausing", MenuBarState(pause: .startsAt(Date().addingTimeInterval(45))), seen, false, nil, []),
-            ("menubar-popover-until-back", MenuBarState(pause: .untilBack), seen, false, nil, []),
-            ("menubar-popover-update", MenuBarState(update: .ready("0.2.0")), seen, false, nil, []),
-            ("menubar-popover-empty", MenuBarState(), [], false, nil, []),
+        // The unseen missed request from yesterday can no longer be answered: it gets View.
+        let unseen = sample.unseen.union([HistorySample.ids[.blockedMissed]!])
+        let paused = MenuBarState(missedCount: 2, pause: .until(Date().addingTimeInterval(42 * 60)))
+        let scenarios = [
+            Scenario(name: "menubar-popover", state: MenuBarState(openNeeds: Array(needs.prefix(1)), missedCount: 2), panel: waitingItems(), entries: sample.entries, unseen: sample.unseen),
+            Scenario(name: "menubar-popover-waiting", panel: waitingItems()),
+            Scenario(name: "menubar-popover-missed", state: MenuBarState(openNeeds: needs, missedCount: 3), entries: sample.entries, unseen: unseen),
+            Scenario(name: "menubar-popover-paused", state: paused, entries: sample.entries, unseen: sample.unseen),
+            Scenario(name: "menubar-popover-pausing", state: MenuBarState(pause: .startsAt(Date().addingTimeInterval(45)))),
+            Scenario(name: "menubar-popover-until-back", state: MenuBarState(pause: .untilBack), entries: sample.entries),
+            Scenario(name: "menubar-popover-update", state: MenuBarState(update: .ready("0.2.0"))),
+            Scenario(name: "menubar-popover-update-available", state: MenuBarState(openNeeds: Array(needs.prefix(1)), update: .available("0.2.0")), entries: sample.entries),
+            Scenario(name: "menubar-popover-update-homebrew", state: MenuBarState(update: .homebrew("0.2.0"))),
+            Scenario(name: "menubar-popover-update-manual", state: MenuBarState(update: .manual("0.2.0"))),
+            Scenario(name: "menubar-popover-empty"),
+            Scenario(name: "menubar-popover-many", state: MenuBarState(openNeeds: needs, missedCount: 7), panel: manyItems(), entries: manyMissed(), unseen: []),
         ]
-        for pick in [HistorySample.Pick.question, .secretLater, .secretEntered, .lateApproved, .needs, .blockedMissed] {
-            let entryID = HistorySample.ids[pick]!
-            states.append(("menubar-popover-\(pick.rawValue)", missed, sample.entries, false, entryID, sample.unseen.subtracting([entryID])))
-        }
-        for (name, state, entries, missedOnly, selection, unseen) in states {
+        for scenario in scenarios {
             for dark in [false, true] {
+                let coordinator = Coordinator()
+                for item in scenario.panel { coordinator.show(item) }
                 let model = MenuBarPopoverModel()
-                model.showSample(state: state, entries: entries, mailbox: sample.mailbox, missedOnly: missedOnly, selection: selection, unseen: unseen)
-                let path = "\(directory)/\(name)-\(dark ? "dark" : "light").png"
-                write(AnyView(MenuBarPopoverView(model: model).background(Color(nsColor: .windowBackgroundColor))), dark, path)
+                model.showSample(state: scenario.state, entries: scenario.entries, mailbox: mailbox(for: scenario.entries, sample: sample.mailbox), unseen: scenario.unseen, coordinator: coordinator)
+                let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                let view = MenuBarPopoverView(model: model)
+                    .clipShape(shape)
+                    .overlay(shape.strokeBorder(Palette.strongHairline, lineWidth: 0.5))
+                let path = "\(directory)/\(scenario.name)-\(dark ? "dark" : "light").png"
+                write(AnyView(view), dark, path)
                 print(path)
             }
         }
         renderFilter(to: directory)
+    }
+
+    /// The sample mailbox, or for made-up missed requests one in which each still waits.
+    private static func mailbox(for entries: [HistoryEntry], sample: LateMailbox) -> LateMailbox {
+        guard entries.contains(where: { entry in sample.waiting.contains { $0.entryID == entry.id } }) || entries.isEmpty else {
+            var mailbox = LateMailbox()
+            for entry in entries {
+                if let request = entry.request { mailbox.addWaiting(request, entryID: entry.id, now: entry.ended) }
+            }
+            return mailbox
+        }
+        return sample
+    }
+
+    private static let webApp = SessionInfo(name: "refactor auth middleware", id: "5b0e3c71-2f4d-4c1a-9e0b-7d6f1a2b3c4d", cwd: "~/code/web-app")
+    private static let mobileApp = SessionInfo(name: "mobile-app", id: "9c1d2e77-8a6b-4f3e-b2d1-0c9e8f7a6b5d", cwd: "~/code/mobile-app")
+
+    /// A permission request at the front of the panel with 42 of its 60 seconds left,
+    /// and a question waiting behind it.
+    private static func waitingItems() -> [Item] {
+        let front = Item(request: StewRequest(session: webApp, prompt: .permission(PermissionRequest(
+            action: "Delete two merged remote branches and the old v2.0 tag",
+            command: "git push origin --delete feature/login release/2.1 && git tag -d v2.0",
+            reason: "Both branches are merged into main."
+        ))), connection: nil)
+        running(front, remaining: 42, of: 60)
+        let question = Item(request: StewRequest(session: mobileApp, prompt: .question(QuestionSet(questions: [
+            Question(question: "Which database should the sync service use?", header: "Database", options: [
+                QuestionOption(label: "Postgres", description: "Relational"),
+                QuestionOption(label: "SQLite", description: "Embedded"),
+            ]),
+        ]))), connection: nil)
+        return [front, question]
+    }
+
+    /// More requests than fit, with long titles and session names, and the front one in
+    /// its last seconds.
+    private static func manyItems() -> [Item] {
+        let longSession = SessionInfo(name: "migrate the billing service from the legacy invoices table to the new ledger", id: "1", cwd: "~/code/billing")
+        let front = Item(request: StewRequest(session: longSession, prompt: .permission(PermissionRequest(
+            action: "Drop the legacy invoices table after copying every row into the new ledger table and checking the totals match",
+            command: "psql -c 'DROP TABLE invoices_legacy'",
+            reason: "The ledger has every row now."
+        ))), connection: nil)
+        running(front, remaining: 9, of: 60)
+        let secret = Item(request: StewRequest(session: webApp, prompt: .input(InputRequest(question: "Paste the Stripe test key", secret: true))), connection: nil)
+        let typed = Item(request: StewRequest(session: mobileApp, prompt: .input(InputRequest(question: "What should the new bundle identifier be?"))), connection: nil)
+        let blocked = Item(request: StewRequest(session: webApp, prompt: .permission(PermissionRequest(
+            action: "Force-push the rebased main branch", command: "git push --force origin main", reason: "The rebase rewrote main.",
+            blocked: BlockedCall(toolName: "Bash", category: "Destructive or Unwanted Actions", reason: "", hardDeny: false, projectRoot: "/Users/abby/code/web-app", suggestions: [])
+        ))), connection: nil)
+        let behind = waitingItems()
+        // Only the front request's clock runs.
+        behind.forEach { $0.deadline = nil }
+        return [front, blocked, secret, typed] + behind
+    }
+
+    private static func manyMissed() -> [HistoryEntry] {
+        let titles = [
+            "Run the full end-to-end suite against the staging database before the release branch is cut",
+            "Install zod 4 for the api package", "Which port should the preview server use?",
+            "Delete the build folder", "Push the v2.5.0 tag", "Rotate the staging API key", "Rename the payments module",
+        ]
+        return titles.enumerated().map { index, title in
+            let request = StewRequest(session: index == 0 ? SessionInfo(name: "release candidate checks for the spring launch", id: "2") : webApp, prompt: .permission(PermissionRequest(action: title, reason: "")))
+            return HistoryEntry.record(
+                request, received: Date().addingTimeInterval(Double(-index * 600 - 120)), response: StewResponse(status: .timeout),
+                ended: Date().addingTimeInterval(Double(-index * 600 - 60))
+            )
+        }
+    }
+
+    private static func running(_ item: Item, remaining: TimeInterval, of total: TimeInterval) {
+        item.timeLimit = total
+        item.grantedSeconds = total
+        item.deadline = Date().addingTimeInterval(remaining)
     }
 
     /// The All and Missed filter in both states, through SwiftUI's renderer, which draws

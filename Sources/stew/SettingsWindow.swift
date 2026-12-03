@@ -161,6 +161,15 @@ final class SettingsWindowController {
         history.reload()
     }
 
+    /// History, on only the missed requests when `missedOnly`, with `entryID` selected
+    /// when given: for `stew history`, the menu, the notice about missed requests and
+    /// the popover.
+    func showHistory(missedOnly: Bool, select entryID: UUID? = nil) {
+        history.missedOnly = missedOnly
+        show(.history)
+        if let entryID { history.select(entryID) }
+    }
+
     func show(_ tab: SettingsTab) {
         model.load()
         approvals.reload()
