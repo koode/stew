@@ -450,32 +450,30 @@ struct RiskBanner: View {
             let retry = blocked.hardDeny
                 ? "This rule blocks even when you ask. Approving lets \(agent.name) retry this exact call once."
                 : "Approving lets \(agent.name) retry this exact call once."
-            let title = ["Auto mode blocked this", blocked.category].compactMap { $0 }.joined(separator: " · ")
+            let title = "Auto mode blocked this"
             if let explanation = blocked.explanation {
                 banner(
-                    look: look, title: title, detail: explanation.summary, severity: explanation.severity,
+                    look: look, title: title, category: blocked.category, detail: explanation.summary, severity: explanation.severity,
                     reversibility: explanation.reversibilityLine, riskyPart: RiskCheck.partToPoint(explanation.riskyPart, in: command), footnote: retry
                 )
             } else {
-                banner(look: look, title: title, detail: retry, footnote: explaining ? "Checking what in this call is risky…" : nil)
+                banner(look: look, title: title, category: blocked.category, detail: retry, footnote: explaining ? "Checking what in this call is risky…" : nil)
             }
         case .done(let assessment):
             let look = RiskBannerLook.checked(assessment)
             let base = RiskWording.verdict(assessment.verdict, defaultRules: assessment.usesDefaultRules)
-            banner(look: look, title: title(base, assessment), detail: assessment.summary, severity: assessment.severity, reversibility: assessment.reversibilityLine, riskyPart: RiskCheck.partToPoint(assessment.riskyPart, in: command))
+            banner(look: look, title: base, category: assessment.ruleName, detail: assessment.summary, severity: assessment.severity, reversibility: assessment.reversibilityLine, riskyPart: RiskCheck.partToPoint(assessment.riskyPart, in: command))
         }
     }
 
-    private func title(_ base: String, _ assessment: RiskAssessment) -> String {
-        guard let rule = assessment.ruleName else { return base }
-        return "\(base) · \(rule)"
+    private func banner(look: RiskBannerLook, title: String, category: String? = nil, detail: String?, severity: Severity? = nil, reversibility: String? = nil, riskyPart: String? = nil, footnote: String? = nil) -> some View {
+        banner(tint: look.tint.color, symbol: look.mark.symbol, title: title, category: category, detail: detail, severity: severity, reversibility: reversibility, riskyPart: riskyPart, footnote: footnote)
     }
 
-    private func banner(look: RiskBannerLook, title: String, detail: String?, severity: Severity? = nil, reversibility: String? = nil, riskyPart: String? = nil, footnote: String? = nil) -> some View {
-        banner(tint: look.tint.color, symbol: look.mark.symbol, title: title, detail: detail, severity: severity, reversibility: reversibility, riskyPart: riskyPart, footnote: footnote)
-    }
-
-    private func banner(tint: Color, symbol: String?, title: String, detail: String?, severity: Severity? = nil, reversibility: String? = nil, riskyPart: String? = nil, footnote: String? = nil) -> some View {
+    /// The verdict and the severity share the top row, the severity at the banner's
+    /// trailing edge; the rule or category that decided it gets its own line, so a long
+    /// name never wraps beside the severity.
+    private func banner(tint: Color, symbol: String?, title: String, category: String? = nil, detail: String?, severity: Severity? = nil, reversibility: String? = nil, riskyPart: String? = nil, footnote: String? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Group {
                 if let symbol {
@@ -491,6 +489,14 @@ struct RiskBanner: View {
                     Text(title).font(.system(size: 12, weight: .semibold))
                     Spacer(minLength: 0)
                     if let severity { SeverityPill(severity: severity) }
+                }
+                if let category, !category.isEmpty {
+                    Text(category)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Ink.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(2)
+                        .padding(.bottom, 2)
                 }
                 if let detail, !detail.isEmpty {
                     Text(detail)
@@ -524,7 +530,7 @@ struct RiskBanner: View {
                         .lineLimit(2)
                 }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
