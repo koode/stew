@@ -63,13 +63,14 @@ struct RootView: View {
     private var width: CGFloat { Self.width(for: coordinator.current) }
 
     /// The panel's width for `item`: wider for a blocked call's grants and for options
-    /// with previews.
+    /// with previews. A preview sits under the answers, so it needs room for a line of
+    /// code, not a second column.
     static func width(for item: Item?) -> CGFloat {
         if item?.blocked != nil { return 560 }
         guard case .question = item?.request.prompt,
               let flow = item?.flow,
               flow.current.options.contains(where: { $0.preview != nil }) else { return 520 }
-        return 720
+        return 560
     }
 }
 
