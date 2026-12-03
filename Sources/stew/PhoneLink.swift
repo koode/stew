@@ -68,6 +68,15 @@ final class PhoneLink: ObservableObject {
     private var lastRefusalLog: [String: Date] = [:]
 
     var paired: [MacPairing] { pairings.filter { $0.state == .paired } }
+
+    /// Whether the relay refused this Mac for want of a plan: a pairing it stopped, or the
+    /// pairing on screen it would not take.
+    var waitsForPlan: Bool {
+        pairingPlan != nil || statuses.values.contains { status in
+            if case .stopped(.planRequired) = status { return true }
+            return false
+        }
+    }
     var confirming: MacPairing? { pairings.first { $0.state == .confirming } }
 
     /// When the code on screen stops working, for the countdown next to it.

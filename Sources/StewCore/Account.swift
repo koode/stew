@@ -99,6 +99,43 @@ public enum AccountBillingInterval: Equatable, Sendable, Codable {
     }
 }
 
+/// What a plan's status comes from. A source this build does not know keeps its name.
+public enum AccountPlanSource: Equatable, Sendable, Codable {
+    /// A subscription bought in the iPhone app. Apple bills it, so it is managed on the iPhone.
+    case appStore
+    case stripe, gift, trial
+    case other(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "app_store": self = .appStore
+        case "stripe": self = .stripe
+        case "gift": self = .gift
+        case "trial": self = .trial
+        default: self = .other(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .appStore: "app_store"
+        case .stripe: "stripe"
+        case .gift: "gift"
+        case .trial: "trial"
+        case .other(let name): name
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 public struct AccountPlan: Codable, Equatable, Sendable {
     public var status: AccountPlanStatus
     public var trialEndsAt: Date?
@@ -108,10 +145,14 @@ public struct AccountPlan: Codable, Equatable, Sendable {
     /// When a gifted membership ends. Reported with a paid plan too, whose status then
     /// stays as it is.
     public var giftEndsAt: Date?
+    /// What the status comes from. With `appStore`, `currentPeriodEnd` is the App Store
+    /// period's end and `cancelAtPeriodEnd` means it does not renew. Nil from a server that
+    /// predates the field.
+    public var source: AccountPlanSource?
 
     public init(
         status: AccountPlanStatus, trialEndsAt: Date? = nil, currentPeriodEnd: Date? = nil, cancelAtPeriodEnd: Bool = false,
-        interval: AccountBillingInterval? = nil, giftEndsAt: Date? = nil
+        interval: AccountBillingInterval? = nil, giftEndsAt: Date? = nil, source: AccountPlanSource? = nil
     ) {
         self.status = status
         self.trialEndsAt = trialEndsAt
@@ -119,6 +160,7 @@ public struct AccountPlan: Codable, Equatable, Sendable {
         self.cancelAtPeriodEnd = cancelAtPeriodEnd
         self.interval = interval
         self.giftEndsAt = giftEndsAt
+        self.source = source
     }
 
     public init(from decoder: Decoder) throws {
@@ -129,6 +171,55 @@ public struct AccountPlan: Codable, Equatable, Sendable {
         cancelAtPeriodEnd = try container.decodeIfPresent(Bool.self, forKey: .cancelAtPeriodEnd) ?? false
         interval = try container.decodeIfPresent(AccountBillingInterval.self, forKey: .interval)
         giftEndsAt = try container.decodeIfPresent(Date.self, forKey: .giftEndsAt)
+        source = try container.decodeIfPresent(AccountPlanSource.self, forKey: .source)
+    }
+}
+
+/// The account's App Store subscription, bought in the iPhone app: the one that runs
+/// longest. It stays listed after it ended, with `renews` false.
+public struct AccountAppStoreSubscription: Codable, Equatable, Sendable {
+    public var productId: String?
+    /// Live, with renewal on.
+    public var renews: Bool
+    /// When the current period ends.
+    public var expiresAt: Date?
+    /// Bought in Apple's sandbox, as App Review does.
+    public var sandbox: Bool
+
+    public init(productId: String? = nil, renews: Bool = false, expiresAt: Date? = nil, sandbox: Bool = false) {
+        self.productId = productId
+        self.renews = renews
+        self.expiresAt = expiresAt
+        self.sandbox = sandbox
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        productId = try container.decodeIfPresent(String.self, forKey: .productId)
+        renews = try container.decodeIfPresent(Bool.self, forKey: .renews) ?? false
+        expiresAt = try container.decodeIfPresent(Date.self, forKey: .expiresAt)
+        sandbox = try container.decodeIfPresent(Bool.self, forKey: .sandbox) ?? false
+    }
+}
+
+/// The web plan that takes over when an App Store subscription that no longer renews
+/// ends: bought through the offers, its first charge waits until `startsAt`.
+public struct AccountNextPlan: Codable, Equatable, Sendable {
+    public var source: AccountPlanSource?
+    public var interval: AccountBillingInterval?
+    public var startsAt: Date?
+
+    public init(source: AccountPlanSource? = nil, interval: AccountBillingInterval? = nil, startsAt: Date? = nil) {
+        self.source = source
+        self.interval = interval
+        self.startsAt = startsAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        source = try container.decodeIfPresent(AccountPlanSource.self, forKey: .source)
+        interval = try container.decodeIfPresent(AccountBillingInterval.self, forKey: .interval)
+        startsAt = try container.decodeIfPresent(Date.self, forKey: .startsAt)
     }
 }
 
@@ -200,14 +291,27 @@ public struct Account: Codable, Equatable, Sendable {
     public var lease: String?
     /// Whether the account answered "Where did you hear about stew?".
     public var heardFrom: AccountHeardFrom
+    /// The App Store subscription bought on the iPhone, or nil when there is none or the
+    /// server predates it.
+    public var appStore: AccountAppStoreSubscription?
+    /// Whether the iPhone may sell the account a subscription: it has no live one. Nil from
+    /// a server that predates the field.
+    public var canSubscribeInApp: Bool?
+    /// The token the iPhone hands to StoreKit, so a purchase pays for this account. The Mac
+    /// only keeps it.
+    public var appAccountToken: String?
+    /// The web plan lined up behind an App Store subscription that no longer renews, or nil.
+    /// The server lists no offers while there is one.
+    public var nextPlan: AccountNextPlan?
 
     private enum CodingKeys: String, CodingKey {
-        case id, email, plan, entitled, offers, lease, heardFrom
+        case id, email, plan, entitled, offers, lease, heardFrom, appStore, canSubscribeInApp, appAccountToken, nextPlan
     }
 
     public init(
         id: String, email: String, plan: AccountPlan, entitled: Bool, offers: [AccountOffer] = [], lease: String? = nil,
-        heardFrom: AccountHeardFrom = .notOffered
+        heardFrom: AccountHeardFrom = .notOffered, appStore: AccountAppStoreSubscription? = nil, canSubscribeInApp: Bool? = nil,
+        appAccountToken: String? = nil, nextPlan: AccountNextPlan? = nil
     ) {
         self.id = id
         self.email = email
@@ -216,6 +320,10 @@ public struct Account: Codable, Equatable, Sendable {
         self.offers = offers
         self.lease = lease
         self.heardFrom = heardFrom
+        self.appStore = appStore
+        self.canSubscribeInApp = canSubscribeInApp
+        self.appAccountToken = appAccountToken
+        self.nextPlan = nextPlan
     }
 
     /// One offer that does not decode, such as one with a missing label or a bad URL, is
@@ -239,6 +347,12 @@ public struct Account: Codable, Equatable, Sendable {
         } else {
             heardFrom = .answered((try? container.decode(HeardFromAnswer.self, forKey: .heardFrom)) ?? HeardFromAnswer())
         }
+        // An App Store part that does not decode is left out; the plan still shows.
+        appStore = try? container.decodeIfPresent(AccountAppStoreSubscription.self, forKey: .appStore)
+        canSubscribeInApp = try? container.decodeIfPresent(Bool.self, forKey: .canSubscribeInApp)
+        let tokenText = try? container.decodeIfPresent(String.self, forKey: .appAccountToken)
+        appAccountToken = tokenText?.isEmpty == false ? tokenText : nil
+        nextPlan = try? container.decodeIfPresent(AccountNextPlan.self, forKey: .nextPlan)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -254,6 +368,19 @@ public struct Account: Codable, Equatable, Sendable {
         case .unanswered: try container.encodeNil(forKey: .heardFrom)
         case .answered(let answer): try container.encode(answer, forKey: .heardFrom)
         }
+        try container.encodeIfPresent(appStore, forKey: .appStore)
+        try container.encodeIfPresent(canSubscribeInApp, forKey: .canSubscribeInApp)
+        try container.encodeIfPresent(appAccountToken, forKey: .appAccountToken)
+        try container.encodeIfPresent(nextPlan, forKey: .nextPlan)
+    }
+
+    /// Whether Apple bills the plan: a live App Store subscription is what it comes from.
+    public var billedByAppStore: Bool { plan.source == .appStore }
+
+    /// Whether Apple bills the account again unless the user cancels on the iPhone. Deleting
+    /// the account does not cancel that.
+    public var appStoreRenews: Bool {
+        appStore?.renews ?? (billedByAppStore && !plan.cancelAtPeriodEnd)
     }
 
     /// The offers the Mac shows and may open, in the server's order. None while a payment
