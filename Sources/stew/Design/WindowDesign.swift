@@ -39,14 +39,15 @@ enum WindowMetrics {
     static let groupSpacing: CGFloat = 20
 }
 
-/// A row of the source list: its tile and name, and a count when there is one.
+/// A row of the source list: its tile and name, and a count when there is one, or the
+/// unseen dot when the page holds something not seen yet.
 struct SidebarRow: View {
     let title: String
     let symbol: String
     let color: TileColor
     let selected: Bool
     var count: Int?
-    var countTone: Tone?
+    var unseen = false
     let action: () -> Void
 
     var body: some View {
@@ -58,7 +59,11 @@ struct SidebarRow: View {
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                if let count, count > 0 { CountBadge(count: count, tone: countTone) }
+                if unseen {
+                    UnseenDot().padding(.trailing, 5)
+                } else if let count, count > 0 {
+                    CountBadge(count: count)
+                }
             }
             .padding(.horizontal, 7)
             .frame(height: 30)
@@ -68,7 +73,7 @@ struct SidebarRow: View {
         .buttonStyle(.plain)
         .focusEffectDisabled()
         .padding(.horizontal, 8)
-        .accessibilityLabel(count.map { $0 > 0 ? "\(title), \($0)" : title } ?? title)
+        .accessibilityLabel(unseen ? "\(title), not seen yet" : count.map { $0 > 0 ? "\(title), \($0)" : title } ?? title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
