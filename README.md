@@ -303,9 +303,9 @@ stew history --missed           # the same, showing only missed requests
 stew history --missed --json    # print them as a JSON array, for scripts
 ```
 
-`stew history`, the menu's History…, History in the popover and Open history on the notice open the History tab in Settings. Until you open the popover or History, the menu bar icon counts missed requests too, and its History… entry shows how many. The ones that were new keep a dot in the list until you select them.
+`stew history`, the menu's History, History in the popover and Open history on the notice open the History tab in Settings. Until you open the popover or History, the menu bar icon counts missed requests too, and its History entry shows how many. The ones that were new keep a dot in the list until you select them.
 
-For a missed call that auto mode blocked, the preview offers **Allow next time…**: the same choices as Allow more… (this command, a prefix or the category, for 1 hour or always) for that project.
+For a missed call that auto mode blocked, the preview offers **Allow next time**: the same choices as Allow more… (this command, a prefix or the category, for 1 hour or always) for that project.
 
 The history is in `~/Library/Application Support/stew/history.jsonl` (mode 0600). To empty it, click the trash button above the list in History, then Clear. Missed requests can then no longer be answered late, but late answers you already gave still reach Claude.
 
@@ -389,7 +389,7 @@ The stew icon in the menu bar is the app icon, or with Settings → General → 
 
 A click opens a popover: one list of what waits for you. At the top: Pause (the same choices as the menu), or Resume, or Cancel pause while Until I'm back counts down, and a waiting update. Under **Waiting**: the requests in the panel, the one on screen with its clock, and the open needs items; click a needs item to open it in the panel. Under **Missed**: the requests that timed out and can still be answered, and secrets you chose to enter later, with **Answer**, which shows the request in the panel again to answer it late. A missed request that can no longer be answered has **View** instead, which opens it in History. At the bottom: History and Settings… (⌘,). Opening the popover does not take the keyboard from the app you are in; a click in it does, and closing it gives the keyboard back. A click anywhere else closes it. Opening it counts as seeing the missed requests in its list.
 
-A right-click or Control-click opens the menu. It lists the open needs items, then History…, Settings…, Pause stew (or Resume stew), an update entry when there is one, and Hide menu bar icon.
+A right-click or Control-click opens the menu. It lists the open needs items, then History, Settings…, Pause stew (or Resume stew), an update entry when there is one, and Hide menu bar icon.
 
 **Pause** when you step away: permission requests, questions and inputs then time out at once, and Claude is told you paused stew and are away, and when stew resumes, so it can go another way. They are recorded as missed, so you can still answer them late from History. Notifications still show, and needs items wait in the menu bar until the pause ends. Resume ends a pause early and shows what timed out meanwhile. Settings → General shows the pause too.
 

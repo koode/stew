@@ -574,10 +574,10 @@ struct GeneralSettings: View {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     StatusPill(text: display.title(now: context.date, timeText: DateText.ahead), tone: .orange)
                 }
-                FormButton(display.isPaused ? "Resume" : "Cancel", role: .primary) { pause.onResume() }
+                FormButton(display.isPaused ? "Resume" : "Cancel pause", role: .primary) { pause.onResume() }
             } else {
                 TimelineView(.everyMinute) { context in
-                    Menu("Pause…") {
+                    Menu("Pause") {
                         ForEach(PauseChoice.menu(morningHour: model.config.pauseMorningHour), id: \.self) { choice in
                             Button(choice.title(now: context.date, calendar: .current, timeText: DateText.ahead)) { pause.onPause(choice) }
                         }

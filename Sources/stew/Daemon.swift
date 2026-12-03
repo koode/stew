@@ -172,7 +172,7 @@ enum Daemon {
             coordinator.pauseModel.onResume = { coordinator.resume() }
             // Only the real daemon has a menu bar item; a headless one answers `menu`.
             let menuBar = MenuBarController()
-            // `stew history`, the menu's History… and the notice about missed requests
+            // `stew history`, the menu's History and the notice about missed requests
             // open History in Settings.
             coordinator.onOpenHistory = { missedOnly, entryID in settings.showHistory(missedOnly: missedOnly, select: entryID) }
             coordinator.onLateAnswer = {

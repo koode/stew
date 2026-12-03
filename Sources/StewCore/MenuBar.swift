@@ -67,7 +67,7 @@ public struct MenuBarState: Equatable, Sendable {
             sections.append(needs)
         }
         sections.append([
-            MenuEntry(title: "History…", action: .history, badge: missedCount > 0 ? missedCount : nil),
+            MenuEntry(title: "History", action: .history, badge: missedCount > 0 ? missedCount : nil),
             MenuEntry(title: "Settings…", action: .settings),
             MenuEntry(title: "Set up stew…", action: .setup),
         ])

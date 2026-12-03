@@ -1212,7 +1212,7 @@ expect "an unknown --agent is refused" "$("$STEW" hooks status --agent gemini 2>
 control history > /dev/null
 expect "opening History marks missed requests seen" "$(control menu)" "visible=true count=0 dot=false paused=false"
 menu=$(control menu)
-expect "menu without anything waiting" "$menu" "paused=false | History… | Settings… | Set up stew… | - | Pause stew ▸ {For 1 hour; For 2 hours; Until "
+expect "menu without anything waiting" "$menu" "paused=false | History | Settings… | Set up stew… | - | Pause stew ▸ {For 1 hour; For 2 hours; Until "
 expect "the pause submenu ends with until back" "$menu" "; Until I'm back} | - | Hide menu bar icon"
 # The history keeps whole seconds: what follows ends after the second History opened.
 sleep 1
@@ -1246,12 +1246,12 @@ expect "a needs item waits in the menu while paused" "$(control state)" "items=0
 menu=$(control menu)
 expect "the menu lists the waiting item" "$menu" "e2e · Insert the YubiKey"
 expect "badge counts needs and missed" "$menu" "count=4 dot=false paused=true"
-expect "History shows the missed count" "$menu" "History… [3]"
+expect "History shows the missed count" "$menu" "History [3]"
 control late "$(late_entry "Deploy while paused")" > /dev/null
 expect "Answer now still shows while paused" "$(control state)" "items=1 kind=permission"
 control press approve > /dev/null
 wait_items 0
-expect "a late answer leaves the missed count" "$(control menu)" "History… [2]"
+expect "a late answer leaves the missed count" "$(control menu)" "History [2]"
 expect "resume" "$("$STEW" resume)" "stew resumed"
 state=$(control state)
 expect "resume shows what timed out, before the waiting item" "$state" "items=2 kind=notify"
@@ -1322,7 +1322,7 @@ expect "the menu offers resume while armed" "$menu" "Resume stew"
 out=$(CLAUDE_CODE_SESSION_ID=paused-2 "$STEW" permit --action "Deploy while away" --reason "release"); code=$?
 expect "the note says stew resumes when the user is back" "$out$code" "or ask again after stew resumes when the user is back."
 control input > /dev/null
-expect "input ends it" "$(control menu)" "paused=false | History…"
+expect "input ends it" "$(control menu)" "paused=false | History"
 expect "coming back shows what timed out" "$(control title)" "1 request timed out while you were away"
 control press approve > /dev/null
 
@@ -1341,7 +1341,7 @@ expect "nothing timed out while locked" "$(control state)" "items=0"
 # Cancel in the arming delay: nothing paused, nothing to sum up.
 "$STEW" pause --until-back > /dev/null
 expect "resume cancels it before it begins" "$("$STEW" resume)" "pause canceled"
-expect "canceled" "$(control menu)" "paused=false | History…"
+expect "canceled" "$(control menu)" "paused=false | History"
 expect "no summary after a cancel" "$(control state)" "items=0"
 
 # Show in menu bar off: the item shows only while a needs item is open.

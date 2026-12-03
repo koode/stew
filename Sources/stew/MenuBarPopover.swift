@@ -534,7 +534,7 @@ private struct UpdateRow: View {
         case .homebrew(let version):
             ("stew \(version) is available", "Update it with Homebrew", "Copy command", "Copies \(UpdateNotice.homebrewCommand)")
         case .manual(let version):
-            ("stew \(version) is available", "Settings says how to update", "Settings", "Opens Settings")
+            ("stew \(version) is available", "Settings says how to update", "Settings…", "Opens Settings")
         }
     }
 }

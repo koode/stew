@@ -180,7 +180,7 @@ final class HistoryModel: ObservableObject {
         return "Waiting for the session's next step."
     }
 
-    /// "Allow next time…" on a missed auto mode block: the same grants as the panel's
+    /// "Allow next time" on a missed auto mode block: the same grants as the panel's
     /// "Allow more…", for the project the call came from.
     func allow(_ scope: GrantChoice.Scope, _ duration: GrantChoice.Duration, for blocked: BlockedCall) {
         do {
