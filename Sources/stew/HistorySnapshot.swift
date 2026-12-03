@@ -172,6 +172,24 @@ enum HistorySample {
     private static let mobileApp = SessionInfo(name: "mobile-app", id: "9c1d2e77-8a6b-4f3e-b2d1-0c9e8f7a6b5d", cwd: "~/code/mobile-app")
     private static let release = SessionInfo(name: "release", id: "1e2d3c4b-5a69-4788-9a0b-c1d2e3f4a5b6", cwd: "~/code/web-app")
 
+    /// An answered question whose request had images; with `gone`, their files are no
+    /// longer kept.
+    static func withImages(gone: Bool, now: Date = Date()) -> HistoryEntry {
+        let images = gone
+            ? [SnapshotImages.missing(), SnapshotImages.missing(width: 1000, height: 1000)]
+            : [SnapshotImages.image(.checkout), SnapshotImages.image(.dashboard)]
+        let request = StewRequest(session: webApp, prompt: .question(QuestionSet(questions: [
+            Question(question: "Which checkout page should ship?", header: "Checkout", options: [
+                QuestionOption(label: "The new one", description: "One page, totals on the right"),
+                QuestionOption(label: "The current one", description: "Three steps"),
+            ]),
+        ])), images: images)
+        return HistoryEntry.record(
+            request, received: now.addingTimeInterval(-4 * 60), response: StewResponse(status: .answered, answers: ["Which checkout page should ship?": "The new one"]),
+            ended: now.addingTimeInterval(-3 * 60), answeredOn: "Studio"
+        )
+    }
+
     static func make(now: Date = Date()) -> Sample {
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
         func record(_ pick: Pick?, _ request: StewRequest, asked: Double, ended: Double, _ response: StewResponse?, on device: String? = "Studio") -> HistoryEntry {

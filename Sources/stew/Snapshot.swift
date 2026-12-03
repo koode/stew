@@ -15,6 +15,7 @@ enum Snapshot {
         // would show in the README's images.
         setenv("STEW_CONFIG", NSTemporaryDirectory() + "stew-snapshot-\(UUID().uuidString)/config.json", 1)
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        SnapshotImages.prepare()
         for (name, build) in scenarios where only.isEmpty || only.contains(where: name.hasPrefix) {
             for dark in [false, true] {
                 let coordinator = Coordinator()
@@ -74,6 +75,14 @@ enum Snapshot {
             entries[longest].session = "refactor the authentication middleware so the session tokens rotate on every request"
             entries[longest].cwd = "/Users/abby/code/clients/a-very-long-client-name/services/billing-service-v2"
             history.showSample(entries, mailbox: historySample.mailbox, selection: entries[longest].id)
+        }
+        // A request with images selected, and the same one after its files went.
+        for gone in [false, true] {
+            settings(gone ? "settings-history-images-gone" : "settings-history-images", in: directory, width: SettingsWindowController.historyWidth) { model, _, history in
+                model.tab = .history
+                let entry = HistorySample.withImages(gone: gone)
+                history.showSample([entry] + historySample.entries, mailbox: historySample.mailbox, selection: entry.id)
+            }
         }
         settings("settings-history-search", in: directory, width: SettingsWindowController.historyWidth) { model, _, history in
             model.tab = .history
@@ -861,6 +870,84 @@ enum Snapshot {
             coordinator.show(item)
             item.inputText = "sample"
         }),
+        // Images: one under the title, three in a row, on a question's answers, a very
+        // tall and a very wide one, and one whose file is gone.
+        ("images-one", { coordinator in
+            coordinator.show(Item(request: StewRequest(
+                session: session,
+                prompt: .permission(PermissionRequest(
+                    action: "Deploy the new checkout page to production",
+                    command: "pnpm deploy --filter web --prod",
+                    reason: "The screenshot is the page as it renders on staging. Every check passed."
+                )),
+                timeout: 120,
+                images: [SnapshotImages.image(.checkout)]
+            ), connection: nil))
+        }),
+        ("images-three", { coordinator in
+            coordinator.show(Item(request: StewRequest(
+                session: otherSession,
+                prompt: .notify(NotifyRequest(
+                    title: "The dashboard redesign is on staging",
+                    body: "Light, dark and the settings sheet, as they render now.",
+                    level: .success
+                )),
+                images: [SnapshotImages.image(.checkout), SnapshotImages.image(.dashboard), SnapshotImages.image(.settings)]
+            ), connection: nil))
+        }),
+        ("images-options", { coordinator in
+            let item = Item(request: StewRequest(
+                session: session,
+                prompt: .question(QuestionSet(questions: [
+                    Question(question: "Which layout should the settings screen use?", header: "Layout", options: [
+                        QuestionOption(label: "Sidebar", description: "Sections in a left sidebar"),
+                        QuestionOption(label: "Tabs", description: "Sections as toolbar tabs"),
+                        QuestionOption(label: "Single page", description: "One scrolling list"),
+                    ]),
+                ])),
+                timeout: 300,
+                images: [
+                    SnapshotImages.image(.sidebar, question: 0, option: 0),
+                    SnapshotImages.image(.tabs, question: 0, option: 1),
+                    SnapshotImages.image(.single, question: 0, option: 2),
+                ]
+            ), connection: nil)
+            coordinator.show(item)
+            item.hoveredOption = 1
+        }),
+        ("images-tall", { coordinator in
+            coordinator.show(inputItem(InputRequest(
+                question: "What should the receipt footer say?",
+                why: "The screenshot is the whole receipt as it prints now."
+            ), timeout: 300, images: [SnapshotImages.image(.receipt)]))
+        }),
+        ("images-wide", { coordinator in
+            let item = Item(request: StewRequest(
+                session: session,
+                prompt: .needs(NeedsRequest(
+                    title: "Approve the release in App Store Connect",
+                    why: "Build 2.4.0 passed review. The timeline shows each step so far.",
+                    links: [NeedsLink(url: "https://appstoreconnect.apple.com")],
+                    doneLabel: "Released"
+                )),
+                wait: false,
+                images: [SnapshotImages.image(.timeline)]
+            ), connection: nil)
+            item.needsID = "7c2e9a10"
+            coordinator.show(item)
+        }),
+        ("images-missing", { coordinator in
+            coordinator.show(Item(request: StewRequest(
+                session: session,
+                prompt: .permission(PermissionRequest(
+                    action: "Replace the app icon with the new artwork",
+                    command: "cp ~/Downloads/icon.png Resources/AppIcon.png",
+                    reason: "The left image is the current icon, the right one the new artwork."
+                )),
+                timeout: 120,
+                images: [SnapshotImages.missing(width: 1000, height: 1000), SnapshotImages.image(.settings)]
+            ), connection: nil))
+        }),
         ("input-multiline", { coordinator in
             let item = inputItem(InputRequest(
                 question: "What should the release notes for 2.4.0 say?",
@@ -874,8 +961,8 @@ enum Snapshot {
         }),
     ]
 
-    private static func inputItem(_ input: InputRequest, timeout: Double? = nil) -> Item {
-        Item(request: StewRequest(session: session, prompt: .input(input), timeout: timeout), connection: nil)
+    private static func inputItem(_ input: InputRequest, timeout: Double? = nil, images: [RequestImage]? = nil) -> Item {
+        Item(request: StewRequest(session: session, prompt: .input(input), timeout: timeout, images: images), connection: nil)
     }
 
     private static func needsItem(_ needs: NeedsRequest, session itemSession: SessionInfo = session) -> Item {
