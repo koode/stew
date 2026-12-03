@@ -362,16 +362,18 @@ struct SettingsSidebar: View {
             }
             SidebarHeading(title: "Activity")
             row(.approvals, count: approvals.grants.count)
-            // The missed requests History has not shown yet.
-            row(.history, count: history.unseen.count, tone: .orange)
+            // A dot while History holds missed requests not seen yet. The number of
+            // missed requests is on History's Missed filter; a second number here
+            // would count something else under the same name.
+            row(.history, unseen: !history.unseen.isEmpty)
             Spacer(minLength: 8)
             accountRow
         }
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    private func row(_ tab: SettingsTab, count: Int? = nil, tone: Tone? = nil) -> some View {
-        SidebarRow(title: tab.title, symbol: tab.sidebarSymbol, color: tab.tile, selected: model.tab == tab, count: count, countTone: tone) {
+    private func row(_ tab: SettingsTab, count: Int? = nil, unseen: Bool = false) -> some View {
+        SidebarRow(title: tab.title, symbol: tab.sidebarSymbol, color: tab.tile, selected: model.tab == tab, count: count, unseen: unseen) {
             model.tab = tab
         }
     }
