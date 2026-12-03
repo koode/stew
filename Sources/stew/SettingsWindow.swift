@@ -535,7 +535,7 @@ struct GeneralSettings: View {
                     FormRow(label: "Version") {
                         HStack(spacing: 8) {
                             if let available = updater.availableVersion, updater.isReleaseBuild {
-                                StatusPill(text: "\(available) available", tone: .paprika)
+                                StatusPill(text: "\(available) available", tone: .blue)
                             }
                             Text(AppVersion.running.description)
                                 .font(TypeScale.body)

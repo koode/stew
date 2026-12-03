@@ -316,7 +316,7 @@ struct PairingStep<Content: View>: View {
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
             VStack(alignment: .leading, spacing: 7) {
                 Text(title)
-                    .font(.system(size: 13, weight: progress == .active ? .semibold : .regular))
+                    .font(progress == .active ? TypeScale.headline : TypeScale.body)
                     .foregroundStyle(progress == .upcoming ? Palette.secondary : Palette.text)
                     .fixedSize(horizontal: false, vertical: true)
                 content
@@ -469,11 +469,11 @@ struct ConfirmPairing: View {
                     .font(.system(size: 54, weight: .light))
                     .foregroundStyle(Palette.paprika)
                 Text(phoneName)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(TypeScale.headline)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                 Text("wants to pair")
-                    .font(.system(size: 11))
+                    .font(TypeScale.caption)
                     .foregroundStyle(Palette.secondary)
             }
             .padding(12)
