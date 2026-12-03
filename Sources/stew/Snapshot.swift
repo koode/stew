@@ -273,6 +273,19 @@ enum Snapshot {
                 connection: nil
             ))
         }),
+        // A longer patch: context lines, a hunk heading, a line wider than the panel and a
+        // path long enough to shorten.
+        ("permission-codex-patch-long", { coordinator in
+            let patch = "*** Begin Patch\n*** Update File: services/billing/ledger-migration/src/very/deeply/nested/module/invoices/ledger_entry_backfill.ts\n@@ export async function backfill(batch: number) {\n   const rows = await db.invoices.where({ batch, migrated: false })\n-  for (const row of rows) await db.ledger.insert(row)\n+  await db.transaction(async (tx) => {\n+    for (const row of rows) await tx.ledger.insert({ invoiceId: row.id, amount: row.amount, currency: row.currency, postedAt: row.issuedAt })\n+  })\n   return rows.length\n*** Delete File: scripts/old-backfill.sh\n*** End Patch"
+            let call = HookCall(
+                event: "PermissionRequest", sessionID: "019a4c2e-7d1b-7f30-9a52-3c8e1f0b6d47", cwd: "/Users/you/code/web-app",
+                toolName: "apply_patch", key: "{}", command: patch, description: nil, summary: patch, reason: nil
+            )
+            coordinator.show(Item(
+                request: StewRequest(session: codexSession, prompt: .permission(PermissionRequest.approval(call, agent: .codex)), timeout: 60),
+                connection: nil
+            ))
+        }),
         ("needs-codex", { coordinator in
             coordinator.show(needsItem(NeedsRequest(
                 title: "Sign in to the staging dashboard",
