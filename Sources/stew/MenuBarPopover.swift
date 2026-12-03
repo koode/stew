@@ -112,8 +112,6 @@ struct MenuBarPopoverView: View {
         static let trailingColumn: CGFloat = 68
         /// From a row's edge to its tile, and to the end of its trailing column.
         static let rowInset: CGFloat = 14
-        /// Room for the unseen dot before the tile, inside `rowInset`.
-        static let dotGutter: CGFloat = 11
         static let tile: CGFloat = 26
     }
 
@@ -336,18 +334,12 @@ private struct PopoverRow<Trailing: View>: View {
     var body: some View {
         let metrics = MenuBarPopoverView.Metrics.self
         HStack(spacing: 0) {
-            // The unseen dot sits in a gutter every row has, so the tiles line up.
-            Circle()
-                .fill(unseen ? Palette.paprika : Color.clear)
-                .frame(width: 7, height: 7)
-                .frame(width: metrics.dotGutter)
-                .accessibilityHidden(!unseen)
-                .accessibilityLabel("Not seen yet")
+            UnseenDot(unseen: unseen).inGutter
             KindTile(symbol: kind.symbol, color: kind.tile, size: metrics.tile)
                 .padding(.trailing, 10)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(unseen ? .system(size: 13, weight: .semibold) : TypeScale.bodyMedium)
+                    .font(unseen ? TypeScale.headline : TypeScale.bodyMedium)
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -366,7 +358,7 @@ private struct PopoverRow<Trailing: View>: View {
             trailing()
                 .frame(width: metrics.trailingColumn, alignment: .trailing)
         }
-        .padding(.leading, metrics.rowInset - metrics.dotGutter)
+        .padding(.leading, metrics.rowInset - UnseenDot.gutter)
         .padding(.trailing, metrics.rowInset)
         .frame(height: metrics.rowHeight)
         .background(RoundedRectangle(cornerRadius: Radius.box, style: .continuous).fill(hoverable && hovered ? Palette.hover : Color.clear))
