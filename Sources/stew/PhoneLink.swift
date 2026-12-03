@@ -29,11 +29,31 @@ final class PhoneLink: ObservableObject {
         var sent: LinkRequest
     }
 
+    /// A request's images on their way to the phones, by link request id.
+    private struct ImageUpload {
+        /// What each phone gets, once every upload ended; nil until then.
+        var ready: [String: PhoneImages]?
+        /// The pairings whose relay holds blobs of this request.
+        var uploadedTo: Set<String> = []
+        /// The request ended while the uploads still ran: their blobs go when they finish.
+        var ended = false
+    }
+
+    /// One phone's share of a request's images.
+    struct PhoneImages: Equatable {
+        var images: [LinkImage]
+        /// The images that stayed on the Mac.
+        var onMac: Int
+    }
+
     private var store: PhoneStore?
     private weak var coordinator: Coordinator?
     private var connections: [String: RelayConnection] = [:]
     private var replayGuards: [String: ReplayGuard] = [:]
     private var pushed: [UUID: Pushed] = [:]
+    private var imageUploads: [String: ImageUpload] = [:]
+    /// The longest a blob may stay on the relay, whatever the request's deadline.
+    static let longestBlobLife: TimeInterval = 24 * 3600
     /// Needs items sent to phones, by needs id, with the pairings they went to.
     private var pushedNeeds: [String: Set<String>] = [:]
     /// Which pairing marked a needs item done.
@@ -662,6 +682,7 @@ final class PhoneLink: ObservableObject {
         agent: CodingAgent = .claudeCode, agentAsksOnTimeout: Bool = false
     ) {
         recentlyResolved[requestId] = (outcome, answering, Date(), agent, agentAsksOnTimeout)
+        endImages(requestId)
         guard let store else { return }
         // Each phone's notification says which phone answered, and "this iPhone" on that one.
         let answeredOn = answering.flatMap { answeringId in paired.first { $0.pairingId == answeringId }?.phoneName ?? "iPhone" }
@@ -739,10 +760,12 @@ final class PhoneLink: ObservableObject {
     }
 
     /// The call key is the raw tool input of a blocked call, which only the Mac needs and
-    /// which can hold a secret.
+    /// which can hold a secret. The images' paths are the Mac's own files: the phone gets
+    /// the images as `LinkRequest.images` instead.
     static func withoutCallKey(_ request: StewRequest) -> StewRequest {
         var stripped = request
         stripped.origin?.callKey = nil
+        stripped.images = nil
         return stripped
     }
 
@@ -765,15 +788,142 @@ final class PhoneLink: ObservableObject {
     }
 
     private func send(_ request: LinkRequest, kind: LinkKind, item: Item, to pairingIds: Set<String>) {
-        send(request, kind: kind, expiresAt: expiry(for: request, item: item), to: pairingIds)
+        send(request, kind: kind, expiresAt: expiry(for: request, item: item), to: pairingIds, imageCount: item.request.images?.count ?? 0)
     }
 
-    private func send(_ request: LinkRequest, kind: LinkKind, expiresAt: Date, to pairingIds: Set<String>) {
+    /// Each phone gets its own copy: the blob ids of its images differ.
+    private func send(_ request: LinkRequest, kind: LinkKind, expiresAt: Date, to pairingIds: Set<String>, imageCount: Int = 0) {
         guard let store else { return }
+        let prepared = imageUploads[request.requestId]?.ready ?? [:]
         for pairing in paired where pairingIds.contains(pairing.pairingId) {
+            let copy = Self.withImages(request, prepared[pairing.pairingId], imageCount: imageCount)
             guard let channel = try? pairing.channel(identity: store.identity),
-                  let envelope = try? channel.seal(request, kind: kind, requestId: request.requestId, expiresAt: expiresAt) else { continue }
+                  let envelope = try? channel.seal(copy, kind: kind, requestId: request.requestId, expiresAt: expiresAt) else { continue }
             connections[pairing.pairingId]?.send(envelope)
+        }
+    }
+
+    /// The request as one phone gets it: its images, and how many stayed on the Mac.
+    static func withImages(_ request: LinkRequest, _ phoneImages: PhoneImages?, imageCount: Int) -> LinkRequest {
+        var copy = request
+        if let phoneImages {
+            copy.images = phoneImages.images.isEmpty ? nil : phoneImages.images
+            copy.imagesOnMac = phoneImages.onMac > 0 ? phoneImages.onMac : nil
+        } else if imageCount > 0 {
+            copy.imagesOnMac = imageCount
+        }
+        return copy
+    }
+
+    /// Whether a request's images are ready for the phones: true at once without images.
+    /// The first call starts the uploads; the request goes out on a later tick, once
+    /// they ended, with the images that made it.
+    private func imagesReady(requestId: String, images: [RequestImage]?, expiresAt: Date, to pairingIds: Set<String>) -> Bool {
+        guard let images, !images.isEmpty else { return true }
+        if let upload = imageUploads[requestId] { return upload.ready != nil }
+        imageUploads[requestId] = ImageUpload()
+        uploadImages(requestId: requestId, images: images, expiresAt: expiresAt, to: pairingIds)
+        return false
+    }
+
+    /// Asks each pairing's relay whether it keeps images, makes the phone's copy of each
+    /// image once (off the main queue), then seals and uploads it for every pairing whose
+    /// relay does. A phone whose relay does not gets the request with `imagesOnMac`.
+    private func uploadImages(requestId: String, images: [RequestImage], expiresAt: Date, to pairingIds: Set<String>) {
+        let targets = paired.filter { pairingIds.contains($0.pairingId) && connections[$0.pairingId] != nil }
+        var relayInfo: [String: RelayInfo] = [:]
+        let probes = DispatchGroup()
+        for pairing in targets {
+            guard let connection = connections[pairing.pairingId] else { continue }
+            probes.enter()
+            RelayVersions.shared.resolve(relay: connection.relay, purpose: .blobs) { probe in
+                if case .v2(let info) = probe, info.acceptsBlobs { relayInfo[pairing.pairingId] = info }
+                probes.leave()
+            }
+        }
+        probes.notify(queue: .main) { [weak self] in
+            guard let self else { return }
+            guard let maxBytes = relayInfo.values.map(RelayBlobs.maxImageBytes).min() else {
+                self.imagesUploaded(requestId: requestId, images: [:], uploadedTo: [], count: images.count, pairingIds: pairingIds)
+                return
+            }
+            let imageStore = self.coordinator?.imageStore
+            DispatchQueue.global(qos: .userInitiated).async {
+                let encoded = images.map { image -> LinkImageEncoder.Encoded? in
+                    // Only the daemon's own copies, never a path a request named itself.
+                    guard imageStore?.contains(image.path) == true else { return nil }
+                    return try? LinkImageEncoder.encode(contentsOf: URL(fileURLWithPath: image.path), maxBytes: maxBytes)
+                }
+                DispatchQueue.main.async {
+                    self.upload(encoded, of: images, requestId: requestId, expiresAt: expiresAt, relayInfo: relayInfo, pairingIds: pairingIds)
+                }
+            }
+        }
+    }
+
+    private func upload(
+        _ encoded: [LinkImageEncoder.Encoded?], of images: [RequestImage], requestId: String, expiresAt: Date, relayInfo: [String: RelayInfo],
+        pairingIds: Set<String>
+    ) {
+        guard let store else { return }
+        let blobExpiry = Int(min(expiresAt, Date().addingTimeInterval(Self.longestBlobLife)).timeIntervalSince1970.rounded(.up))
+        var uploaded: [String: [LinkImage]] = [:]
+        var uploadedTo: Set<String> = []
+        let uploads = DispatchGroup()
+        for pairing in paired where relayInfo[pairing.pairingId] != nil {
+            guard let connection = connections[pairing.pairingId], let channel = try? pairing.channel(identity: store.identity) else { continue }
+            let perRequest = relayInfo[pairing.pairingId]?.maxBlobsPerRequest ?? RelayBlobs.defaultMaxPerRequest
+            uploaded[pairing.pairingId] = []
+            for (index, image) in images.enumerated().prefix(perRequest) {
+                guard let encoded = encoded[index], let ciphertext = try? channel.sealBlob(encoded.data, requestId: requestId, index: index),
+                      let body = try? LinkJSON.encode(RelayBlobUpload(requestId: requestId, expiresAt: blobExpiry, ciphertext: ciphertext)) else { continue }
+                uploads.enter()
+                connection.call("POST", RelayBlobs.uploadAction, signed: true, timeout: 60, body: { _ in body }) { result in
+                    defer { uploads.leave() }
+                    // Any answer may mean the relay stored it, so a delete covers this pairing.
+                    uploadedTo.insert(pairing.pairingId)
+                    guard result.ok, let created = try? LinkJSON.decode(RelayBlobCreated.self, from: result.body) else {
+                        Log.write("phone: relay refused an image for \(requestId): \(result.status) \(result.errorCode ?? "")")
+                        return
+                    }
+                    let linkImage = LinkImage(
+                        index: index, blobId: created.blobId, byteSize: ciphertext.count, sha256: LinkImage.digest(ciphertext),
+                        width: encoded.width, height: encoded.height, format: encoded.format, question: image.question, option: image.option
+                    )
+                    uploaded[pairing.pairingId, default: []].append(linkImage)
+                }
+            }
+        }
+        uploads.notify(queue: .main) { [weak self] in
+            let sorted = uploaded.mapValues { $0.sorted { $0.index < $1.index } }
+            self?.imagesUploaded(requestId: requestId, images: sorted, uploadedTo: uploadedTo, count: images.count, pairingIds: pairingIds)
+        }
+    }
+
+    private func imagesUploaded(requestId: String, images: [String: [LinkImage]], uploadedTo: Set<String>, count: Int, pairingIds: Set<String>) {
+        guard var upload = imageUploads[requestId] else { return }
+        upload.uploadedTo = uploadedTo
+        upload.ready = Dictionary(uniqueKeysWithValues: pairingIds.map { pairingId in
+            let sent = images[pairingId] ?? []
+            return (pairingId, PhoneImages(images: sent, onMac: count - sent.count))
+        })
+        imageUploads[requestId] = upload
+        if upload.ended { endImages(requestId) }
+    }
+
+    /// The request ended: its blobs leave the relay now rather than at their expiry.
+    private func endImages(_ requestId: String) {
+        guard var upload = imageUploads[requestId] else { return }
+        guard upload.ready != nil else {
+            upload.ended = true
+            imageUploads[requestId] = upload
+            return
+        }
+        imageUploads[requestId] = nil
+        for pairingId in upload.uploadedTo {
+            connections[pairingId]?.call("DELETE", RelayBlobs.deleteAction(requestId: requestId), signed: true, body: { _ in Data() }) { result in
+                if !result.ok { Log.write("phone: relay kept the images of \(requestId): \(result.status) \(result.errorCode ?? "")") }
+            }
         }
     }
 
@@ -815,10 +965,16 @@ final class PhoneLink: ObservableObject {
                 engagedOnMac: item.engaged
             ) else { continue }
             let request = linkRequest(for: item, previous: nil)
+            guard imagesReady(requestId: request.requestId, images: item.request.images, expiresAt: expiry(for: request, item: item), to: targets) else { continue }
             send(request, kind: .request, item: item, to: targets)
             pushed[item.id] = Pushed(pairingIds: targets, sent: request)
         }
         pushNeeds(coordinator: coordinator, targets: targets, now: now, presence: &presence)
+        // A request that ended before it went out still has its uploads to end.
+        let liveRequestIds = Set(coordinator.items.map(\.id.uuidString) + coordinator.needsStore.items.map { LinkPresentation.needsRequestId($0.id) })
+        for requestId in imageUploads.keys where !liveRequestIds.contains(requestId) {
+            endImages(requestId)
+        }
     }
 
     /// Needs items go out under the same policy as requests. One the user parked with
@@ -837,7 +993,7 @@ final class PhoneLink: ObservableObject {
             let request = LinkRequest(
                 requestId: LinkPresentation.needsRequestId(record.id),
                 macName: macName,
-                request: StewRequest(session: record.session, prompt: .needs(record.needs), wait: false),
+                request: Self.withoutCallKey(record.request),
                 receivedAt: record.created,
                 deadline: nil,
                 queued: false,
@@ -845,7 +1001,9 @@ final class PhoneLink: ObservableObject {
                 hardDeny: false,
                 risk: nil
             )
-            send(request, kind: .request, expiresAt: now.addingTimeInterval(6 * 24 * 3600), to: targets)
+            let expiresAt = now.addingTimeInterval(6 * 24 * 3600)
+            guard imagesReady(requestId: request.requestId, images: record.images, expiresAt: expiresAt, to: targets) else { continue }
+            send(request, kind: .request, expiresAt: expiresAt, to: targets, imageCount: record.images?.count ?? 0)
             pushedNeeds[record.id] = targets
         }
     }

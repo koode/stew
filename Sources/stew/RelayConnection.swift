@@ -380,7 +380,10 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
     }
 
     /// Sends JSON to a pairing call with any method; otherwise exactly as `post`.
-    func call(_ method: String, _ action: String, signed: Bool, body makeBody: @escaping (RelayVersion) -> Data?, completion: ((PostResult) -> Void)? = nil) {
+    func call(
+        _ method: String, _ action: String, signed: Bool, timeout: TimeInterval = 20, body makeBody: @escaping (RelayVersion) -> Data?,
+        completion: ((PostResult) -> Void)? = nil
+    ) {
         resolveVersion { [weak self] probe in
             guard let self else { return }
             guard !self.stopped else {
@@ -395,7 +398,7 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
             var request = URLRequest(url: target)
             request.httpMethod = method
             request.httpBody = body
-            request.timeoutInterval = 20
+            request.timeoutInterval = timeout
             request.setValue("application/json", forHTTPHeaderField: "content-type")
             if version == .v2 {
                 request.setValue("2", forHTTPHeaderField: RelayProtocol.versionHeader)

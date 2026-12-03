@@ -39,17 +39,86 @@ public struct RelayInfo: Codable, Equatable, Sendable {
     /// True when the relay refuses a Mac without a running lease (402 `plan_required`), so
     /// pairing an iPhone needs stew Pro.
     public var plans: Bool?
+    /// True when the relay keeps request images: POST and GET /v2/pairings/{id}/blobs, and
+    /// DELETE /v2/pairings/{id}/requests/{requestId}/blobs.
+    public var blobs: Bool?
+    /// The largest blob the relay takes, in bytes of ciphertext.
+    public var maxBlobBytes: Int?
+    /// How many blobs one request may have.
+    public var maxBlobsPerRequest: Int?
+    /// The longest the relay keeps a blob, whatever its `expiresAt` asks for.
+    public var maxBlobLifetimeSeconds: Int?
 
-    public init(protocols: [Int], heartbeatSeconds: Double? = nil, pongTimeoutSeconds: Double? = nil, leases: Bool? = nil, plans: Bool? = nil) {
+    public init(
+        protocols: [Int], heartbeatSeconds: Double? = nil, pongTimeoutSeconds: Double? = nil, leases: Bool? = nil, plans: Bool? = nil,
+        blobs: Bool? = nil, maxBlobBytes: Int? = nil, maxBlobsPerRequest: Int? = nil, maxBlobLifetimeSeconds: Int? = nil
+    ) {
         self.protocols = protocols
         self.heartbeatSeconds = heartbeatSeconds
         self.pongTimeoutSeconds = pongTimeoutSeconds
         self.leases = leases
         self.plans = plans
+        self.blobs = blobs
+        self.maxBlobBytes = maxBlobBytes
+        self.maxBlobsPerRequest = maxBlobsPerRequest
+        self.maxBlobLifetimeSeconds = maxBlobLifetimeSeconds
     }
 
     public var acceptsLeases: Bool { leases == true }
     public var requiresPlan: Bool { plans == true }
+    public var acceptsBlobs: Bool { blobs == true }
+}
+
+/// The relay's store for request images. Each blob is one image, sealed by the Mac with the
+/// pairing's key (`LinkChannel.sealBlob`), so the relay never sees the image; only the
+/// pairing's phone can read it, and it goes when the request ends.
+public enum RelayBlobs {
+    /// POST: the Mac uploads one blob (`RelayBlobUpload`), and gets `RelayBlobCreated`.
+    public static let uploadAction = "blobs"
+    /// What a relay that says `blobs` but no limits takes.
+    public static let defaultMaxBytes = 2 * 1024 * 1024
+    public static let defaultMaxPerRequest = 3
+    /// The ChaCha20-Poly1305 nonce and tag around the image.
+    public static let sealOverhead = 28
+
+    /// GET, by the phone: the raw ciphertext.
+    public static func downloadAction(_ blobId: String) -> String { "blobs/\(blobId)" }
+
+    /// DELETE, by the Mac: every blob of the request, once it ended.
+    public static func deleteAction(requestId: String) -> String { "requests/\(requestId)/blobs" }
+
+    /// The largest image, before sealing, that fits the relay's limit.
+    public static func maxImageBytes(_ info: RelayInfo) -> Int {
+        (info.maxBlobBytes ?? defaultMaxBytes) - sealOverhead
+    }
+}
+
+/// Body of POST /v2/pairings/{id}/blobs. `expiresAt` (Unix seconds) is when the relay may
+/// drop the blob, at the latest: the request's deadline with a margin. The relay keeps it
+/// no longer than its own `maxBlobLifetimeSeconds`.
+public struct RelayBlobUpload: Codable, Equatable, Sendable {
+    public var requestId: String
+    public var expiresAt: Int
+    public var ciphertext: Data
+
+    public init(requestId: String, expiresAt: Int, ciphertext: Data) {
+        self.requestId = requestId
+        self.expiresAt = expiresAt
+        self.ciphertext = ciphertext
+    }
+}
+
+/// The relay's answer to an upload: the blob's id, its size and when it goes.
+public struct RelayBlobCreated: Codable, Equatable, Sendable {
+    public var blobId: String
+    public var byteSize: Int
+    public var expiresAt: Int
+
+    public init(blobId: String, byteSize: Int, expiresAt: Int) {
+        self.blobId = blobId
+        self.byteSize = byteSize
+        self.expiresAt = expiresAt
+    }
 }
 
 /// What a client learns from asking a relay for GET /v2/info.
@@ -97,6 +166,9 @@ public enum RelayInfoRefresh {
     /// How long Settings ▸ iPhone trusts what a relay said about needing a plan. Plans can be
     /// switched on at the relay while stew runs.
     public static let recheckPlanGateAfter: TimeInterval = 600
+    /// The soonest a v2 relay that kept no images is asked again, before a request with
+    /// images: it may have been updated since.
+    public static let recheckForBlobsAfter: TimeInterval = 600
 
     public enum Purpose: Equatable, Sendable {
         /// Any call: the protocol version is what matters.
@@ -107,6 +179,8 @@ public enum RelayInfoRefresh {
         case planStop
         /// Settings ▸ iPhone decides whether pairing needs stew Pro.
         case planGate
+        /// A request with images is about to go to the phone.
+        case blobs
     }
 
     public static func shouldAsk(cached: RelayProbe?, age: TimeInterval, purpose: Purpose) -> Bool {
@@ -121,6 +195,7 @@ public enum RelayInfoRefresh {
             case .lease: return !info.acceptsLeases && age >= recheckForLeasesAfter
             case .planStop: return true
             case .planGate: return age >= recheckPlanGateAfter
+            case .blobs: return !info.acceptsBlobs && age >= recheckForBlobsAfter
             }
         }
     }
