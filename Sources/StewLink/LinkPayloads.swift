@@ -52,6 +52,12 @@ public struct LinkRequest: Codable, Equatable, Sendable {
     /// for an approval: the user answers there, so the phone offers no late answer. Nil
     /// from an older Mac, and for every other request.
     public var agentAsksOnTimeout: Bool?
+    /// The request's images that reached the relay for this phone, encrypted. Nil from an
+    /// older Mac, and for a request without images.
+    public var images: [LinkImage]?
+    /// How many of the request's images stayed on the Mac: the relay keeps no images, or
+    /// an image could not be sent. Nil when none did.
+    public var imagesOnMac: Int?
 
     public init(
         requestId: String,
@@ -67,7 +73,9 @@ public struct LinkRequest: Codable, Equatable, Sendable {
         viewingOn: String? = nil,
         secretInApp: Bool? = nil,
         explaining: Bool? = nil,
-        agentAsksOnTimeout: Bool? = nil
+        agentAsksOnTimeout: Bool? = nil,
+        images: [LinkImage]? = nil,
+        imagesOnMac: Int? = nil
     ) {
         self.requestId = requestId
         self.macName = macName
@@ -83,6 +91,8 @@ public struct LinkRequest: Codable, Equatable, Sendable {
         self.secretInApp = secretInApp
         self.explaining = explaining
         self.agentAsksOnTimeout = agentAsksOnTimeout
+        self.images = images
+        self.imagesOnMac = imagesOnMac
     }
 }
 

@@ -28,6 +28,10 @@ stew-test-phone COMMAND [options]
       --age SECONDS dates the answer that far back, to prove the Mac refuses stale answers.
       --confirmed yes says the user went through the extra confirmation, as the app
       does after its sheet for a high or critical request.
+  image --state FILE --request ID --index N --out FILE
+      Download image N of a request seen in a push from the relay, check and decrypt it
+      as the app does, write it to FILE, and print its size, format and blob id. A blob
+      that is gone prints its status instead.
   unpair --state FILE
       End the pairing from the phone.
   pending --state FILE
@@ -375,6 +379,27 @@ func pending(_ values: [String: String]) throws {
     printJSON(["requests": requests, "resolved": relayPending.resolved.map(\.requestId)])
 }
 
+func downloadImage(_ values: [String: String]) throws {
+    let state = try loadState(try required(values, "state"))
+    let identity = try LinkIdentity(stored: state.identity)
+    let channel = try state.pairing.channel(identity: identity)
+    let requestId = try required(values, "request")
+    guard let request = state.requests[requestId] else { throw Failure("no request \(requestId) seen yet") }
+    guard let index = Int(try required(values, "index")), let image = request.images?.first(where: { $0.index == index }) else {
+        throw Failure("request \(requestId) has no image \(values["index"] ?? "")")
+    }
+    let path = try pairingPath(state.pairing, RelayBlobs.downloadAction(image.blobId))
+    let header = try RelayAuth.header(method: "GET", path: path, side: .phone, body: nil, identity: identity)
+    let (status, body) = try http("GET", relayBase(state.pairing.code.relay) + path, headers: ["authorization": header])
+    guard status == 200 else {
+        printJSON(["status": status, "error": RelayErrorCode.read(body) ?? ""])
+        return
+    }
+    let plaintext = try channel.openBlob(body, image: image, requestId: requestId)
+    try plaintext.write(to: URL(fileURLWithPath: try required(values, "out")))
+    printJSON(["status": status, "blobId": image.blobId, "bytes": plaintext.count, "width": image.width, "height": image.height, "format": image.format])
+}
+
 func samplePush(_ values: [String: String]) throws {
     let folder = try required(values, "out")
     try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
@@ -545,6 +570,7 @@ do {
     case "answer": try answer(values)
     case "pending": try pending(values)
     case "unpair": try unpair(values)
+    case "image": try downloadImage(values)
     case "sample-push": try samplePush(values)
     case "fixture": try fixture(values)
     case "protocol": try printProtocol(values)

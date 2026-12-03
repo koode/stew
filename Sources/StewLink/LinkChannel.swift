@@ -110,6 +110,34 @@ public struct LinkChannel: Sendable {
         return envelope
     }
 
+    /// Encrypts one request image for the relay's blob store with the pairing's key. The
+    /// associated data names the pairing, the request and the image's position, so the
+    /// relay cannot hand the blob out as part of another request; the request envelope
+    /// carries its size and SHA-256 (`LinkImage`). Result: 12 byte nonce, ciphertext,
+    /// 16 byte tag.
+    public func sealBlob(_ plaintext: Data, requestId: String, index: Int) throws -> Data {
+        guard LinkEnvelope.isValidIdentifier(requestId), index >= 0 else { throw LinkError.malformed }
+        return try ChaChaPoly.seal(plaintext, using: key, authenticating: Self.blobHeader(pairingId: pairingId, requestId: requestId, index: index)).combined
+    }
+
+    /// Opens a blob the peer sealed for `image` of request `requestId`. Checks its size and
+    /// SHA-256 against the envelope's `LinkImage` first, then decrypts.
+    public func openBlob(_ ciphertext: Data, image: LinkImage, requestId: String) throws -> Data {
+        guard ciphertext.count == image.byteSize, LinkImage.digest(ciphertext) == image.sha256 else { throw LinkError.malformed }
+        do {
+            let box = try ChaChaPoly.SealedBox(combined: ciphertext)
+            return try ChaChaPoly.open(box, using: key, authenticating: Self.blobHeader(pairingId: pairingId, requestId: requestId, index: image.index))
+        } catch {
+            throw LinkError.cannotDecrypt
+        }
+    }
+
+    /// The associated data of a blob: `stew-blob/1`, the pairing id, the request id and the
+    /// image's index, one per line.
+    static func blobHeader(pairingId: String, requestId: String, index: Int) -> Data {
+        Data(["stew-blob/1", pairingId, requestId, String(index)].joined(separator: "\n").utf8)
+    }
+
     /// Ciphertext length would otherwise tell the relay which answer was given
     /// ("approve" and "deny" differ in length) and roughly how long a command is. The
     /// plaintext is a 4 byte big-endian length, the JSON, and zeros up to a multiple of
