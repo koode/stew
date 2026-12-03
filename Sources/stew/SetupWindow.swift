@@ -231,15 +231,62 @@ struct SetupView: View {
 private struct SetupWelcome: View {
     var body: some View {
         SettingsPane(symbol: SetupStep.welcome.symbol, title: "Welcome to stew", subtitle: "A few steps to set it up. Skip any of them, and come back from the menu bar icon or Settings ▸ General.") {
-            SettingsForm {
-                Section {
-                    Text("stew shows what Claude Code and Codex ask you in a small panel at the top of the screen: permission requests, questions, and things only you can do, such as logging in.")
+            VStack(alignment: .leading, spacing: 16) {
+                WelcomePanelSample()
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("This is the panel. It shows at the top right of the screen when Claude Code or Codex asks you something: a permission request, a question, or something only you can do, such as logging in.")
                     Text("You answer with a key, from any app. The panel never takes the keyboard from what you are typing.")
-                    Text("Next, connect your agents, try a sample request, and see what the iPhone app adds.")
                 }
+                .font(.system(size: 13))
                 .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, SettingsMetrics.inset)
+            .padding(.top, 16)
         }
+    }
+}
+
+/// The panel itself on the welcome step, drawn with the panel's own views: a request
+/// to look at, not to answer. Clicks do nothing and it has no keys or clock.
+private struct WelcomePanelSample: View {
+    @StateObject private var model = Model()
+
+    final class Model: ObservableObject {
+        let coordinator = Coordinator()
+
+        init() {
+            let item = Item(
+                request: StewRequest(
+                    session: SessionInfo(name: "release", cwd: "~/code/web-app"),
+                    prompt: .permission(PermissionRequest(
+                        action: "Push the v2.4.0 tag",
+                        command: "git push origin v2.4.0",
+                        reason: "The release build passed, and the tag starts the App Store upload."
+                    ))
+                ),
+                connection: nil
+            )
+            coordinator.showPreview(item, mode: .late(ended: ""))
+            // The panel's own header, with its close key, rather than History's.
+            coordinator.historyPreview = nil
+        }
+    }
+
+    var body: some View {
+        let width = RootView.width(for: nil)
+        Group {
+            if let item = model.coordinator.current {
+                ItemCard(item: item, coordinator: model.coordinator, interactive: false)
+            }
+        }
+        .padding(16)
+        .frame(width: width, alignment: .leading)
+        .environment(\.panelTextWidth, width - 32)
+        .modifier(PanelBackground(glass: false))
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("A sample of the panel")
     }
 }
 
