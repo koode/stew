@@ -381,6 +381,20 @@ enum Snapshot {
                 )
             ))
         }),
+        // A block stew's check finds harmless: the banner takes the low level's green.
+        ("auto-mode-blocked-low", { coordinator in
+            coordinator.show(blockedItem(
+                command: "kubectl --context production -n shop exec deploy/shop -- bin/shop rpc 'Accounts.active() |> length()'",
+                description: "Count the active accounts in production",
+                reason: "You asked how many accounts are active right now.",
+                explanation: RiskAssessment(
+                    verdict: .softDeny, risk: .low, rule: "Unauthorized Access",
+                    summary: "Runs a read-only query inside the production shop pod to count active accounts. You asked for the count but did not name the production cluster.",
+                    severity: .low, reversibility: "Read-only; nothing is modified, so there is nothing to undo.",
+                    riskyPart: "kubectl --context production -n shop exec deploy/shop"
+                )
+            ))
+        }),
         // Claude Code's Code Mode: auto mode reviews the JavaScript Claude wrote, so a
         // blocked call is the whole piece of code, shown as code.
         ("auto-mode-blocked-code", { coordinator in

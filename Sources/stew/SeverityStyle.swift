@@ -23,3 +23,38 @@ struct SeverityPill: View {
         StatusPill(text: severity.label, tone: severity.tone)
     }
 }
+
+extension RiskBannerLook.Tint {
+    var color: Color {
+        switch self {
+        case .neutral: Ink.secondary
+        case .green: Tone.green.color
+        case .amber: Tone.amber.color
+        case .orange: Tone.orange.color
+        case .red: Tone.red.color
+        }
+    }
+}
+
+extension RiskBannerLook.Mark {
+    /// The banner's symbol, or nil for the spinner.
+    var symbol: String? {
+        switch self {
+        case .spinner: nil
+        case .check: "checkmark"
+        case .warning: "exclamationmark.triangle.fill"
+        case .stop: "xmark.octagon.fill"
+        }
+    }
+}
+
+extension RiskState {
+    /// The risk banner's look for a checked or a blocked call; nil for the others.
+    func look(explaining: Bool) -> RiskBannerLook? {
+        switch self {
+        case .done(let assessment): RiskBannerLook.checked(assessment)
+        case .blocked(let blocked): RiskBannerLook.blocked(explanation: blocked.explanation, hardDeny: blocked.hardDeny, explaining: explaining)
+        case .off, .checking, .failed: nil
+        }
+    }
+}
