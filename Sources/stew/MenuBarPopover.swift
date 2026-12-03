@@ -325,6 +325,8 @@ private struct PopoverRow<Trailing: View>: View {
     let detail: String
     /// Kept whole before the detail, such as when a missed request timed out.
     var detailLead: String?
+    /// An SF Symbol before the detail line, such as the iPhone a request is open on.
+    var detailSymbol: String?
     var help: String?
     var unseen = false
     var hoverable = false
@@ -344,6 +346,9 @@ private struct PopoverRow<Trailing: View>: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 HStack(spacing: 0) {
+                    if let detailSymbol {
+                        Image(systemName: detailSymbol).padding(.trailing, 4)
+                    }
                     if let detailLead {
                         Text(detailLead + " · ").fixedSize()
                     }
@@ -378,8 +383,12 @@ private struct PanelItemRow: View {
     var body: some View {
         let kind = RequestKind(item.request.prompt, risk: RiskDisplay.header(for: item))
         let session = item.request.session
+        // Open on the iPhone: said on the detail line the way the panel's status bar says
+        // it, since the clock's column is too narrow for a phone's name.
+        let phone: String? = if case .viewing(let phone) = ClockState(item: item, coordinator: coordinator, now: Date()) { phone } else { nil }
         PopoverRow(
             kind: kind, title: Self.title(item.request.prompt), detail: session.displayName,
+            detailLead: phone.map(LinkPresentation.viewingOn), detailSymbol: phone.map { _ in LinkPresentation.viewingSymbol },
             help: front ? "In the panel now: answer it there" : "Waits behind the request in the panel"
         ) {
             TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -399,43 +408,28 @@ private struct PanelItemRow: View {
     }
 }
 
-/// The clock of a request in the list: the panel's ring and time left, with the time in
-/// the width of its widest value so the ring never moves. Nothing while it waits behind
-/// another request.
+/// The clock of a request in the list: the panel's ring, time left and pause mark, with
+/// the time in the width of its widest value so nothing moves. Nothing while it waits
+/// behind another request or is open on the iPhone, which its detail line says.
 private struct PopoverClock: View {
     let state: ClockState
 
     var body: some View {
         switch state {
         case .running(let remaining, let fraction):
-            HStack(spacing: 6) {
-                CountdownRing(fraction: fraction, urgent: state.urgent)
-                TimeLimit.reserved("") {
-                    Text(TimeLimit.format(remaining)).foregroundStyle(state.urgent ? Tone.orange.color : Palette.secondary)
-                }
-            }
-            .font(TypeScale.captionMedium)
-            .monospacedDigit()
-            .fixedSize()
+            readout(ClockReadout(remaining: remaining, fraction: fraction, urgent: state.urgent, paused: false))
         case .paused(let remaining, let fraction):
-            HStack(spacing: 6) {
-                CountdownRing(fraction: fraction)
-                TimeLimit.reserved("") {
-                    Text(TimeLimit.format(remaining)).foregroundStyle(Palette.secondary)
-                }
-            }
-            .font(TypeScale.captionMedium)
-            .monospacedDigit()
-            .fixedSize()
-            .help("Paused")
-        case .viewing:
-            Image(systemName: LinkPresentation.viewingSymbol)
-                .font(TypeScale.captionMedium)
-                .foregroundStyle(Palette.secondary)
-                .help("Open on your iPhone")
-        case .waitsUpTo, .noLimit, .none:
+            readout(ClockReadout(remaining: remaining, fraction: fraction, urgent: false, paused: true))
+        case .viewing, .waitsUpTo, .noLimit, .none:
             EmptyView()
         }
+    }
+
+    private func readout(_ readout: ClockReadout) -> some View {
+        readout
+            .font(TypeScale.captionMedium)
+            .monospacedDigit()
+            .fixedSize()
     }
 }
 

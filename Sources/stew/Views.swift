@@ -399,29 +399,12 @@ struct CompactClock: View {
         }
     }
 
-    /// Ring, time and a pause mark after the time. The mark's place is kept while the clock
-    /// runs, so pausing and resuming never moves the time or More time.
-    private func running(remaining: TimeInterval, fraction: Double, urgent: Bool, paused: Bool) -> some View {
-        HStack(spacing: 6) {
-            CountdownRing(fraction: fraction, urgent: urgent)
-            TimeLimit.reserved("") {
-                Text(TimeLimit.format(remaining)).foregroundStyle(urgent ? Tone.orange.color : Palette.secondary)
-            }
-            Image(systemName: "pause.fill")
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(Palette.secondary)
-                .opacity(paused ? 1 : 0)
-                .accessibilityHidden(!paused)
-                .accessibilityLabel("Paused")
-        }
-    }
-
     @ViewBuilder private func label(_ state: ClockState) -> some View {
         switch state {
         case .running(let remaining, let fraction):
-            running(remaining: remaining, fraction: fraction, urgent: state.urgent, paused: false)
+            ClockReadout(remaining: remaining, fraction: fraction, urgent: state.urgent, paused: false)
         case .paused(let remaining, let fraction):
-            running(remaining: remaining, fraction: fraction, urgent: false, paused: true)
+            ClockReadout(remaining: remaining, fraction: fraction, urgent: false, paused: true)
         case .waitsUpTo(let remaining):
             TimeLimit.reserved("Waits up to ") {
                 Text("Waits up to \(TimeLimit.format(remaining))").foregroundStyle(Palette.secondary)
@@ -437,6 +420,41 @@ struct CompactClock: View {
         case .none:
             EmptyView()
         }
+    }
+}
+
+/// Ring, time and a pause mark after the time: the clock in the status bar and in the
+/// menu bar popover's list.
+struct ClockReadout: View {
+    let remaining: TimeInterval
+    let fraction: Double
+    let urgent: Bool
+    let paused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            CountdownRing(fraction: fraction, urgent: urgent)
+            TimeLimit.reserved("") {
+                Text(TimeLimit.format(remaining)).foregroundStyle(urgent ? Tone.orange.color : Palette.secondary)
+            }
+            PauseMark(paused: paused)
+        }
+    }
+}
+
+/// The mark after a paused clock's time. Its place is kept while the clock runs, so
+/// pausing and resuming never moves the time or what is beside it.
+struct PauseMark: View {
+    let paused: Bool
+    var size: CGFloat = 9
+
+    var body: some View {
+        Image(systemName: "pause.fill")
+            .font(.system(size: size, weight: .bold))
+            .foregroundStyle(Palette.secondary)
+            .opacity(paused ? 1 : 0)
+            .accessibilityHidden(!paused)
+            .accessibilityLabel("Paused")
     }
 }
 
@@ -478,8 +496,8 @@ private struct MoreTimeStyle: ButtonStyle {
     }
 }
 
-/// The clock in the risk header: the time left large, More time under it. States other
-/// than a running clock show as their line of text.
+/// The clock in the risk header: the time left large with the pause mark after it, More
+/// time under it. States other than a running or paused clock show as their line of text.
 struct LargeClock: View {
     @ObservedObject var item: Item
     @ObservedObject var coordinator: Coordinator
@@ -493,13 +511,9 @@ struct LargeClock: View {
                     Text("00:00").font(TypeScale.clock).hidden()
                     switch state {
                     case .running(let remaining, _):
-                        Text(TimeLimit.format(remaining))
-                            .font(TypeScale.clock)
-                            .foregroundStyle(state.urgent ? Tone.orange.color : Palette.text)
+                        large(remaining, color: state.urgent ? Tone.orange.color : Palette.text, paused: false)
                     case .paused(let remaining, _):
-                        VStack(alignment: .trailing, spacing: 0) {
-                            Text(TimeLimit.format(remaining)).font(TypeScale.clock).foregroundStyle(Palette.secondary)
-                        }
+                        large(remaining, color: Palette.secondary, paused: true)
                     default:
                         CompactClockText(state: state)
                     }
@@ -513,6 +527,22 @@ struct LargeClock: View {
         }
         .fixedSize()
     }
+
+    /// The time in the width of 00:00, its digits at the trailing edge beside the pause
+    /// mark, so neither moves as the time counts down.
+    private func large(_ remaining: TimeInterval, color: Color, paused: Bool) -> some View {
+        HStack(spacing: 6) {
+            ZStack(alignment: .trailing) {
+                Text("00:00").hidden()
+                Text(TimeLimit.format(remaining)).foregroundStyle(color)
+            }
+            .font(TypeScale.clock)
+            PauseMark(paused: paused, size: Self.pauseMarkSize)
+        }
+    }
+
+    /// The pause mark beside the large time, in the same proportion as the status bar's.
+    static let pauseMarkSize: CGFloat = 16
 }
 
 /// The clock's line of text where there is no time to count down.
