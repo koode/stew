@@ -13,6 +13,8 @@ enum AccountSnapshot {
         var paymentWait: PaymentWait?
         var voucher = ""
         var heardFrom = HeardFromQuestion()
+        var paymentOutcome: AccountModel.PaymentOutcome?
+        var problem: String?
     }
 
     static func render(to directory: String, write: (AnyView, Bool, String) -> Void) {
@@ -30,7 +32,7 @@ enum AccountSnapshot {
         ]
         func account(
             _ plan: AccountPlan, entitled: Bool, offers: [AccountOffer] = offers, appStore: AccountAppStoreSubscription? = nil,
-            nextPlan: AccountNextPlan? = nil
+            nextPlan: AccountNextPlan? = nil, email: String = email
         ) -> Account {
             Account(
                 id: "acc_sample", email: email, plan: plan, entitled: entitled, offers: offers, lease: entitled ? "sample.lease" : nil,
@@ -89,10 +91,39 @@ enum AccountSnapshot {
             Scenario(name: "expired", account: account(
                 AccountPlan(status: .expired, trialEndsAt: now.addingTimeInterval(-3 * day)), entitled: false
             )),
+            Scenario(name: "trial-last-day", account: account(AccountPlan(status: .trial, trialEndsAt: now.addingTimeInterval(20 * 3600)), entitled: true)),
+            Scenario(name: "canceled", account: account(
+                AccountPlan(status: .canceled, currentPeriodEnd: now.addingTimeInterval(6 * day), interval: .month), entitled: true
+            )),
+            Scenario(name: "paid", account: account(
+                AccountPlan(status: .active, currentPeriodEnd: now.addingTimeInterval(365 * day), interval: .year), entitled: true, offers: []
+            ), paymentOutcome: .paid),
+            Scenario(name: "payment-gave-up", account: trial, paymentOutcome: .gaveUp),
+            Scenario(name: "offline", account: trial, problem: "Could not reach account.stewcli.com. Check your connection."),
+            // A long address, and prices in four digits.
+            Scenario(name: "long-strings", account: account(
+                AccountPlan(status: .trial, trialEndsAt: now.addingTimeInterval(13 * day)), entitled: true,
+                offers: [
+                    AccountOffer(interval: .month, amount: 12_900, currency: "usd", label: "$129 / month", url: URL(string: "https://buy.stripe.com/sample-monthly")!),
+                    AccountOffer(interval: .year, amount: 123_400, currency: "usd", label: "$1,234 / year", url: URL(string: "https://buy.stripe.com/sample-yearly")!),
+                ],
+                email: "abigail.vanderlinden-hartmann@a-very-long-company-domain.example.com"
+            )),
+            // Offers from a server that sends no amounts: the labels stand in.
+            Scenario(name: "offers-without-amounts", account: account(
+                AccountPlan(status: .expired, trialEndsAt: now.addingTimeInterval(-3 * day)), entitled: false,
+                offers: [
+                    AccountOffer(interval: .month, label: "$5 / month", url: URL(string: "https://buy.stripe.com/sample-monthly")!),
+                    AccountOffer(interval: .year, label: "$50 / year", url: URL(string: "https://buy.stripe.com/sample-yearly")!),
+                ]
+            )),
         ]
         let model = AccountModel.shared
         for scenario in scenarios {
-            model.showSample(signIn: scenario.signIn, code: scenario.code, account: scenario.account, paymentWait: scenario.paymentWait, voucher: scenario.voucher, heardFrom: scenario.heardFrom)
+            model.showSample(
+                signIn: scenario.signIn, code: scenario.code, account: scenario.account, problem: scenario.problem, paymentWait: scenario.paymentWait,
+                paymentOutcome: scenario.paymentOutcome, voucher: scenario.voucher, heardFrom: scenario.heardFrom
+            )
             for dark in [false, true] {
                 let settings = SettingsModel()
                 settings.load()
