@@ -61,6 +61,7 @@ private func card(_ plan: AccountPlan, appStore: AccountAppStoreSubscription? = 
         #expect(trial.caption == "Ends D8")
         #expect(!trial.figureUrgent)
         #expect(trial.sidebar == "Trial, 9 days left")
+        #expect(trial.title == "stew Pro")
         let lastDay = card(AccountPlan(status: .trial, trialEndsAt: now.addingTimeInterval(3600)))
         #expect(lastDay.figure == "1 day left")
         #expect(lastDay.figureUrgent)
@@ -72,6 +73,7 @@ private func card(_ plan: AccountPlan, appStore: AccountAppStoreSubscription? = 
         #expect(ended.tone == .attention)
         #expect(ended.figure == nil)
         #expect(ended.sidebar == "Expired")
+        #expect(ended.title == "Trial")
     }
 
     @Test func anActivePlanShowsItsIntervalAndRenewal() {
@@ -81,6 +83,8 @@ private func card(_ plan: AccountPlan, appStore: AccountAppStoreSubscription? = 
         #expect(active.figure == "Yearly")
         #expect(active.caption == "Renews D23")
         #expect(active.sidebar == "stew Pro")
+        // The figure says Yearly: the name leaves it out.
+        #expect(active.title == "stew Pro")
         let ending = card(AccountPlan(status: .active, currentPeriodEnd: now.addingTimeInterval(23 * day), cancelAtPeriodEnd: true, interval: .month))
         #expect(ending.status == "Not renewing")
         #expect(ending.caption == "Ends D23")
@@ -94,6 +98,7 @@ private func card(_ plan: AccountPlan, appStore: AccountAppStoreSubscription? = 
             appStore: AccountAppStoreSubscription(productId: "monthly", renews: true, expiresAt: end)
         )
         #expect(appStore.figure == "Monthly")
+        #expect(appStore.title == "stew Pro (App Store)")
         #expect(appStore.line.contains(AccountPlanSummary.manageOnPhone))
         let thenWeb = card(
             AccountPlan(status: .active, currentPeriodEnd: end, cancelAtPeriodEnd: true, interval: .year, source: .appStore),
@@ -110,6 +115,17 @@ private func card(_ plan: AccountPlan, appStore: AccountAppStoreSubscription? = 
         #expect(gift.figure == "60 days left")
         #expect(gift.caption == "Ends D60")
         #expect(gift.sidebar == "stew Pro")
+        #expect(gift.title == "stew Pro")
+        let endedGift = card(AccountPlan(status: .gift, giftEndsAt: now.addingTimeInterval(-day)))
+        #expect(endedGift.status == "Expired")
+        #expect(endedGift.title == "stew Pro (gift)")
+    }
+
+    @Test func anEndedPlanKeepsItsIntervalInTheName() {
+        let ended = card(AccountPlan(status: .canceled, currentPeriodEnd: now.addingTimeInterval(-day), interval: .month))
+        #expect(ended.status == "Expired")
+        #expect(ended.figure == nil)
+        #expect(ended.title == "stew Pro, monthly")
     }
 
     @Test func aPaymentProblemKeepsTheSummaryLine() {
