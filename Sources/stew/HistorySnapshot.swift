@@ -13,6 +13,8 @@ enum PopoverSnapshot {
         var panel: [Item] = []
         var entries: [HistoryEntry] = []
         var unseen: Set<UUID> = []
+        /// Changes the requests once the panel shows them, as showing starts their clocks.
+        var shown: ([Item]) -> Void = { _ in }
     }
 
     static func render(to directory: String, write: (AnyView, Bool, String) -> Void) {
@@ -27,8 +29,10 @@ enum PopoverSnapshot {
         let scenarios = [
             Scenario(name: "menubar-popover", state: MenuBarState(openNeeds: Array(needs.prefix(1)), missedCount: 2), panel: waitingItems(), entries: sample.entries, unseen: sample.unseen),
             Scenario(name: "menubar-popover-waiting", panel: waitingItems()),
-            Scenario(name: "menubar-popover-clock-paused", panel: clockItems(viewing: false)),
-            Scenario(name: "menubar-popover-viewing", panel: clockItems(viewing: true)),
+            Scenario(name: "menubar-popover-clock-paused", panel: waitingItems(), shown: { items in pause(items[0]) }),
+            Scenario(name: "menubar-popover-viewing", panel: waitingItems(), shown: { items in
+                items[0].viewing = ViewingPause(phoneName: "Abby's iPhone", pairingId: "pair", started: Date())
+            }),
             Scenario(name: "menubar-popover-missed", state: MenuBarState(openNeeds: needs, missedCount: 3), entries: sample.entries, unseen: unseen),
             Scenario(name: "menubar-popover-paused", state: paused, entries: sample.entries, unseen: sample.unseen),
             Scenario(name: "menubar-popover-pausing", state: MenuBarState(pause: .startsAt(Date().addingTimeInterval(45)))),
@@ -44,6 +48,7 @@ enum PopoverSnapshot {
             for dark in [false, true] {
                 let coordinator = Coordinator()
                 for item in scenario.panel { coordinator.show(item) }
+                scenario.shown(scenario.panel)
                 let model = MenuBarPopoverModel()
                 model.showSample(state: scenario.state, entries: scenario.entries, mailbox: mailbox(for: scenario.entries, sample: sample.mailbox), unseen: scenario.unseen, coordinator: coordinator)
                 let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -90,18 +95,10 @@ enum PopoverSnapshot {
         return [front, question]
     }
 
-    /// The waiting requests with the front one's clock paused while a note is typed, or
-    /// with the front one open on the iPhone.
-    private static func clockItems(viewing: Bool) -> [Item] {
-        let items = waitingItems()
-        let front = items[0]
-        if viewing {
-            front.viewing = ViewingPause(phoneName: "Abby's iPhone", pairingId: "pair", started: Date())
-        } else {
-            front.deadline = nil
-            front.pausedRemaining = 42
-        }
-        return items
+    /// The clock paused with 42 seconds left, as while a note is typed.
+    private static func pause(_ item: Item) {
+        item.deadline = nil
+        item.pausedRemaining = 42
     }
 
     /// More requests than fit, with long titles and session names, and the front one in
