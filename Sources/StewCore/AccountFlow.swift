@@ -192,11 +192,10 @@ public struct PaymentWait: Equatable, Sendable {
     }
 
     /// Paid: an active plan that renews, or a web plan lined up behind an App Store
-    /// subscription that does not renew, which the server shows by listing no offers. Offers
-    /// show only while neither is so, so any checkout started from one ends here.
+    /// subscription that does not renew. Offers show only while neither is so, so any
+    /// checkout started from one ends here.
     public static func isPaid(_ account: Account) -> Bool {
-        if account.plan.status == .active && !account.plan.cancelAtPeriodEnd { return true }
-        return account.billedByAppStore && account.plan.cancelAtPeriodEnd && account.offers.isEmpty
+        (account.plan.status == .active && !account.plan.cancelAtPeriodEnd) || account.nextPlan != nil
     }
 
     public func step(account: Account?, now: Date) -> Step {
@@ -325,8 +324,8 @@ public struct AccountPlanSummary: Equatable, Sendable {
     public var asksForVoucher = true
     /// The notice once a checkout went through.
     public var paidNotice = "Payment received. Your plan is active."
-    /// While an App Store subscription renews: that the web plan costs less, and how to
-    /// switch.
+    /// Beside an App Store subscription: while it renews, that the web plan costs less and
+    /// how to switch; once a web plan is lined up behind it, that plan and when it starts.
     public var webPlan: Note?
 
     /// A row of its own: a short text and the hint under it.
@@ -338,13 +337,25 @@ public struct AccountPlanSummary: Equatable, Sendable {
     /// Where an App Store subscription is managed.
     public static let manageOnPhone = "Manage it on your iPhone: Settings ▸ Apple ID ▸ Subscriptions."
 
+    /// "stew Pro, monthly", "stew Pro, yearly", or "stew Pro" for another interval.
+    static func proName(interval: AccountBillingInterval?) -> String {
+        switch interval {
+        case .month: "stew Pro, monthly"
+        case .year: "stew Pro, yearly"
+        case .other, nil: "stew Pro"
+        }
+    }
+
     /// Days left, counted up: 30 hours is 2 days.
     public static func daysLeft(until end: Date, now: Date) -> Int {
         max(0, Int((end.timeIntervalSince(now) / 86_400).rounded(.up)))
     }
 
     /// `appStore` names an App Store subscription that ended, when it was the last plan.
-    public init(plan: AccountPlan, appStore: AccountAppStoreSubscription? = nil, now: Date, dateText: (Date) -> String) {
+    /// `nextPlan` is the web plan lined up behind an App Store subscription.
+    public init(
+        plan: AccountPlan, appStore: AccountAppStoreSubscription? = nil, nextPlan: AccountNextPlan? = nil, now: Date, dateText: (Date) -> String
+    ) {
         var plan = plan
         let fromAppStore = plan.source == .appStore
         let liveGift = plan.giftEndsAt.map { $0 > now } ?? (plan.status == .gift)
@@ -362,12 +373,7 @@ public struct AccountPlanSummary: Equatable, Sendable {
             }
         }
         if plan.status == .gift, !liveGift { plan.status = .expired }
-        var paidName: String
-        switch plan.interval {
-        case .month: paidName = "stew Pro, monthly"
-        case .year: paidName = "stew Pro, yearly"
-        case .other, nil: paidName = "stew Pro"
-        }
+        var paidName = Self.proName(interval: plan.interval)
         if fromAppStore { paidName += " (App Store)" }
         hasBilling = !fromAppStore && (plan.interval != nil || [.active, .pastDue, .canceled].contains(plan.status))
         let periodEnd = plan.currentPeriodEnd
@@ -394,6 +400,15 @@ public struct AccountPlanSummary: Equatable, Sendable {
             subscribeHint = "Starts when your App Store subscription \(ends). Checkout opens in your browser, where you can add a voucher code."
             asksForVoucher = false
             paidNotice = "Subscribed. The web plan starts when your App Store subscription \(ends)."
+            if let nextPlan {
+                // Nothing needs doing: the web plan takes over.
+                tone = .neutral
+                let starts = nextPlan.startsAt ?? periodEnd
+                webPlan = Note(
+                    text: Self.proName(interval: nextPlan.interval),
+                    hint: starts.map { "Starts \(dateText($0)), when your App Store subscription ends." } ?? "Starts when your App Store subscription ends."
+                )
+            }
         case .active where plan.cancelAtPeriodEnd:
             name = paidName
             status = "Not renewing"

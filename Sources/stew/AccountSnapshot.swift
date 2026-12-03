@@ -28,10 +28,13 @@ enum AccountSnapshot {
             AccountOffer(interval: .month, amount: 500, currency: "usd", label: "$5 / month", url: URL(string: "https://account.stewcli.com/checkout/start?account=acc_sample&interval=month&signature=sample")!),
             AccountOffer(interval: .year, amount: 5000, currency: "usd", label: "$50 / year", url: URL(string: "https://account.stewcli.com/checkout/start?account=acc_sample&interval=year&signature=sample")!),
         ]
-        func account(_ plan: AccountPlan, entitled: Bool, offers: [AccountOffer] = offers, appStore: AccountAppStoreSubscription? = nil) -> Account {
+        func account(
+            _ plan: AccountPlan, entitled: Bool, offers: [AccountOffer] = offers, appStore: AccountAppStoreSubscription? = nil,
+            nextPlan: AccountNextPlan? = nil
+        ) -> Account {
             Account(
                 id: "acc_sample", email: email, plan: plan, entitled: entitled, offers: offers, lease: entitled ? "sample.lease" : nil,
-                appStore: appStore, canSubscribeInApp: appStore == nil && !entitled
+                appStore: appStore, canSubscribeInApp: appStore == nil && !entitled, nextPlan: nextPlan
             )
         }
         let appStoreEnd = now.addingTimeInterval(23 * day)
@@ -77,6 +80,11 @@ enum AccountSnapshot {
             Scenario(name: "app-store-not-renewing", account: account(
                 AccountPlan(status: .active, currentPeriodEnd: appStoreEnd, cancelAtPeriodEnd: true, interval: .year, source: .appStore), entitled: true,
                 offers: deferredOffers, appStore: AccountAppStoreSubscription(productId: "nl.koode.stew.pro.yearly", renews: false, expiresAt: appStoreEnd)
+            )),
+            Scenario(name: "app-store-then-web", account: account(
+                AccountPlan(status: .active, currentPeriodEnd: appStoreEnd, cancelAtPeriodEnd: true, interval: .year, source: .appStore), entitled: true,
+                offers: [], appStore: AccountAppStoreSubscription(productId: "nl.koode.stew.pro.yearly", renews: false, expiresAt: appStoreEnd),
+                nextPlan: AccountNextPlan(source: .stripe, interval: .month, startsAt: appStoreEnd)
             )),
             Scenario(name: "expired", account: account(
                 AccountPlan(status: .expired, trialEndsAt: now.addingTimeInterval(-3 * day)), entitled: false

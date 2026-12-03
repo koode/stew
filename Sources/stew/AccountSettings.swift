@@ -98,7 +98,9 @@ struct AccountSettingsTab: View {
     @ViewBuilder
     private var signedIn: some View {
         if let details = account.account {
-            let summary = AccountPlanSummary(plan: details.plan, appStore: details.appStore, now: Date(), dateText: SettingsDate.text)
+            let summary = AccountPlanSummary(
+                plan: details.plan, appStore: details.appStore, nextPlan: details.nextPlan, now: Date(), dateText: SettingsDate.text
+            )
             Section("Signed in") {
                 LabeledContent("Email") {
                     Text(details.email)
