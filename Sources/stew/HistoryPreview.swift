@@ -90,7 +90,7 @@ struct OutcomeBanner: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: outcome.symbol)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(outcome.tone)
+                .foregroundStyle(outcome.tone?.color ?? Palette.secondary)
                 .frame(width: 14)
             Text(entry.outcomeLine(timeText: DateText.moment))
                 .font(.system(size: 12, weight: .semibold))
@@ -101,7 +101,7 @@ struct OutcomeBanner: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: Radius.box, style: .continuous).fill(outcome.tone.opacity(Tone.fillAlpha)))
+        .background(RoundedRectangle(cornerRadius: Radius.box, style: .continuous).fill(outcome.tone.map(Palette.toneFill) ?? Palette.hover))
     }
 }
 

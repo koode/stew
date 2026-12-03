@@ -190,7 +190,7 @@ struct RequestKind {
         case .question:
             self.init(title: "Question", symbol: "questionmark.bubble.fill", tile: .violet)
         case .needs:
-            self.init(title: "Needs you", symbol: NeedsStyle.symbol, tile: .teal)
+            self = .needs
         case .input(let input):
             self.init(title: input.secret ? "Secret" : "Input", symbol: input.secret ? "key.fill" : "character.cursor.ibeam", tile: .blue)
         case .notify(let notify):
@@ -208,6 +208,9 @@ struct RequestKind {
         self.symbol = symbol
         self.tile = tile
     }
+
+    /// Something only the person can do, in the panel, the popover and setup.
+    static let needs = RequestKind(title: "Needs you", symbol: "hand.tap.fill", tile: .teal)
 }
 
 /// The panel's header: the kind's tile, the kind and the session, then the queue

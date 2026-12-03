@@ -317,7 +317,7 @@ struct PairingStep<Content: View>: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text(title)
                     .font(.system(size: 13, weight: progress == .active ? .semibold : .regular))
-                    .foregroundStyle(progress == .upcoming ? Palette.secondary : Color.primary)
+                    .foregroundStyle(progress == .upcoming ? Palette.secondary : Palette.text)
                     .fixedSize(horizontal: false, vertical: true)
                 content
             }
