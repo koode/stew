@@ -63,13 +63,12 @@ struct RootView: View {
     private var width: CGFloat { Self.width(for: coordinator.current) }
 
     /// The panel's width for `item`: wider for a blocked call's grants and for options
-    /// with previews. A preview sits under the answers, so it needs room for a line of
-    /// code, not a second column.
+    /// with previews or images. A preview sits under the answers, so it needs room for a
+    /// line of code, not a second column.
     static func width(for item: Item?) -> CGFloat {
         if item?.blocked != nil { return 560 }
-        guard case .question = item?.request.prompt,
-              let flow = item?.flow,
-              flow.current.options.contains(where: { $0.preview != nil }) else { return 520 }
+        guard let item, case .question = item.request.prompt, let flow = item.flow,
+              flow.current.options.contains(where: { $0.preview != nil }) || item.request.hasOptionImages(question: flow.index) else { return 520 }
         return 560
     }
 }
@@ -172,7 +171,7 @@ struct ItemCard: View {
         case .permission(let permission):
             PermissionBody(permission: permission, item: item, coordinator: coordinator, interactive: interactive, risk: risk)
         case .notify(let notify):
-            NotifyBody(notify: notify, coordinator: coordinator)
+            NotifyBody(notify: notify, item: item, coordinator: coordinator)
         case .question:
             QuestionBody(item: item, coordinator: coordinator, interactive: interactive)
         case .needs(let needs):
@@ -747,6 +746,7 @@ struct PermissionBody: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .help(permission.action)
             }
+            ItemImages(item: item, coordinator: coordinator)
             if risk != nil, let summary = assessment?.summary, !summary.isEmpty {
                 LongText(text: summary, maxLines: 5)
             }
@@ -1010,6 +1010,7 @@ struct ScopeRow: View {
 
 struct NotifyBody: View {
     let notify: NotifyRequest
+    @ObservedObject var item: Item
     @ObservedObject var coordinator: Coordinator
     @Environment(\.panelInInspector) private var inInspector
 
@@ -1036,6 +1037,7 @@ struct NotifyBody: View {
                     LongText(text: body, secondary: true, maxLines: 10)
                 }
             }
+            ItemImages(item: item, coordinator: coordinator)
             HStack(spacing: 8) {
                 if let link = notify.link, let url = URL(string: link.url) {
                     Link(destination: url) {
@@ -1075,7 +1077,8 @@ struct QuestionBody: View {
             let question = flow.current
             let keymap = coordinator.keymap
             let hasPreview = question.options.contains { $0.preview != nil }
-            let highlighted = highlightedOption(flow)
+            let hasImages = item.request.hasOptionImages(question: flow.index)
+            let highlighted = coordinator.highlightedOption(item)
             VStack(alignment: .leading, spacing: Spacing.block) {
                 if flow.questions.count > 1 {
                     QuestionTabs(flow: flow) { coordinator.goToQuestion($0) }
@@ -1084,9 +1087,12 @@ struct QuestionBody: View {
                 if !(inInspector && flow.questions.count == 1) {
                     LongText(text: question.question, size: 15, weight: .semibold, maxLines: 5)
                 }
+                ItemImages(item: item, coordinator: coordinator)
                 VStack(alignment: .leading, spacing: 5) {
                     GroupedList {
-                        CappedScroll(limit: Self.optionsHeight) { options(flow, highlighted: highlighted, hasPreview: hasPreview) }
+                        CappedScroll(limit: Self.optionsHeight) {
+                            options(flow, highlighted: highlighted, hasPreview: hasPreview || hasImages)
+                        }
                     }
                     if question.multiSelect, coordinator.showsButtons {
                         Hint(Text("Choose any, then \(keymap[.submit].text) to submit."))
@@ -1094,6 +1100,18 @@ struct QuestionBody: View {
                 }
                 if hasPreview {
                     PreviewBox(content: previewContent(flow, index: highlighted))
+                }
+                if hasImages, question.options.indices.contains(highlighted) {
+                    let image = item.request.image(question: flow.index, option: highlighted)
+                    // The key cap shows where the shortcut opens this image: when the
+                    // request has no image of its own, which it would open first.
+                    let opensThis = image != nil && coordinator.imageToOpen(item) == image
+                    OptionImageBox(
+                        label: question.options[highlighted].label, image: image,
+                        shortcut: opensThis ? coordinator.openImageShortcut : nil
+                    ) { image in
+                        coordinator.openImage(image, of: item)
+                    }
                 }
                 if coordinator.textMode {
                     ReplyEditor(
@@ -1143,7 +1161,9 @@ struct QuestionBody: View {
                     shortcut: keymap.options[index],
                     selected: flow.selections[flow.index].contains(index),
                     multiSelect: question.multiSelect,
-                    showsPreview: hasPreview && index == highlighted
+                    showsPreview: hasPreview && index == highlighted,
+                    image: item.request.image(question: flow.index, option: index),
+                    openImage: { image in coordinator.openImage(image, of: item) }
                 ) {
                     coordinator.choose(option: index)
                 }
@@ -1158,13 +1178,6 @@ struct QuestionBody: View {
             }
         }
         }
-    }
-
-    /// The answer whose preview shows: the hovered one, else the chosen one, else the
-    /// first with a preview.
-    private func highlightedOption(_ flow: QuestionFlow) -> Int {
-        let options = flow.current.options
-        return item.hoveredOption ?? flow.selections[flow.index].sorted().first ?? options.firstIndex { $0.preview != nil } ?? 0
     }
 
     private func previewContent(_ flow: QuestionFlow, index: Int) -> PreviewBox.Content {
@@ -1223,7 +1236,8 @@ struct QuestionTabs: View {
     }
 }
 
-/// An answer in a grouped list: its key, label and description.
+/// An answer in a grouped list: its key, label and description, and at its trailing
+/// edge a small thumbnail of its image, which opens the image rather than choosing.
 struct OptionRow: View {
     let option: QuestionOption
     let shortcut: Shortcut
@@ -1231,6 +1245,8 @@ struct OptionRow: View {
     let multiSelect: Bool
     /// The preview under the list shows this answer.
     var showsPreview = false
+    var image: RequestImage? = nil
+    var openImage: (RequestImage) -> Void = { _ in }
     let action: () -> Void
 
     /// The key cap column and where the text starts, for the hairlines between rows.
@@ -1238,46 +1254,57 @@ struct OptionRow: View {
     static let textInset: CGFloat = 10 + keyColumn + 10
 
     var body: some View {
-        Button(action: action) {
-            HStack(alignment: .center, spacing: 10) {
-                Keycap(shortcut: shortcut)
-                    .frame(width: Self.keyColumn, alignment: .leading)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(option.label)
-                        .font(TypeScale.bodyMedium)
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .help(option.label)
-                    if !option.description.isEmpty {
-                        Text(option.description)
-                            .font(TypeScale.caption)
-                            .foregroundStyle(Palette.secondary)
-                            .lineLimit(3)
+        HStack(alignment: .center, spacing: 10) {
+            Button(action: action) {
+                HStack(alignment: .center, spacing: 10) {
+                    Keycap(shortcut: shortcut)
+                        .frame(width: Self.keyColumn, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(option.label)
+                            .font(TypeScale.bodyMedium)
+                            .foregroundStyle(Palette.text)
+                            .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
-                            .help(option.description)
+                            .help(option.label)
+                        if !option.description.isEmpty {
+                            Text(option.description)
+                                .font(TypeScale.caption)
+                                .foregroundStyle(Palette.secondary)
+                                .lineLimit(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .help(option.description)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if option.preview != nil {
+                        Image(systemName: "rectangle.split.2x1")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(showsPreview ? Palette.paprikaText : Palette.secondary)
+                            .help("Has a preview")
                     }
                 }
-                Spacer(minLength: 0)
-                if option.preview != nil {
-                    Image(systemName: "rectangle.split.2x1")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(showsPreview ? Palette.paprikaText : Palette.secondary)
-                        .help("Has a preview")
-                }
-                if multiSelect {
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if let image {
+                OptionThumbnail(image: image) { openImage(image) }
+            }
+            if multiSelect {
+                Button(action: action) {
                     Image(systemName: selected ? "checkmark.square.fill" : "square")
                         .font(.system(size: 14))
                         .foregroundStyle(selected ? Palette.paprika : Palette.secondary)
+                        .frame(minHeight: 40)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-            .background(selected ? Palette.selection : showsPreview ? Palette.hover : Color.clear)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(selected ? Palette.selection : showsPreview ? Palette.hover : Color.clear)
     }
 }
 

@@ -153,11 +153,11 @@ enum HistoryPreviewMode: Equatable {
     case ended
 
     /// Closing, more time and "later" belong to a waiting caller; a preview has none.
-    /// An ended request only pages through its questions.
+    /// An ended request only pages through its questions and opens its images.
     func allows(_ action: HotkeyAction) -> Bool {
         switch self {
         case .late: ![.dismiss, .dismissAll, .extend, .enterLater, .enterSoon].contains(action)
-        case .ended: [.next, .previous].contains(action)
+        case .ended: [.next, .previous, .openImage].contains(action)
         }
     }
 }
@@ -231,6 +231,10 @@ final class Coordinator: ObservableObject {
     var history: HistoryStore?
     /// Where the daemon keeps its copies of request images.
     var imageStore = RequestImageStore(directory: Paths.images)
+    /// Shows a request image full size; its owner is the panel's request, nil from History.
+    var onOpenImage: (RequestImage, _ title: String, _ owner: UUID?) -> Void = { image, title, owner in
+        ImageViewer.shared.toggle(image, title: title, owner: owner)
+    }
     /// Opens History on its requests; true shows only missed requests. The
     /// id selects that request.
     var onOpenHistory: ((Bool, UUID?) -> Void)?
@@ -1597,6 +1601,10 @@ final class Coordinator: ObservableObject {
             return
         }
         guard let item = current else { return }
+        if action == .openImage {
+            if let image = imageToOpen(item) { openImage(image, of: item) }
+            return
+        }
         if item.closedEntry != nil {
             // The session already handled it: closing it is all that is left to do.
             if action == .dismiss { remove(item) }
@@ -1721,6 +1729,45 @@ final class Coordinator: ObservableObject {
         engage(item)
     }
 
+    /// The answer a question shows the preview or image of: the hovered one, else the
+    /// chosen one, else the first with a preview or an image.
+    func highlightedOption(_ item: Item) -> Int {
+        guard let flow = item.flow else { return 0 }
+        let options = flow.current.options
+        let hasImages = item.request.hasOptionImages(question: flow.index)
+        return item.hoveredOption ?? flow.selections[flow.index].sorted().first ?? options.indices.first { index in
+            options[index].preview != nil || (hasImages && item.request.image(question: flow.index, option: index) != nil)
+        } ?? 0
+    }
+
+    /// The image the open-image shortcut shows for `item`, if it has one.
+    func imageToOpen(_ item: Item) -> RequestImage? {
+        item.request.imageToOpen(
+            question: item.flow?.index, highlightedOption: item.flow == nil ? nil : highlightedOption(item),
+            isAvailable: RequestImageLoader.isAvailable
+        )
+    }
+
+    /// The open-image shortcut while it works on the panel, for its key cap; nil while it
+    /// does not, such as while the note field has the keyboard.
+    var openImageShortcut: Shortcut? {
+        activeBindings().first { $0.1 == .action(.openImage) }?.0
+    }
+
+    /// Shows `image` full size in a window that never takes keyboard focus, or closes it
+    /// when it already shows that image.
+    func openImage(_ image: RequestImage, of item: Item) {
+        var title = "Image"
+        if let question = image.question, let option = image.option, let flow = item.flow,
+           flow.questions.indices.contains(question), flow.questions[question].options.indices.contains(option) {
+            title = "Image for \u{201C}\(flow.questions[question].options[option].label)\u{201D}"
+        } else {
+            let images = item.request.requestImages
+            if images.count > 1, let index = images.firstIndex(of: image) { title = "Image \(index + 1) of \(images.count)" }
+        }
+        onOpenImage(image, title, historyPreview == nil ? item.id : nil)
+    }
+
     func goToQuestion(_ index: Int) {
         current?.flow?.go(to: index)
         current?.questionNotice = nil
@@ -1782,6 +1829,7 @@ final class Coordinator: ObservableObject {
         guard let item = current else { return [] }
         var bindings: [(Shortcut, PanelAction)] = [(keymap[.dismiss], .action(.dismiss))]
         if items.count > 1 { bindings.append((keymap[.dismissAll], .action(.dismissAll))) }
+        if imageToOpen(item) != nil { bindings.append((keymap[.openImage], .action(.openImage))) }
         switch item.request.prompt {
         case .permission:
             if item.timeLimit != nil, !item.engaged { bindings.append((keymap[.extend], .action(.extend))) }

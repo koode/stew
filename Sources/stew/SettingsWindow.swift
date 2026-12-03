@@ -642,6 +642,7 @@ struct KeySettings: View {
         (.next, "Next question"),
         (.dismiss, "Dismiss"),
         (.dismissAll, "Dismiss all"),
+        (.openImage, "Open image"),
     ]
 
     var body: some View {
@@ -652,7 +653,7 @@ struct KeySettings: View {
                 FormGroup(title: "Answer", footer: "Click a key, then press the new combination. It needs Control, Option or Command, so plain typing never answers a panel. Esc cancels.") {
                     ForEach(Self.answering, id: \.0) { action, name in recorder(name, action) }
                 }
-                FormGroup(title: "Move and dismiss") {
+                FormGroup(title: "Move, dismiss and view") {
                     ForEach(Self.moving, id: \.0) { action, name in recorder(name, action) }
                 }
                 FormGroup(title: "Options") {

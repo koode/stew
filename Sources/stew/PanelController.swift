@@ -73,6 +73,7 @@ final class PanelController {
     }
 
     private func apply() {
+        ImageViewer.shared.panelShows(coordinator.current?.id)
         guard let item = coordinator.current else {
             hotkeys.unregisterAll()
             registeredSignature = ""
