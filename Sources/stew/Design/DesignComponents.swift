@@ -453,8 +453,13 @@ struct RiskHeader<Trailing: View>: View {
                         .minimumScaleFactor(0.7)
                     if busy { ProgressView().controlSize(.small) }
                 }
-                SeverityMeter(severity: severity, tint: tint)
-                    .frame(width: 236)
+                // The meter shows a level, or holds its place while the check that
+                // finds one still runs. Without a level and without a check there is
+                // nothing to measure, so the word stands alone.
+                if severity != nil || busy {
+                    SeverityMeter(severity: severity, tint: tint)
+                        .frame(width: 236)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing
