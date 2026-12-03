@@ -211,6 +211,12 @@ When Claude needs one value it cannot pick from a list, such as a domain, a name
 
 ![A secret input with Give me 5 min and I'll enter it later](docs/images/input-secret-light.png)
 
+### Images
+
+Claude and Codex can attach up to 3 images to a request: a screenshot of a UI state, an error on screen, or a picture per option of a question (`"image"` on the option in the question JSON). `--image PATH` takes PNG, JPEG, HEIC, GIF and WebP files of up to 30 MB, on `permit`, `notify`, `ask`, `input` and `needs`. The daemon keeps its own copy in `~/Library/Application Support/stew/images` (folders 0700, files 0600) for as long as the request is open or in the history, so the agent may delete its file at once.
+
+A paired iPhone gets a smaller copy of each image (at most 1600 pixels on the long side, without the file's metadata), encrypted on the Mac with the pairing's key and kept on the relay only until the request ends, for 24 hours at most. When the relay keeps no images, the phone shows the request without them and says how many are on the Mac.
+
 ### The skill
 
 The skill tells agent sessions to use stew when you are probably not watching the terminal: background jobs, long tasks, decisions that block progress. Claude Code reads it from `~/.claude/skills/stew`, or from the plugin as `stew:stew` when the plugin is on, Codex from `~/.agents/skills/stew`. Edit its `SKILL.md` to change when sessions use it; `stew setup` writes it again.
@@ -234,6 +240,9 @@ stew input "Which domain should the staging site use?" --why "The DNS record nee
 #   {"id":"…","status":"answered","text":"staging.example.com"}
 #   --default TEXT prefills the field, --multiline lets Return add a line,
 #   --secret masks it and keeps the answer out of every file.
+
+# Any of the above with images (up to 3): --image screenshot.png
+stew notify "The build failed" --body "See the simulator." --level error --image ./simulator.png
 
 # Something only the user can do. Returns at once with {"status":"shown","id":"…"}.
 stew needs "Log in to npm so I can publish 2.4.0" --why "The publish failed with E401." \
@@ -476,7 +485,7 @@ The window has seven panes, picked from its toolbar:
 - **No API billing.** The risk check runs `claude -p` with no tools, no settings sources (so no hooks) and no saved session, or `codex exec` read-only with no tools, no user config, no hooks and no saved session. It runs only on a subscription login: API key variables are removed from its environment, and it refuses to run unless `claude auth status` reports a claude.ai login, or `codex login status` a ChatGPT login.
 - **No self-approval.** The daemon accepts answers only from its own panel. Its test mode, which accepts simulated key presses on its socket, has to be turned on when the daemon starts, so a caller cannot approve its own request.
 - **Signed updates only.** An update needs a valid Ed25519 signature from the stew release key and Koode's Developer ID code signature. The release server only serves the files.
-- **Local files only.** The socket is `~/Library/Application Support/stew/stew.sock` (mode 0600). Approvals are in `grants.json` next to it. Open needs items are in `needs.json` (mode 0600), with their commands as given so the copy button copies the real command; the panel and the history show secrets as `••••`. Logs go to `~/Library/Logs/stew.log`.
+- **Local files only.** The socket is `~/Library/Application Support/stew/stew.sock` (mode 0600). Approvals are in `grants.json` next to it. Open needs items are in `needs.json` (mode 0600), with their commands as given so the copy button copies the real command; the panel and the history show secrets as `••••`. Copies of request images are in `images/` next to it, and go with their history entry. Logs go to `~/Library/Logs/stew.log`.
 - **Web links only.** A needs item's links must be `http` or `https`, so a click can only open the browser, never a file or an app.
 
 ## Uninstall

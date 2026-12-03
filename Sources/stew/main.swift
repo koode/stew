@@ -12,7 +12,9 @@ USAGE
   stew notify TITLE [--body TEXT] [--level info|success|warning|error] [--wait] [common]
   stew ask [--json JSON | --file PATH | stdin] [common]
       Input has the AskUserQuestion shape: {"questions":[{"question","header",
-      "options":[{"label","description","preview"?}],"multiSelect"}]}
+      "options":[{"label","description","preview"?,"image"?}],"multiSelect"}]}
+      An option's "image" is the path of an image shown with that option; it
+      counts toward the 3 images of --image.
   stew input QUESTION [--why TEXT] [--placeholder TEXT] [--default TEXT] [common]
              [--pattern REGEX [--format TEXT]] [--secret] [--multiline]
       Ask for one typed answer: a domain, a name, a code, a password. The
@@ -25,6 +27,7 @@ USAGE
       they enter it on the Mac. --multiline lets Return add a line.
   stew needs TITLE [--why TEXT] [--step TEXT]... [--command CMD|-]... [--link URL]...
              [--done LABEL] [--answer LABEL]... [--wait [--timeout SECONDS]] [--session NAME]
+             [--image PATH]...
       Tell the user you need them to do something only they can do (log in, buy,
       approve in a web page, a physical action). Returns at once with the item's
       id; it stays open, also across restarts, until it is resolved. --wait blocks
@@ -96,6 +99,10 @@ COMMON
                      the config, 1 min, for permit, ask and input). 0 means
                      no limit. When it runs out the answer is "timeout" with a
                      note for the agent. The user can add time with ⌘E.
+  --image PATH       Show an image with the request, such as a screenshot of a UI
+                     state or an error on screen (repeat it, up to 3: PNG, JPEG,
+                     HEIC, GIF or WebP, at most 30 MB each). It also goes to the
+                     paired iPhone, end-to-end encrypted.
 
 EXIT CODES
   0 approved / answered / acknowledged / shown / done / resolved, 1 denied, 2 dismissed,
@@ -205,6 +212,20 @@ func permissionRequest(_ arguments: Arguments) throws -> PermissionRequest {
     var command = arguments.options["command"]
     if command == "-" { command = readStandardInput().trimmingCharacters(in: .newlines) }
     return PermissionRequest(action: try arguments.required("action"), command: command, reason: try arguments.required("reason"))
+}
+
+/// `--image PATH` (repeatable) and, for a question, the options' `image` paths: at most
+/// `RequestImages.maxCount` in all, each checked here so the agent gets a clear error.
+/// Returns the questions with the options' paths moved into the images.
+func requestImages(_ arguments: Arguments, questions: QuestionSet? = nil) throws -> (images: [RequestImage]?, questions: QuestionSet?) {
+    do {
+        let collected = try RequestImages.collect(
+            paths: arguments.lists["image"] ?? [], questions: questions, workingDirectory: FileManager.default.currentDirectoryPath
+        )
+        return (collected.images.isEmpty ? nil : collected.images, collected.questions)
+    } catch {
+        throw UsageError("\(error)")
+    }
 }
 
 func emit(_ response: StewResponse) -> Never {
@@ -318,14 +339,18 @@ func runNeeds(_ arguments: Arguments) throws {
         let wait = arguments.flags.contains("wait")
         let timeout = try arguments.timeout
         if timeout != nil, !wait { throw UsageError("--timeout applies only with --wait; a needs item has no time limit") }
-        emit(Client.send(StewRequest(session: currentSession(arguments), prompt: .needs(needs), timeout: timeout, wait: wait)))
+        let images = try requestImages(arguments).images
+        emit(Client.send(StewRequest(session: currentSession(arguments), prompt: .needs(needs), timeout: timeout, wait: wait, images: images)))
     }
 }
 
 func runCommand(_ command: String, _ arguments: Arguments) throws {
     switch command {
     case "permit":
-        let request = StewRequest(session: currentSession(arguments), prompt: .permission(try permissionRequest(arguments)), timeout: try arguments.timeout)
+        let request = StewRequest(
+            session: currentSession(arguments), prompt: .permission(try permissionRequest(arguments)), timeout: try arguments.timeout,
+            images: try requestImages(arguments).images
+        )
         emit(Client.send(request))
 
     case "notify":
@@ -338,7 +363,8 @@ func runCommand(_ command: String, _ arguments: Arguments) throws {
             session: currentSession(arguments),
             prompt: .notify(NotifyRequest(title: title, body: body, level: level)),
             timeout: try arguments.timeout,
-            wait: arguments.flags.contains("wait")
+            wait: arguments.flags.contains("wait"),
+            images: try requestImages(arguments).images
         )
         emit(Client.send(request))
 
@@ -361,7 +387,12 @@ func runCommand(_ command: String, _ arguments: Arguments) throws {
             throw UsageError("invalid question JSON: \(error)")
         }
         try questionSet.validate()
-        emit(Client.send(StewRequest(session: currentSession(arguments), prompt: .question(questionSet), timeout: try arguments.timeout)))
+        let collected = try requestImages(arguments, questions: questionSet)
+        let request = StewRequest(
+            session: currentSession(arguments), prompt: .question(collected.questions ?? questionSet), timeout: try arguments.timeout,
+            images: collected.images
+        )
+        emit(Client.send(request))
 
     case "input":
         guard let question = arguments.positional.first, !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -385,7 +416,8 @@ func runCommand(_ command: String, _ arguments: Arguments) throws {
         } catch {
             throw UsageError("\(error)")
         }
-        emit(Client.send(StewRequest(session: currentSession(arguments), prompt: .input(input), timeout: try arguments.timeout)))
+        let images = try requestImages(arguments).images
+        emit(Client.send(StewRequest(session: currentSession(arguments), prompt: .input(input), timeout: try arguments.timeout, images: images)))
 
     case "needs":
         try runNeeds(arguments)

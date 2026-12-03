@@ -37,6 +37,10 @@ enum Paths {
     /// STEW_LOG keeps test runs out of the real log.
     static var log: String { ProcessInfo.processInfo.environment["STEW_LOG"] ?? home + "/Library/Logs/stew.log" }
 
+    /// The daemon's copies of request images, next to the socket like History, so a test
+    /// daemon keeps its own.
+    static var images: String { (socket as NSString).deletingLastPathComponent + "/images" }
+
     /// Last update check, next to the socket, so a test daemon keeps its own.
     static var updateState: String { (socket as NSString).deletingLastPathComponent + "/update-state.json" }
     static var launchAgent: String { home + "/Library/LaunchAgents/\(launchAgentLabel).plist" }

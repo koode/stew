@@ -80,7 +80,25 @@ stew input "What is the npm one-time password?" --secret --pattern '[0-9]{6}' --
 - Use `--secret` for anything you would not want in a log: stew keeps it out of its history and files, and the iPhone never sees it. Do not repeat a secret in your messages, files or commits, and do not put it on a command line others can read; pass it on stdin or through an environment variable.
 - A secret can come back as `"status":"later"`: the user will type it on their Mac later. Do not ask for it again. Continue with work that does not need it; the secret then reaches you as a late answer (see below). A secret that timed out can also still arrive as a late answer, as the timeout note says.
 
-Common flags: `--session NAME` overrides the label. `--timeout SECONDS` sets the time to answer (default from the user's settings, 1 minute; `0` means no limit). The user can add time.
+Common flags: `--session NAME` overrides the label. `--timeout SECONDS` sets the time to answer (default from the user's settings, 1 minute; `0` means no limit). The user can add time. `--image PATH` attaches an image (see below).
+
+## Images
+
+Attach an image when it says more than words: a UI state you want the user to check, an error on screen, a layout or design to choose from.
+
+```bash
+stew permit --action "Ship the new checkout page" --reason "This is how it looks now." --image /tmp/checkout.png
+stew notify "The build failed" --body "The error is on screen in the simulator." --level error --image ./simulator.png
+# An image per option: add "image" to the option in the question JSON.
+stew ask --json '{"questions":[{"question":"Which header?","header":"Design","multiSelect":false,
+  "options":[{"label":"Compact","description":"One row","image":"/tmp/compact.png"},
+             {"label":"Tall","description":"Two rows","image":"/tmp/tall.png"}]}]}'
+```
+
+- `--image` works on `permit`, `notify`, `ask`, `input` and `needs`; repeat it for more. At most 3 images per request, option images included. PNG, JPEG, HEIC, GIF or WebP, at most 30 MB each. A missing or unreadable file is an error (exit 4) and nothing is shown.
+- Claude Code's AskUserQuestion tool takes no images: for a question with images, use `stew ask`.
+- stew keeps its own copy, so you may delete the file once the command returned.
+- The images go to the user's devices: the Mac, and the paired iPhone, end-to-end encrypted. Crop to what matters and never attach a screenshot that shows a secret, a password or someone else's private data.
 
 ## When you need the user to do something
 

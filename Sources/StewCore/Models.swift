@@ -108,11 +108,16 @@ public struct QuestionOption: Codable, Equatable, Sendable {
     public var label: String
     public var description: String
     public var preview: String?
+    /// The path of an image for this option, as the agent writes it in the question JSON.
+    /// The command line moves it into the request's `images`, so it is nil everywhere past
+    /// the command line.
+    public var image: String?
 
-    public init(label: String, description: String, preview: String? = nil) {
+    public init(label: String, description: String, preview: String? = nil, image: String? = nil) {
         self.label = label
         self.description = description
         self.preview = preview
+        self.image = image
     }
 }
 
@@ -205,18 +210,25 @@ public struct StewRequest: Codable, Equatable, Sendable {
     public var wait: Bool
     /// Set by the hooks: the asking agent and the blocked call, for a late answer.
     public var origin: RequestOrigin?
+    /// Up to `RequestImages.maxCount` images, for the request as a whole or on a
+    /// question's options. Nil when there are none.
+    public var images: [RequestImage]?
 
-    public init(session: SessionInfo, prompt: Prompt, timeout: Double? = nil, maxWait: Double? = nil, wait: Bool = true, origin: RequestOrigin? = nil) {
+    public init(
+        session: SessionInfo, prompt: Prompt, timeout: Double? = nil, maxWait: Double? = nil, wait: Bool = true, origin: RequestOrigin? = nil,
+        images: [RequestImage]? = nil
+    ) {
         self.session = session
         self.prompt = prompt
         self.timeout = timeout
         self.maxWait = maxWait
         self.wait = wait
         self.origin = origin
+        self.images = images
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, session, timeout, maxWait, wait, origin, permission, notify, question, needs, input
+        case kind, session, timeout, maxWait, wait, origin, images, permission, notify, question, needs, input
     }
 
     /// The effective time limit, given the configured default. Nil means none.
@@ -291,6 +303,7 @@ public struct StewRequest: Codable, Equatable, Sendable {
         maxWait = try container.decodeIfPresent(Double.self, forKey: .maxWait)
         wait = try container.decodeIfPresent(Bool.self, forKey: .wait) ?? true
         origin = try container.decodeIfPresent(RequestOrigin.self, forKey: .origin)
+        images = try container.decodeIfPresent([RequestImage].self, forKey: .images)
         let kind = try container.decode(String.self, forKey: .kind)
         switch kind {
         case "permission":
@@ -316,6 +329,7 @@ public struct StewRequest: Codable, Equatable, Sendable {
         try container.encodeIfPresent(maxWait, forKey: .maxWait)
         try container.encode(wait, forKey: .wait)
         try container.encodeIfPresent(origin, forKey: .origin)
+        try container.encodeIfPresent(images, forKey: .images)
         switch prompt {
         case .permission(let permission): try container.encode(permission, forKey: .permission)
         case .notify(let notify): try container.encode(notify, forKey: .notify)

@@ -223,6 +223,8 @@ final class Coordinator: ObservableObject {
     var onIdle: (() -> Void)?
     /// Where finished requests are recorded. Nil when rendering snapshots.
     var history: HistoryStore?
+    /// Where the daemon keeps its copies of request images.
+    var imageStore = RequestImageStore(directory: Paths.images)
     /// Opens the menu bar popover on its requests; true shows only missed requests. The
     /// id selects that request.
     var onOpenHistory: ((Bool, UUID?) -> Void)?
@@ -296,10 +298,15 @@ final class Coordinator: ObservableObject {
             return
         }
         do {
-            let request = try Wire.decode(StewRequest.self, line: line)
+            var request = try Wire.decode(StewRequest.self, line: line)
             if case .question(let set) = request.prompt { try set.validate() }
             if case .needs(let needs) = request.prompt { try needs.validate() }
             if case .input(let input) = request.prompt { try input.validate() }
+            if let images = request.images {
+                try RequestImages.validate(images, prompt: request.prompt)
+                // The daemon's own copies: the agent may delete its files once it asked.
+                request.images = images.isEmpty ? nil : try imageStore.adopt(images)
+            }
             enqueue(request, connection: connection)
         } catch {
             connection.send((try? Wire.encode(StewResponse(status: .error, error: "bad request: \(error)"))) ?? Data())
@@ -478,7 +485,7 @@ final class Coordinator: ObservableObject {
             connection?.send((try? Wire.encode(response)) ?? Data())
             return
         }
-        let record = NeedsItem(id: NeedsBook.newID(existing: needsStore.items), created: Date(), session: request.session, needs: needs)
+        let record = NeedsItem(id: NeedsBook.newID(existing: needsStore.items), created: Date(), session: request.session, needs: needs, images: request.images)
         for replaced in needsStore.add(record) {
             // A session's newer automatic need supersedes its older one; the old one
             // never ended, so it goes without a history entry.
@@ -511,7 +518,7 @@ final class Coordinator: ObservableObject {
     private func queueNeeds(_ record: NeedsItem, evenWhilePaused: Bool = false) {
         guard !items.contains(where: { $0.needsID == record.id }) else { return }
         guard evenWhilePaused || activePause == nil else { return }
-        let item = Item(request: StewRequest(session: record.session, prompt: .needs(record.needs), wait: false), connection: nil)
+        let item = Item(request: record.request, connection: nil)
         item.needsID = record.id
         let wasEmpty = items.isEmpty
         items.append(item)
@@ -1230,6 +1237,20 @@ final class Coordinator: ObservableObject {
         LateAnswerFile.update { $0.forgetHistory() }
         Log.write("history: cleared by the user")
         refreshMissed()
+        sweepImages()
+    }
+
+    /// Removes the image copies of requests that are neither open nor in History. Runs off
+    /// the main queue; History's own queue orders it after a prune or a clear.
+    func sweepImages() {
+        let open = items.flatMap { $0.request.images ?? [] } + needsStore.items.flatMap { $0.images ?? [] }
+        let store = imageStore
+        let history = history
+        DispatchQueue.global(qos: .utility).async {
+            let kept = open + (history?.read() ?? []).flatMap { $0.request?.images ?? [] }
+            let removed = store.sweep(keeping: kept)
+            if removed > 0 { Log.write("images: removed \(removed) folders no request refers to") }
+        }
     }
 
     /// The history showed, in the popover or the History pane: missed requests so far

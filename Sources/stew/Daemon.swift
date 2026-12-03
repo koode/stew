@@ -258,6 +258,7 @@ enum Daemon {
         Log.write("stew daemon \(AppVersion.running) listening on \(Paths.socket)")
         history.prune(keepDays: coordinator.config.historyDays)
         LateAnswerFile.update { _ in }
+        coordinator.sweepImages()
         // The pause first, so needs items that come back while paused wait in the menu.
         coordinator.restoreState()
         coordinator.restoreNeeds()
@@ -266,6 +267,7 @@ enum Daemon {
         historyPruner = Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { _ in
             coordinator.reloadConfigIfChanged()
             history.prune(keepDays: coordinator.config.historyDays)
+            coordinator.sweepImages()
             // Drops late answers and timed-out requests older than a day.
             LateAnswerFile.update { _ in }
         }
