@@ -88,7 +88,7 @@ struct SetupWelcome: View {
             )
             VStack(alignment: .leading, spacing: 16) {
                 FeatureRow(title: "Answer with a key") {
-                    KindTile(symbol: "command", color: .violet, size: 34)
+                    KindTile(symbol: SettingsTab.keys.sidebarSymbol, color: SettingsTab.keys.tile, size: 34)
                 } detail: {
                     Text("\(keys[.approve].description) approves and \(keys[.deny].description) denies. The panel never takes the keyboard from what you are typing.")
                 }
@@ -351,7 +351,7 @@ struct SetupPhone: View {
             )
             GroupedList {
                 row(
-                    symbol: "person.fill", tile: .violet, name: "Account",
+                    symbol: "person.fill", tile: .graphite, name: "Account",
                     status: StatusPill(text: signedIn ? "Signed in" : "Not signed in", tone: signedIn ? .green : nil),
                     button: "Open Account", hint: "The iPhone app needs a stew account, with stew Pro after the free trial."
                 ) { setup.onOpenSettings?(.account) }
@@ -409,7 +409,7 @@ struct SetupDone: View {
                 FeatureRow(title: "This setup") {
                     KindTile(symbol: "list.bullet", color: .teal, size: 34)
                 } detail: {
-                    Text(iconShown ? "Right-click the icon, then Set up stew…, or use Settings\u{00A0}▸ General." : "Settings ▸ General ▸ Set up stew…")
+                    Text(iconShown ? "Right-click the icon, then Set up stew, or use Settings\u{00A0}▸ General." : "Settings\u{00A0}▸ General ▸ Set up stew.")
                 }
                 FeatureRow(title: "Help") {
                     KindTile(symbol: "questionmark", color: .blue, size: 34)
