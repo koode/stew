@@ -19,9 +19,28 @@ enum BrandFont {
         }
     }
 
-    /// A heading as stewcli.com sets one: extra bold (800).
+    /// A heading as stewcli.com sets one: extra bold (800), at the optical size of its
+    /// point size, as a browser picks it. CoreText would otherwise use the font's default
+    /// optical size, 96 pt, whose letters sit too close at heading sizes.
     static func heading(size: CGFloat) -> Font {
-        .custom(family, size: size).weight(.heavy)
+        let variations: [NSNumber: NSNumber] = [
+            NSNumber(value: axis("wght")): 800,
+            NSNumber(value: axis("opsz")): NSNumber(value: Double(size)),
+        ]
+        let descriptor = CTFontDescriptorCreateWithAttributes([
+            kCTFontFamilyNameAttribute: family,
+            kCTFontVariationAttribute: variations,
+        ] as CFDictionary)
+        let font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
+        // Without the bundled font, CoreText falls back to another family: use the system
+        // font's heaviest weight instead.
+        guard CTFontCopyFamilyName(font) as String == family else { return .system(size: size, weight: .heavy) }
+        return Font(font)
+    }
+
+    /// A variation axis's four-letter tag as the number CoreText keys it by.
+    private static func axis(_ tag: String) -> UInt32 {
+        tag.utf8.reduce(0) { ($0 << 8) | UInt32($1) }
     }
 
     /// The website's letter spacing for headings, -0.025em.
