@@ -606,7 +606,7 @@ struct RiskDisplay {
         case .blocked(let blocked):
             let look = RiskBannerLook.blocked(explanation: blocked.explanation, hardDeny: blocked.hardDeny, explaining: item.explaining, recorded: recorded)
             let severity = blocked.explanation?.severity ?? recorded
-            let word = severity?.label ?? (look.mark == .spinner ? "Checking" : "Blocked")
+            let word = severity?.label ?? (look.mark == .spinner ? "Checking" : "Unknown risk")
             return RiskDisplay(look: look, word: word, severity: severity)
         case .done(let assessment):
             let look = RiskBannerLook.checked(assessment, hardDeny: item.isHardDeny)
@@ -844,6 +844,20 @@ struct PermissionBody: View {
             if blocked.explanation == nil, item.explaining {
                 InspectorRow(label: "Risk check") {
                     Text("Checking what in this call is risky…").foregroundStyle(Palette.secondary)
+                }
+            } else if blocked.explanation == nil, let unrated = item.unrated {
+                InspectorRow(label: "Risk check") {
+                    switch unrated {
+                    case .off:
+                        Text("Off. Turn it on in Settings\u{00A0}▸ Agents to rate the risk of blocked calls.")
+                            .foregroundStyle(Palette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    case .failed(let reason):
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Unavailable")
+                            Text(reason).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true).lineLimit(3)
+                        }
+                    }
                 }
             }
             if let reversibility = blocked.explanation?.reversibilityLine {

@@ -44,6 +44,9 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/stew"
 chmod 755 "$app/Contents/MacOS/stew"
 cp "$project_root/Resources/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
+# The heading font of stewcli.com, with its license (SIL Open Font License).
+mkdir -p "$app/Contents/Resources/Fonts"
+cp "$project_root/Resources/Fonts/BricolageGrotesque.ttf" "$project_root/Resources/Fonts/OFL.txt" "$app/Contents/Resources/Fonts/"
 # The installers copy the skill out of the app, and the uninstaller ships inside it,
 # so an install from a release zip has both without the source repository.
 mkdir -p "$app/Contents/Resources/skill"

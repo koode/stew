@@ -2,6 +2,12 @@ import AppKit
 import Foundation
 import StewCore
 
+/// Why stew's risk check gave a blocked call no rating: the panel then says "Unknown risk".
+enum Unrated: Equatable {
+    case off
+    case failed(String)
+}
+
 enum RiskState: Equatable {
     case off
     case checking
@@ -40,6 +46,8 @@ final class Item: ObservableObject, Identifiable {
     @Published var deadline: Date?
     /// stew's own risk check of a blocked call is still running.
     @Published var explaining = false
+    /// Why a blocked call has no rating from stew's risk check, once it is known.
+    @Published var unrated: Unrated?
     /// The running check uses stew's default rules, not Claude Code's auto mode rules.
     @Published var checkUsesDefaultRules = false
     /// Time left, kept while the clock is paused for typing a note or picking a grant.
@@ -485,7 +493,7 @@ final class Coordinator: ObservableObject {
         item.timeLimit = request.timeLimit(defaultTimeout: config.responseTimeout)
         if case .permission(let permission) = request.prompt, let blocked = permission.blocked {
             item.risk = .blocked(blocked)
-            if config.classifier.enabled { explain(blocked, permission, of: item) }
+            if config.classifier.enabled { explain(blocked, permission, of: item) } else { item.unrated = .off }
         } else if case .permission(let permission) = request.prompt, config.classifier.enabled {
             item.risk = .checking
             item.checkUsesDefaultRules = RiskChecker.expectsDefaultRules(session: request.session, config: config.classifier)
@@ -527,6 +535,7 @@ final class Coordinator: ObservableObject {
                 explained.explanation = assessment
                 item.risk = .blocked(explained)
             case .failure(let error):
+                item.unrated = .failed("\(error)")
                 Log.append("risk check of a blocked call: \(error)")
             }
             self?.changed()
@@ -971,6 +980,12 @@ final class Coordinator: ObservableObject {
         request.maxWait = nil
         enqueue(request, connection: nil, lateEntryID: entryID)
         return true
+    }
+
+    /// The user chose not to answer a missed request: nothing offers it for a late answer
+    /// any more, and an answer from the iPhone is refused as closed.
+    func dismissLate(entryID: UUID) {
+        LateAnswerFile.update { $0.dismiss(entryID) }
     }
 
     /// The request of a timed-out history entry that can still be answered late.

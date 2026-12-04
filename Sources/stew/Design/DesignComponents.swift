@@ -41,8 +41,15 @@ struct KindTile: View {
     let color: TileColor
     var size: CGFloat = 26
 
+    /// The share of the side a tile rounds its corners by. StewMark's flat tile uses it
+    /// too, so the stew tile and the kind tiles next to it have the same corners.
+    static let cornerShare: CGFloat = 0.27
+
+    /// The soft drop shadow under a tile, in its own darker colour.
+    static func shadowColor(_ bottom: Color) -> Color { bottom.opacity(0.28) }
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: size * Self.cornerShare, style: .continuous)
         let bottom = Color(nsColor: color.bottom.nsColor)
         shape
             .fill(LinearGradient(colors: [Color(nsColor: color.top.nsColor), bottom], startPoint: .top, endPoint: .bottom))
@@ -54,7 +61,7 @@ struct KindTile: View {
                     .shadow(color: .black.opacity(0.18), radius: 0.5, y: 0.5)
             )
             .frame(width: size, height: size)
-            .shadow(color: bottom.opacity(0.28), radius: 1.5, y: 1)
+            .shadow(color: Self.shadowColor(bottom), radius: 1.5, y: 1)
             .accessibilityHidden(true)
     }
 }
