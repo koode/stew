@@ -28,6 +28,11 @@ enum Snapshot {
                 print(path)
             }
         }
+        // "setup-window" renders the setup window's images alone.
+        if only.contains("setup-window") {
+            SetupSnapshot.render(to: directory) { view, dark, path in write(view, dark: dark, to: path) }
+            exit(0)
+        }
         // Prefixes that name Settings scenarios go on to those; others end here.
         guard only.isEmpty || only.contains(where: { $0.hasPrefix("settings") }) else { exit(0) }
         onlyPrefixes = only

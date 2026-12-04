@@ -138,10 +138,10 @@ struct AccountSettingsTab: View {
                     }
                 }
             }
+            accountGroup(details)
             if account.showsHeardFrom {
                 heardFromQuestion
             }
-            accountGroup(details)
         } else {
             // Signed in, and the first refresh has not come back yet.
             FormGroup(title: "Account") {
@@ -204,41 +204,43 @@ struct AccountSettingsTab: View {
         }
     }
 
-    /// Asked once, after sign-in. Send or Skip hides it for good.
+    /// Asked once, after sign-in, at the end of the page: a source is one click, Other
+    /// takes a line of text first. An answer or the close button hides it for good.
     private var heardFromQuestion: some View {
-        FormGroup(title: "Where did you hear about stew?", footer: "Optional, and asked only once. stewcli.com has no analytics, so this is how we learn what brought you here.") {
-            FormRow(label: "Source") {
-                Picker("Source", selection: $account.heardFrom.source) {
-                    Text("Choose…").tag(HeardFromSource?.none)
-                    ForEach(HeardFromSource.allCases, id: \.self) { source in
-                        Text(source.label).tag(HeardFromSource?.some(source))
-                    }
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Where did you hear about stew?")
+                        .font(TypeScale.headline)
+                        .foregroundStyle(Palette.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(HeardFromWording.why)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .labelsHidden()
-                .fixedSize()
-            }
-            if account.heardFrom.showsDetail {
-                FormRow(label: "Where", hint: "Optional. Up to \(HeardFromQuestion.longestDetail) characters.") {
-                    TextField("Where", text: $account.heardFrom.detail, prompt: Text("A newsletter, a podcast, a blog"))
-                        .labelsHidden()
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 260)
-                        .onChange(of: account.heardFrom.detail) {
-                            let limited = HeardFromQuestion.limited(account.heardFrom.detail)
-                            if limited != account.heardFrom.detail { account.heardFrom.detail = limited }
-                        }
-                        .onSubmit { account.sendHeardFrom() }
+                Spacer(minLength: 12)
+                Button { account.skipHeardFrom() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Palette.secondary)
+                        .frame(width: 24, height: 24)
+                        .background(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).fill(Palette.hover))
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .help("Skip: stew does not ask again")
+                .accessibilityLabel("Skip")
             }
-            FormCell {
-                HStack(spacing: 8) {
-                    Spacer()
-                    FormButton("Skip") { account.skipHeardFrom() }
-                    FormButton("Send", role: .primary) { account.sendHeardFrom() }
-                        .disabled(!account.heardFrom.canSend)
-                }
-            }
+            HeardFromChips(question: $account.heardFrom) { account.sendHeardFrom() }
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(shape.fill(Palette.formGroup))
+        .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.025), radius: 1, y: 0.5)
     }
 
     @ViewBuilder

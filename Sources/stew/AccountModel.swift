@@ -36,6 +36,8 @@ final class AccountModel: ObservableObject {
     @Published var heardFrom = HeardFromQuestion()
     /// Accounts the question was sent or skipped for on this Mac: it never shows again.
     @Published private(set) var heardFromDone: [String] = []
+    /// The question as the setup window asked it on this Mac; see `HeardFromSetup`.
+    @Published private(set) var heardFromInSetup: HeardFromSetup?
 
     /// Called with the lease after every refresh, nil when there is none.
     var onLease: ((String?) -> Void)?
@@ -73,6 +75,7 @@ final class AccountModel: ObservableObject {
         self.waitingForPlan = waitingForPlan
         stateStore = state
         heardFromDone = state.state.heardFromDone
+        heardFromInSetup = state.state.heardFromInSetup
         signedIn = store.read() != nil
         refresh()
         dailyTimer = Timer.scheduledTimer(withTimeInterval: AccountRefresh.checkInterval, repeats: true) { [weak self] _ in
@@ -242,6 +245,7 @@ final class AccountModel: ObservableObject {
                 self.problem = nil
                 self.apply(account)
                 self.resendHeardFrom(for: account)
+                self.sendSetupHeardFrom(for: account)
             case .failure(.signedOut):
                 self.endSession(notice: AccountError.signedOut.message(host: self.host))
             case .failure(let error):
@@ -260,9 +264,41 @@ final class AccountModel: ObservableObject {
         paymentStep()
     }
 
-    /// Whether Settings ▸ Account asks where the user heard about stew.
+    /// Whether Settings ▸ Account asks where the user heard about stew: only on a Mac
+    /// whose setup window did not ask.
     var showsHeardFrom: Bool {
-        signedIn && HeardFromQuestion.shows(account: account, doneFor: heardFromDone)
+        signedIn && heardFromInSetup == nil && HeardFromQuestion.shows(account: account, doneFor: heardFromDone)
+    }
+
+    /// Whether the setup window asks where the user heard about stew.
+    var setupAsksHeardFrom: Bool {
+        HeardFromSetup.asks(heardFromInSetup, signedIn: signedIn, account: account, doneFor: heardFromDone)
+    }
+
+    /// The setup window showed the question: Settings ▸ Account no longer asks it.
+    func heardFromShownInSetup() {
+        guard heardFromInSetup == nil else { return }
+        keepSetupHeardFrom(HeardFromSetup())
+    }
+
+    /// The user picked a source in the setup window. Signed in, it goes to the account
+    /// at once; else it waits on this Mac for the first sign-in.
+    func answerHeardFromInSetup(_ reply: HeardFromReply) {
+        keepSetupHeardFrom(HeardFromSetup(reply: reply))
+        if signedIn, let account { sendSetupHeardFrom(for: account) }
+    }
+
+    private func keepSetupHeardFrom(_ setup: HeardFromSetup) {
+        heardFromInSetup = setup
+        stateStore?.update { state in state.heardFromInSetup = setup }
+    }
+
+    /// Sends the setup window's reply for an account that has no answer yet, as if given
+    /// on Settings ▸ Account, and keeps only that setup asked.
+    private func sendSetupHeardFrom(for account: Account) {
+        guard let reply = HeardFromSetup.replyToSend(heardFromInSetup, account: account, doneFor: heardFromDone) else { return }
+        keepSetupHeardFrom(HeardFromSetup())
+        answerHeardFrom(reply)
     }
 
     func sendHeardFrom() {

@@ -200,7 +200,7 @@ struct SetupView: View {
     @ViewBuilder
     private var pane: some View {
         switch setup.step {
-        case .welcome: SetupWelcome(settings: settings)
+        case .welcome: SetupWelcome(settings: settings, account: account)
         case .agents: SetupAgents(setup: setup)
         case .tryIt: SetupTryIt(setup: setup, settings: settings)
         case .phone: SetupPhone(setup: setup, signedIn: phoneState.signedIn, paired: phoneState.paired)

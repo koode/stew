@@ -202,6 +202,9 @@ public struct DaemonState: Codable, Equatable, Sendable {
     public var heardFromDone: [String]
     /// A reply to that question that did not reach the server yet.
     public var heardFromPending: HeardFromPending?
+    /// The question as the setup window asked it on this Mac, signed in or not. Nil until
+    /// the setup window showed it.
+    public var heardFromInSetup: HeardFromSetup?
 
     public struct InstalledUpdate: Codable, Equatable, Sendable {
         public var version: String
@@ -215,7 +218,8 @@ public struct DaemonState: Codable, Equatable, Sendable {
 
     public init(
         pause: PauseState? = nil, historySeenAt: Date? = nil, lastRunVersion: String? = nil, installedUpdate: InstalledUpdate? = nil, announcedVersions: [String] = [],
-        heardFromDone: [String] = [], heardFromPending: HeardFromPending? = nil, missedSeenIDs: Set<UUID> = []
+        heardFromDone: [String] = [], heardFromPending: HeardFromPending? = nil, heardFromInSetup: HeardFromSetup? = nil,
+        missedSeenIDs: Set<UUID> = []
     ) {
         self.pause = pause
         self.historySeenAt = historySeenAt
@@ -225,6 +229,7 @@ public struct DaemonState: Codable, Equatable, Sendable {
         self.announcedVersions = announcedVersions
         self.heardFromDone = heardFromDone
         self.heardFromPending = heardFromPending
+        self.heardFromInSetup = heardFromInSetup
     }
 
     public init(from decoder: Decoder) throws {
@@ -237,6 +242,7 @@ public struct DaemonState: Codable, Equatable, Sendable {
         announcedVersions = (try? container.decodeIfPresent([String].self, forKey: .announcedVersions)) ?? []
         heardFromDone = (try? container.decodeIfPresent([String].self, forKey: .heardFromDone)) ?? []
         heardFromPending = try? container.decodeIfPresent(HeardFromPending.self, forKey: .heardFromPending)
+        heardFromInSetup = try? container.decodeIfPresent(HeardFromSetup.self, forKey: .heardFromInSetup)
     }
 
     /// The missed requests in `entries` the user has not seen yet.
