@@ -256,8 +256,8 @@ final class SetupPanelSample: ObservableObject {
     }
 }
 
-/// Where the user is in setup: a dot per step, the current one long, the done ones in
-/// paprika. A click on a dot goes to its step.
+/// Where the user is in setup: a dot per step, the current one long and in paprika. A
+/// click on a dot goes to its step.
 private struct StepDots: View {
     enum State { case current, done, ahead }
 
@@ -271,7 +271,7 @@ private struct StepDots: View {
                 let state = state(step)
                 Button { select(step) } label: {
                     Capsule()
-                        .fill(state == .ahead ? Palette.strongHairline : Palette.paprika)
+                        .fill(state == .current ? Palette.paprika : Palette.strongHairline)
                         .frame(width: state == .current ? 20 : 7, height: 7)
                         .padding(.vertical, 6)
                         .contentShape(Rectangle())
@@ -280,7 +280,7 @@ private struct StepDots: View {
                 .focusEffectDisabled()
                 .help(step.title)
                 .accessibilityLabel("Step \((SetupStep.allCases.firstIndex(of: step) ?? 0) + 1), \(step.title)")
-                // A done step's dot differs only in color: VoiceOver says it.
+                // A done step's dot looks like the others: VoiceOver still says it.
                 .accessibilityValue(state == .done ? "Done" : "")
                 .accessibilityAddTraits(state == .current ? .isSelected : [])
             }

@@ -182,14 +182,12 @@ private struct DottedLink: View {
     }
 }
 
-/// stew's mark large, with a light ring so it stands out on the backdrop.
+/// stew's mark large: the app icon as it is, so the setup shows the same icon as the Dock.
 private struct HeroMark: View {
     var size: CGFloat = 46
 
     var body: some View {
         StewMark(size: size)
-            .overlay(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous).strokeBorder(Color.white.opacity(0.5), lineWidth: 1.5))
-            .shadow(color: fixed(0x5A1C08, 0.35), radius: 10, y: 6)
     }
 }
 

@@ -1,26 +1,33 @@
 import SwiftUI
 
-/// The pot from the app icon as a shape on a 32-unit canvas: three wisps of steam, the
-/// lid, the body and two handles.
+/// The pot from the app icon on its 32-unit grid (y grows downward): three wisps of
+/// steam, the lid, the body and two handles. The same drawing as `drawPot` in
+/// scripts/make-icon.swift, which makes the icon: change both together.
 struct PotGlyph: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        for (column, top) in [(CGFloat(11), CGFloat(6.5)), (16, 4.5), (21, 6.5)] {
+        for (column, top) in [(CGFloat(11), CGFloat(4.5)), (16, 3.5), (21, 4.5)] {
             var wisp = Path()
-            let bottom: CGFloat = 12.5
-            let third = (bottom - top) / 3
             wisp.move(to: CGPoint(x: column, y: top))
             wisp.addCurve(
-                to: CGPoint(x: column, y: bottom),
-                control1: CGPoint(x: column - 1.8, y: top + third),
-                control2: CGPoint(x: column + 1.8, y: top + 2 * third)
+                to: CGPoint(x: column, y: top + 4.2),
+                control1: CGPoint(x: column - 1.2, y: top + 1.4),
+                control2: CGPoint(x: column + 1.2, y: top + 2.6)
             )
-            path.addPath(wisp.strokedPath(StrokeStyle(lineWidth: 2, lineCap: .round)))
+            path.addPath(wisp.strokedPath(StrokeStyle(lineWidth: 1.8, lineCap: .round)))
         }
-        path.addRoundedRect(in: CGRect(x: 4, y: 15, width: 24, height: 4), cornerSize: CGSize(width: 2, height: 2))
-        path.addPath(PotBody.path(CGRect(x: 6, y: 18, width: 20, height: 10), radius: 6))
-        path.addRoundedRect(in: CGRect(x: 2, y: 20, width: 4.5, height: 4), cornerSize: CGSize(width: 1.5, height: 1.5))
-        path.addRoundedRect(in: CGRect(x: 25.5, y: 20, width: 4.5, height: 4), cornerSize: CGSize(width: 1.5, height: 1.5))
+        path.addRoundedRect(in: CGRect(x: 3, y: 12, width: 26, height: 3.4), cornerSize: CGSize(width: 1.7, height: 1.7))
+        // The body starts under the lid's rim, so no seam shows between them.
+        var body = Path()
+        body.move(to: CGPoint(x: 5.5, y: 14.6))
+        body.addLine(to: CGPoint(x: 26.5, y: 14.6))
+        body.addArc(tangent1End: CGPoint(x: 26.5, y: 28), tangent2End: CGPoint(x: 5.5, y: 28), radius: 6.5)
+        body.addArc(tangent1End: CGPoint(x: 5.5, y: 28), tangent2End: CGPoint(x: 5.5, y: 14.6), radius: 6.5)
+        body.closeSubpath()
+        path.addPath(body)
+        for handleX in [CGFloat(1), 27] {
+            path.addRoundedRect(in: CGRect(x: handleX, y: 17, width: 4, height: 2.6), cornerSize: CGSize(width: 1.3, height: 1.3))
+        }
         let scale = min(rect.width, rect.height) / 32
         let offsetX = rect.minX + (rect.width - 32 * scale) / 2
         let offsetY = rect.minY + (rect.height - 32 * scale) / 2
@@ -47,25 +54,38 @@ struct PotBody: Shape {
     }
 }
 
-/// stew's mark: the cream pot on a paprika tile, as in the app icon. Grey while stew is
-/// paused, like the menu bar icon.
+/// stew's mark: the app icon itself, a paprika tile with a dark edge and a hard shadow
+/// down and to the right, and the cream pot. Drawn with the geometry of `drawMacIcon` in
+/// scripts/make-icon.swift, on its 830-unit square (the 800-unit tile plus the 30-unit
+/// shadow). Grey while stew is paused, like the menu bar icon.
 struct StewMark: View {
     var size: CGFloat = 20
     var paused = false
 
+    private static let paprika = Color(.sRGB, red: 0xE4 / 255, green: 0x57 / 255, blue: 0x2E / 255)
+    private static let edge = Color(.sRGB, red: 0x2A / 255, green: 0x1A / 255, blue: 0x12 / 255)
+
     var body: some View {
-        let color = paused ? TileColor.graphite : TileColor.paprika
-        let shape = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-        shape
-            .fill(LinearGradient(colors: [Color(nsColor: color.top.nsColor), Color(nsColor: color.bottom.nsColor)], startPoint: .top, endPoint: .bottom))
-            .overlay(shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 0.5))
-            .overlay(
-                PotGlyph()
-                    .fill(Color(nsColor: StatusIcon.cream), style: FillStyle(eoFill: false))
-                    .padding(size * 0.14)
-            )
-            .frame(width: size, height: size)
-            .shadow(color: Color(nsColor: color.bottom.nsColor).opacity(0.28), radius: 1.5, y: 1)
-            .accessibilityLabel("stew")
+        let unit = size / 830
+        let tile = RoundedRectangle(cornerRadius: 180 * unit, style: .circular)
+        ZStack(alignment: .topLeading) {
+            tile.fill(Self.edge)
+                .frame(width: 800 * unit, height: 800 * unit)
+                .offset(x: 30 * unit, y: 30 * unit)
+            tile.fill(Self.edge)
+                .frame(width: 800 * unit, height: 800 * unit)
+            RoundedRectangle(cornerRadius: 154 * unit, style: .circular)
+                .fill(Self.paprika)
+                .frame(width: 748 * unit, height: 748 * unit)
+                .offset(x: 26 * unit, y: 26 * unit)
+            PotGlyph()
+                .fill(Color(nsColor: StatusIcon.cream))
+                .frame(width: 540 * unit, height: 540 * unit)
+                .offset(x: 130 * unit, y: 130 * unit)
+        }
+        .frame(width: size, height: size, alignment: .topLeading)
+        .saturation(paused ? 0 : 1)
+        .accessibilityElement()
+        .accessibilityLabel("stew")
     }
 }
