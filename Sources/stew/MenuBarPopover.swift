@@ -29,7 +29,8 @@ final class MenuBarPopoverModel: ObservableObject {
     var onPause: (PauseChoice) -> Void = { _ in }
     var onResume: () -> Void = {}
     var onUpdate: () -> Void = {}
-    /// Update now, while a relay needs a newer stew: the updater checks and installs.
+    /// Update now, while a relay needs a newer stew and no update row shows: what the
+    /// update row does for this install.
     var onInstallUpdate: () -> Void = {}
     /// Shows a missed request in the panel, to answer it late. False when it can no
     /// longer be answered.
@@ -195,10 +196,12 @@ struct MenuBarPopoverView: View {
         let height = Self.listHeight(content: content, waiting: waiting.count, update: model.state.update != nil, notice: model.state.relayNeedsVersion != nil)
         let rows = VStack(alignment: .leading, spacing: 0) {
             if let minimum = model.state.relayNeedsVersion {
-                Notice(.error, RelayNeedsVersionNotice.text(minimum), action: (RelayNeedsVersionNotice.button, {
+                // The update row under it is then the one action, so there are never two.
+                let action: (label: String, perform: () -> Void)? = model.state.update != nil ? nil : (RelayNeedsVersionNotice.button, {
                     dismiss()
                     model.onInstallUpdate()
-                }))
+                })
+                Notice(.error, RelayNeedsVersionNotice.text(minimum), action: action)
                 .frame(height: Metrics.noticeHeight)
                 .padding(.bottom, Metrics.sectionGap)
             }

@@ -25,6 +25,9 @@ final class SettingsModel: ObservableObject {
     var onSaved: (() -> Void)?
     /// Set up stew… in General: opens the setup window.
     var onOpenSetup: (() -> Void)?
+    /// Update now, while a relay needs a newer stew: what the menu's update entry does for
+    /// this install.
+    var onUpdate: (() -> Void)?
 
     func load() {
         let (loaded, loadError) = loadConfig()
@@ -126,6 +129,11 @@ final class SettingsWindowController {
     var onOpenSetup: (() -> Void)? {
         get { model.onOpenSetup }
         set { model.onOpenSetup = newValue }
+    }
+
+    var onUpdate: (() -> Void)? {
+        get { model.onUpdate }
+        set { model.onUpdate = newValue }
     }
 
     /// A drag snapped the panel to `position` on `display`: the same as picking both here.
@@ -312,7 +320,7 @@ struct SettingsView: View {
         case .general: GeneralSettings(model: model, updater: updater, pause: pause)
         case .keys: KeySettings(model: model)
         case .agents: AgentsSettingsTab(model: model)
-        case .remote: RemoteSettingsTab(model: model, link: link, account: account, sample: remoteSample) { updater.run(install: true) { _ in } }
+        case .remote: RemoteSettingsTab(model: model, link: link, account: account, sample: remoteSample)
         case .account: AccountSettingsTab(account: account)
         case .approvals: ApprovalsView(model: approvals)
         case .history: HistoryView(model: history)
