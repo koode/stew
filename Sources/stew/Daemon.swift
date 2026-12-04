@@ -148,6 +148,7 @@ enum Daemon {
             }
             let settings = SettingsWindowController(updater: updater, pause: coordinator.pauseModel) { coordinator.configChanged() }
             coordinator.onOpenSettings = { tab in settings.show(tab) }
+            linkEvents = LinkEvents { link in coordinator.openLink(link) }
             panel.onPlaced = { position, display in settings.placePanel(position: position, display: display) }
             let setup = SetupWindowController(
                 onSaved: { coordinator.configChanged() },
@@ -339,6 +340,8 @@ enum Daemon {
 
     /// Nil in the headless test daemon, which opens no windows.
     private static var setupWindow: SetupWindowController?
+    /// Takes stew:// and invite links; nil in the headless test daemon.
+    private static var linkEvents: LinkEvents?
     private static var updateWatch: AnyCancellable?
     private static var signalSources: [DispatchSourceSignal] = []
     private static let awayWatcher = AwayWatcher()

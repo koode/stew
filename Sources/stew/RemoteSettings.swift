@@ -42,6 +42,7 @@ struct RemoteSettingsTab: View {
     @ObservedObject var link: PhoneLink
     @ObservedObject var peers: PeerRelay
     @ObservedObject var account: AccountModel
+    @ObservedObject private var invite = PairingInvite.shared
     @State private var unpairing: RemoteDevice?
     /// What the pairing that just finished did, for the success message.
     @State private var paired: String?
@@ -171,6 +172,7 @@ struct RemoteSettingsTab: View {
             if error != nil, flow == .iPhone || (flow == .mac && macMode == .showCode) { flow = nil }
         }
         .onChange(of: macMode) { _, mode in switchMacMode(mode) }
+        .onChange(of: invite.code, initial: true) { _, code in takeInvite(code) }
         .onChange(of: hostProgress) { old, new in hostChanged(from: old, to: new) }
         .onChange(of: joinProgress) { _, new in joinChanged(to: new) }
         .confirmationDialog(
@@ -392,6 +394,26 @@ struct RemoteSettingsTab: View {
         link.cancelPairing()
         hosting = nil
         flow = nil
+    }
+
+    /// A pairing link opened stew: Enter a code, with the link's code filled in. The
+    /// person still presses Pair. A pairing already past its code keeps going, and
+    /// without a plan the page shows why Remote is off.
+    private func takeInvite(_ code: String?) {
+        guard let code else { return }
+        invite.code = nil
+        guard gate == .open, joining == nil, link.confirming == nil, hostedMac == nil else { return }
+        paired = nil
+        macError = nil
+        joinError = nil
+        // A code this Mac shows, that nobody took yet, gives way to the one to enter.
+        if link.pairingCode != nil {
+            link.cancelPairing()
+            hosting = nil
+        }
+        flow = .mac
+        macMode = .enterCode
+        codeText = code
     }
 
     private func join() {

@@ -25,6 +25,8 @@ struct CommandBox: View {
     /// One line, shortened in the middle: for a command whose whole text is in another
     /// box above it, and that is there to be copied.
     var oneLine = false
+    /// A link to the code, for a Share button next to Copy: AirDrop, Messages, Mail.
+    var shareLink: URL? = nil
     @State private var revealed = false
     @Environment(\.panelTextWidth) private var textWidth
     @Environment(\.panelHeightLimited) private var heightLimited
@@ -66,6 +68,7 @@ struct CommandBox: View {
                 Button(revealed ? "Hide secrets" : "Show secrets") { revealed.toggle() }
                     .buttonStyle(BarButtonStyle())
             }
+            if let shareLink { ShareButton(link: shareLink) }
             CopyButton(text: command, concealed: concealed)
         }
         .foregroundStyle(Palette.secondary)
@@ -172,6 +175,24 @@ struct CopyButton: View {
         if CommandText.hasSecrets(text) {
             pasteboard.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         }
+    }
+}
+
+/// Sends a link with the share sheet, in the style of Copy.
+struct ShareButton: View {
+    let link: URL
+
+    var body: some View {
+        ShareLink(item: link) {
+            HStack(spacing: 3) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 9.5, weight: .semibold))
+                Text("Share")
+            }
+            .foregroundStyle(Palette.paprikaText)
+        }
+        .buttonStyle(BarButtonStyle())
+        .help("Send a link to the other device, with AirDrop or Messages")
     }
 }
 

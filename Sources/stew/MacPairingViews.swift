@@ -84,9 +84,9 @@ struct MacHostPairing: View {
     private var codeBoxes: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let code {
-                CommandBox(command: code.text, label: "Pairing code", shell: false, scrolls: false, concealed: true)
+                CommandBox(command: code.text, label: "Pairing code", shell: false, scrolls: false, concealed: true, shareLink: code.inviteLink)
                 CommandBox(command: "stew pair '\(code.text)'", label: "Or in Terminal on the other Mac", scrolls: false, concealed: true, oneLine: true)
-                Hint("The code works once. A copied code leaves the clipboard after a minute; Universal Clipboard brings it to the other Mac.")
+                Hint("The code works once. Share sends a link that opens stew on the other Mac. A copied code leaves the clipboard after a minute; Universal Clipboard brings it to the other Mac.")
             } else {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)

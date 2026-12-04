@@ -325,6 +325,16 @@ final class Coordinator: ObservableObject {
         }
     }
 
+    /// A link stew was opened with: a pairing code goes to Settings ▸ Remote, filled in.
+    func openLink(_ link: String) {
+        guard let code = InviteLinks.code(in: link) else {
+            Log.write("ignored a link that holds no pairing code")
+            return
+        }
+        PairingInvite.shared.code = code
+        onOpenSettings?(.remote)
+    }
+
     private func handle(control: String, connection: Connection) {
         switch control {
         case "stop":
@@ -343,6 +353,9 @@ final class Coordinator: ObservableObject {
             let setupDue = SetupGuide.isDue(completed: config.setup.completed, hooks: CodingAgent.allCases.map(Hooks.hookState(for:)))
             connection.send(Data((setupDue ? "opened setup\n" : "opened settings\n").utf8))
             if setupDue { onOpenSetup?() } else { onOpenSettings?(.general) }
+        case _ where control.hasPrefix("open-link "):
+            connection.send(Data("opened\n".utf8))
+            openLink(String(control.dropFirst("open-link ".count)))
         case "history", "history missed":
             connection.send(Data("opened\n".utf8))
             openHistory(missedOnly: control == "history missed")
