@@ -96,7 +96,7 @@ The first time stew starts with no hooks installed for any agent, it opens a set
 1. **Welcome:** what stew does.
 2. **Agents:** whether Claude Code and Codex are on this Mac, and one Install button per agent for its skill and hooks (the same as `stew setup` and `stew hooks install`). For Codex it reminds you to trust the hooks in Codex's `/hooks`.
 3. **Try it:** shows a sample permission request in the panel, which answers nothing to any agent, and lists your keys.
-4. **iPhone:** whether you are signed in and have a paired iPhone, with buttons to Settings → Account and Settings → iPhone.
+4. **iPhone:** whether you are signed in and have a paired iPhone, with buttons to Settings → Account and Settings → Remote.
 5. **Done:** where the menu bar icon is, how to reopen Settings and this window, and [stewcli.com/help](https://stewcli.com/help).
 
 ![The setup window: skill and hooks installed for Claude Code and Codex](docs/images/setup-agents-installed-light.png)
@@ -333,7 +333,7 @@ Waiting requests and late answers are in `~/Library/Application Support/stew/lat
 
 ## On your iPhone
 
-When a request stays open while you are away from your Mac, stew can send it to your iPhone as a notification you can answer: Approve (Face ID first on a locked phone), Deny, More time, a question's options, a typed reply to an input, or Done and the other answers on a needs item. A secret input is typed on the Mac or in the stew app's masked field, never in a notification; the notification offers Enter in app, Give me 5 min and I'll enter it later. The answer goes back to the Mac, end-to-end encrypted through a relay that cannot read it. It needs the stew iPhone app, which is distributed through TestFlight while stew is in beta. Pair a phone in `stew settings` → iPhone.
+When a request stays open while you are away from your Mac, stew can send it to your iPhone as a notification you can answer: Approve (Face ID first on a locked phone), Deny, More time, a question's options, a typed reply to an input, or Done and the other answers on a needs item. A secret input is typed on the Mac or in the stew app's masked field, never in a notification; the notification offers Enter in app, Give me 5 min and I'll enter it later. The answer goes back to the Mac, end-to-end encrypted through a relay that cannot read it. It needs the stew iPhone app, which is distributed through TestFlight while stew is in beta. Pair a phone in `stew settings` → Remote → Pair device.
 
 The iPhone relay is the one part of stew that needs a plan; everything else is free and works without an account. Sign in with your email in `stew settings` → Account (a link and a 6-digit code arrive by email) to start a free trial, subscribe or manage billing. [docs/PHONE.md](docs/PHONE.md) explains when requests are sent, the security model and the wire protocol.
 
@@ -341,21 +341,21 @@ The iPhone relay is the one part of stew that needs a plan; everything else is f
 
 ## Pair another Mac
 
-When you work on two Macs, pair them, and a request from either one shows on both panels:
+When you work on two Macs, pair them, and a request from either one shows on both panels. In `stew settings` → Remote, click Pair device and choose Another Mac: Show a code on one Mac, Enter a code on the other, and each Mac shows the step it is at. From a terminal:
 
 ```bash
 stew pair code             # on one Mac: prints a pairing code
 stew pair 'stew://pair?…'  # on the other Mac: joins it and prints six digits
 ```
 
-To finish, type the six digits on the first Mac's panel, and allow the first Mac on the second Mac's panel. Both steps are on the panels on purpose: a paired Mac can approve requests, so no process can pair one from the command line alone. With SSH access from one Mac to the other, `stew pair --ssh macbook` does both halves from one terminal; ssh only carries the code, and both panels still confirm.
+To finish, type the six digits on the first Mac (its panel asks, and so does Settings → Remote while it is open), and allow the first Mac on the second Mac's panel. Both steps happen in stew's own windows on purpose: a paired Mac can approve requests, so no process can pair one from the command line alone. With SSH access from one Mac to the other, `stew pair --ssh macbook` does both halves from one terminal; ssh only carries the code, and both panels still confirm.
 
 The heading of a request from the other Mac starts with that Mac's name, such as `MacBook Pro · api-server`. The first answer counts, on either Mac, and the other panel drops its copy. When you start typing an answer on one Mac, the time limit stops on the Mac that asked. The Mac that asked keeps the history and writes any approval for next time. Needs items stay on the Mac that has them.
 
 Requests travel through the same relay as the iPhone's, end-to-end encrypted, so pairing Macs is part of the iPhone plan. Each direction is a pairing of its own, so a pair of Macs counts as two pairings.
 
 ```bash
-stew peers                   # the paired Macs and which directions work
+stew peers                   # the paired Macs and which directions work (Settings → Remote lists them too)
 stew unpair "MacBook Pro"    # ends the pairing in both directions, on both Macs
 ```
 
@@ -449,7 +449,7 @@ The window has seven panes, picked from its toolbar:
 - **General:** pause, the menu bar icon, time to answer, more time, arming delay, position, look (solid or glass), sound, confetti, updates, and Set up stew… for the setup window.
 - **Keys:** click a key and press the new combination.
 - **Agents:** install or remove the Claude Code and Codex hooks, choose where questions and needs items appear, and set up the risk check, including which tool runs it.
-- **iPhone:** pair and unpair iPhones, and choose when requests go to them (see [docs/PHONE.md](docs/PHONE.md)).
+- **Remote:** pair and unpair iPhones and other Macs in one list, and choose when requests go to an iPhone (see [docs/PHONE.md](docs/PHONE.md) and Pair another Mac).
 - **Account:** sign in, see the plan the iPhone relay needs, subscribe and manage billing (see [docs/PHONE.md](docs/PHONE.md#account)).
 - **Approvals:** the same list as `stew approvals`.
 - **History:** every finished request, and the selected one as the panel showed it (see History).
@@ -509,7 +509,7 @@ The window has seven panes, picked from its toolbar:
 - **No self-approval.** The daemon accepts answers only from its own panel. Its test mode, which accepts simulated key presses on its socket, has to be turned on when the daemon starts, so a caller cannot approve its own request.
 - **Signed updates only.** An update needs a valid Ed25519 signature from the stew release key and Koode's Developer ID code signature. The release server only serves the files.
 - **Local files only.** The socket is `~/Library/Application Support/stew/stew.sock` (mode 0600). Approvals are in `grants.json` next to it. Open needs items are in `needs.json` (mode 0600), with their commands as given so the copy button copies the real command; the panel and the history show secrets as `••••`. Copies of request images are in `images/` next to it, and go with their history entry. Logs go to `~/Library/Logs/stew.log`.
-- **Paired Macs count only after both panels confirm.** A Mac that joins a code must show the six digits the user types on the other Mac's panel, as an iPhone does, and the user allows it on its own panel. The pairing back to it is taken only from the keys of the Mac the user confirmed. A paired Mac can only answer the requests it was sent; it cannot stop, pause or update the other Mac's stew.
+- **Paired Macs count only after both panels confirm.** A Mac that joins a code must show the six digits the user types on the other Mac (its panel or Settings → Remote), as an iPhone does, and the user allows it on its own panel. The pairing back to it is taken only from the keys of the Mac the user confirmed. A paired Mac can only answer the requests it was sent; it cannot stop, pause or update the other Mac's stew.
 - **Web links only.** A needs item's links must be `http` or `https`, so a click can only open the browser, never a file or an app.
 
 ## Uninstall

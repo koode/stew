@@ -163,7 +163,7 @@ public enum RelayInfoRefresh {
     /// have been updated since, and a lease that never reaches it leaves a paid Mac
     /// refused until a restart.
     public static let recheckForLeasesAfter: TimeInterval = 60
-    /// How long Settings ▸ iPhone trusts what a relay said about needing a plan. Plans can be
+    /// How long Settings ▸ Remote trusts what a relay said about needing a plan. Plans can be
     /// switched on at the relay while stew runs.
     public static let recheckPlanGateAfter: TimeInterval = 600
     /// The soonest a v2 relay that kept no images is asked again, before a request with
@@ -177,7 +177,7 @@ public enum RelayInfoRefresh {
         case lease
         /// The relay just stopped a link for want of a plan: what it supports may have changed.
         case planStop
-        /// Settings ▸ iPhone decides whether pairing needs stew Pro.
+        /// Settings ▸ Remote decides whether pairing needs stew Pro.
         case planGate
         /// A request with images is about to go to the phone.
         case blobs
