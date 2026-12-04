@@ -29,7 +29,6 @@ private func waiting(_ entries: [HistoryEntry]) -> LateMailbox {
         )
         #expect(content.needs.map(\.id) == ["n1"])
         #expect(content.missed.map(\.summary) == ["later 3", "timedOut 2"])
-        #expect(content.answerable == [timedOut.id, later.id])
     }
 
     @Test func leavesOutMissedRequestsAnsweredLate() {
@@ -39,24 +38,27 @@ private func waiting(_ entries: [HistoryEntry]) -> LateMailbox {
         #expect(content.missed.map(\.id) == [later.id])
     }
 
-    @Test func listsAMissedRequestThatCanNoLongerBeAnswered() {
+    @Test func leavesAMissedRequestThatCanNoLongerBeAnsweredToHistory() {
         let content = MenuBarPopoverContent(
             state: MenuBarState(), entries: [timedOut, later], mailbox: waiting([timedOut, later]), now: start.addingTimeInterval(LateMailbox.lifetime + 3600)
         )
-        #expect(content.missed.map(\.id) == [later.id, timedOut.id])
-        #expect(content.answerable.isEmpty)
+        #expect(content.missed.isEmpty)
+        #expect(content.missedInHistory == 2)
+        #expect(content.moreMissed == 2)
     }
 
-    @Test func countsTheSameMissedRequestsAsHistorysMissedFilter() {
+    @Test func linksToTheRestOfHistorysMissedFilter() {
         var answered = entry(.timedOut, minutes: 5)
         answered.late = LateOutcome(answered: now, outcome: .approved, message: "Approved")
         let missed = (1...6).map { entry(.timedOut, minutes: Double($0) + 10) }
         let entries = finished + [timedOut, later, answered] + missed
-        // Only some can still be answered: the count does not depend on it.
+        // Only two can still be answered: the popover lists those, and the link to History
+        // counts the rest of History's Missed filter.
         let content = MenuBarPopoverContent(state: MenuBarState(), entries: entries, mailbox: waiting(Array(missed.prefix(2))), now: now)
         let filter = History.filtered(entries, missedOnly: true)
-        #expect(content.missed == filter)
-        #expect(content.missed.count == 8)
+        #expect(Set(content.missed.map(\.id)) == Set(missed.prefix(2).map(\.id)))
+        #expect(content.missedInHistory == filter.count)
+        #expect(filter.count == 8)
         #expect(content.shownMissed.count + content.moreMissed == filter.count)
     }
 
