@@ -100,7 +100,8 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
     func show(activate: Bool) {
         settings.load()
         setup.load()
-        if window?.isVisible != true { setup.step = .welcome }
+        let opening = window?.isVisible != true
+        if opening { setup.step = .welcome }
         if window == nil {
             let window = NSWindow(
                 contentRect: NSRect(origin: .zero, size: Self.size),
@@ -120,9 +121,13 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
             window.center()
             self.window = window
         }
+        // As Settings: a closed window opens on the display the person clicked on.
+        if opening { window?.moveToPointerDisplay() }
         if activate {
             NSApp.activate(ignoringOtherApps: true)
             window?.makeKeyAndOrderFront(nil)
+            // macOS can turn the activation down; the window still comes in front.
+            window?.orderFrontRegardless()
         } else {
             window?.orderFrontRegardless()
         }

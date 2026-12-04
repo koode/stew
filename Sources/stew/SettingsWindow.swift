@@ -187,6 +187,7 @@ final class SettingsWindowController {
         changingTab = true
         model.tab = tab
         changingTab = false
+        let opening = window?.isVisible != true
         if window == nil {
             let window = NSWindow(
                 contentRect: NSRect(origin: .zero, size: Self.openingSize),
@@ -225,8 +226,14 @@ final class SettingsWindowController {
                 }
             }
         }
+        // A closed window opens on the display the person clicked on, not on the one it
+        // was closed on, which can be a display they are not looking at.
+        if opening { window?.moveToPointerDisplay() }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        // A click in the panel does not make stew the active app, and macOS can turn the
+        // activation down: the window still comes in front of the other apps' windows.
+        window?.orderFrontRegardless()
         if tab == .history {
             historyShown()
         } else {
@@ -897,5 +904,14 @@ struct AgentsSettingsTab: View {
                 }
             }
         }
+    }
+}
+
+extension NSWindow {
+    /// Moves the window to the display under the pointer, unless it is already there
+    /// (`WindowPlacement`).
+    func moveToPointerDisplay() {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) else { return }
+        setFrame(WindowPlacement.frame(frame, opening: screen.visibleFrame), display: false)
     }
 }
