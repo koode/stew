@@ -48,10 +48,14 @@ public struct RelayInfo: Codable, Equatable, Sendable {
     public var maxBlobsPerRequest: Int?
     /// The longest the relay keeps a blob, whatever its `expiresAt` asks for.
     public var maxBlobLifetimeSeconds: Int?
+    /// The oldest client of each platform the relay serves; see `RelayVersionGate`. Missing
+    /// from relays that set no minimum.
+    public var minimumVersions: RelayMinimumVersions?
 
     public init(
         protocols: [Int], heartbeatSeconds: Double? = nil, pongTimeoutSeconds: Double? = nil, leases: Bool? = nil, plans: Bool? = nil,
-        blobs: Bool? = nil, maxBlobBytes: Int? = nil, maxBlobsPerRequest: Int? = nil, maxBlobLifetimeSeconds: Int? = nil
+        blobs: Bool? = nil, maxBlobBytes: Int? = nil, maxBlobsPerRequest: Int? = nil, maxBlobLifetimeSeconds: Int? = nil,
+        minimumVersions: RelayMinimumVersions? = nil
     ) {
         self.protocols = protocols
         self.heartbeatSeconds = heartbeatSeconds
@@ -62,6 +66,7 @@ public struct RelayInfo: Codable, Equatable, Sendable {
         self.maxBlobBytes = maxBlobBytes
         self.maxBlobsPerRequest = maxBlobsPerRequest
         self.maxBlobLifetimeSeconds = maxBlobLifetimeSeconds
+        self.minimumVersions = minimumVersions
     }
 
     public var acceptsLeases: Bool { leases == true }
@@ -181,6 +186,10 @@ public enum RelayInfoRefresh {
         case planGate
         /// A request with images is about to go to the phone.
         case blobs
+        /// Whether the relay still asks for a newer client: it did before (asked again as
+        /// `RelayVersionGate.shouldRecheck` says), or it refused a socket upgrade with 426,
+        /// whose body a WebSocket client cannot read.
+        case clientVersion
     }
 
     public static func shouldAsk(cached: RelayProbe?, age: TimeInterval, purpose: Purpose) -> Bool {
@@ -196,6 +205,7 @@ public enum RelayInfoRefresh {
             case .planStop: return true
             case .planGate: return age >= recheckPlanGateAfter
             case .blobs: return !info.acceptsBlobs && age >= recheckForBlobsAfter
+            case .clientVersion: return true
             }
         }
     }
@@ -213,6 +223,8 @@ public enum RelayErrorCode {
     public static let rateLimited = "rate_limited"
     /// The pairing has no plan for what was asked; see `RelayPlanRequired`.
     public static let planRequired = "plan_required"
+    /// 426: this client is older than the relay's minimum; see `RelayClientTooOld`.
+    public static let clientTooOld = "client_too_old"
 
     private struct Body: Decodable {
         let error: String
@@ -294,6 +306,8 @@ public enum RelayAnswerRefusal: Equatable, Sendable {
     case rateLimited
     /// `plan_required`: show the message and the upgrade action; do not send it again.
     case planRequired(RelayPlanRequired)
+    /// `client_too_old`: this app needs an update; send nothing more to the relay.
+    case clientTooOld(RelayClientTooOld)
     /// No answer from the relay itself (see `RelayErrorCode.noRelayReply`): treat it like a
     /// dropped connection.
     case noRelayReply
@@ -307,6 +321,9 @@ public enum RelayAnswerRefusal: Equatable, Sendable {
         case RelayErrorCode.macOffline: return .macOffline
         case RelayErrorCode.rateLimited: return .rateLimited
         case RelayErrorCode.planRequired: return .planRequired(RelayPlanRequired.read(body) ?? RelayPlanRequired(message: nil, upgradeURL: nil))
+        case RelayErrorCode.clientTooOld:
+            guard let refusal = RelayClientTooOld.read(body) else { return .other(code: RelayErrorCode.clientTooOld) }
+            return .clientTooOld(refusal)
         case let code?: return .other(code: code)
         case nil:
             // Cloudflare's page in place of the 504 mac_timeout of a v2 relay from before the

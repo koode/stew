@@ -335,6 +335,7 @@ func answer(_ values: [String: String]) throws {
         case .macTimeout: RelayErrorCode.macTimeout
         case .rateLimited: RelayErrorCode.rateLimited
         case .planRequired: RelayErrorCode.planRequired
+        case .clientTooOld: RelayErrorCode.clientTooOld
         case .noRelayReply: "no_relay_reply"
         case .other(let code): code ?? "unknown"
         }
