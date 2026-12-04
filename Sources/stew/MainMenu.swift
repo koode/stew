@@ -1,11 +1,17 @@
 import AppKit
 
-/// The menu that gives text fields their editing keys. AppKit sends ⌘C, ⌘V and the
-/// like to a field through the app's main menu, and an accessory app has none, so
-/// without this the keys do nothing in the panel, Settings or History. The menu bar
-/// never shows it, because stew is an accessory app.
-enum EditMenu {
+/// The menu that gives stew's windows their standard keys: ⌘W closes Settings or
+/// Setup, and ⌘C, ⌘V and the like edit text fields. AppKit sends these keys through
+/// the app's main menu, and an accessory app has none, so without this the keys do
+/// nothing. The menu bar never shows it, because stew is an accessory app.
+enum MainMenu {
     static func install(in application: NSApplication) {
+        let file = NSMenu(title: "File")
+        // Closes the key window. The panel has no close button, so ⌘W there only beeps.
+        file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let fileItem = NSMenuItem(title: "File", action: nil, keyEquivalent: "")
+        fileItem.submenu = file
+
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
         edit.addItem(item("Redo", Selector(("redo:")), "z", [.command, .shift]))
@@ -22,6 +28,7 @@ enum EditMenu {
         let main = NSMenu()
         // The first item is the app menu; it stays empty.
         main.addItem(NSMenuItem(title: "stew", action: nil, keyEquivalent: ""))
+        main.addItem(fileItem)
         main.addItem(editItem)
         application.mainMenu = main
     }
