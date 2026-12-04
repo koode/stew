@@ -27,8 +27,9 @@ enum WindowMetrics {
     static let sidebarWidth: CGFloat = 212
     /// The source list floats this far inside the window's edge.
     static let sidebarInset: CGFloat = 8
-    /// Room above the source list's rows for the window's close, minimize and zoom buttons.
-    static let trafficLightsHeight: CGFloat = 44
+    /// Room above the source list's rows for the window's close, minimize and zoom buttons:
+    /// the rows start under the title bar, which is as tall as a page's title row.
+    static let trafficLightsHeight: CGFloat = titleBarHeight - sidebarInset
     static let titleBarHeight: CGFloat = 52
     /// The content's left and right insets.
     static let contentInset: CGFloat = 20
@@ -159,6 +160,31 @@ struct SidebarSurface: ViewModifier {
     }
 }
 
+/// An area that moves the window like a title bar. Page title rows reach below the
+/// window's own title bar, and SwiftUI content does not move a window by itself. Put it
+/// behind a row: buttons in the row still take their own clicks.
+struct WindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            guard event.clickCount == 2 else {
+                window.performDrag(with: event)
+                return
+            }
+            switch TitleBarDoubleClick(defaultsValue: UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick")) {
+            case .zoom: window.performZoom(nil)
+            case .minimize: window.performMiniaturize(nil)
+            case .nothing: break
+            }
+        }
+    }
+}
+
 /// A page of the window: its title bar (title, a line under it, controls on the right)
 /// above its content. A form page scrolls; a page like History fills the area instead.
 struct WindowPage<Toolbar: View, Content: View>: View {
@@ -189,6 +215,7 @@ struct WindowPage<Toolbar: View, Content: View>: View {
             .padding(.leading, WindowMetrics.contentInset)
             .padding(.trailing, 16)
             .frame(height: WindowMetrics.titleBarHeight)
+            .background(WindowDragArea())
             if scrolls {
                 ScrollView {
                     content

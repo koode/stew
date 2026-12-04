@@ -199,6 +199,11 @@ final class SettingsWindowController {
             window.titlebarAppearsTransparent = true
             window.titlebarSeparatorStyle = .none
             window.titleVisibility = .hidden
+            // An empty unified toolbar makes the title bar as tall as a page's title row, so
+            // the window's buttons sit inside the source list's corner, as in System
+            // Settings, instead of on its edge.
+            window.toolbar = NSToolbar(identifier: "settings")
+            window.toolbarStyle = .unified
             window.contentMinSize = Self.minimumSize
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: SettingsView(model: model, approvals: approvals, history: history, updater: updater, pause: pause))
@@ -364,7 +369,7 @@ struct SettingsSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Color.clear.frame(height: WindowMetrics.trafficLightsHeight)
+            WindowDragArea().frame(height: WindowMetrics.trafficLightsHeight)
             ForEach([SettingsTab.general, .keys, .agents, .phone]) { tab in
                 row(tab)
             }
