@@ -62,6 +62,7 @@ USAGE
   stew pair code     Pair this Mac with another Mac: prints a pairing code to use
                      there. Requests from either Mac then show on both panels;
                      the first answer counts. Both Macs confirm on their panels.
+                     Settings ▸ Remote ▸ Pair device does the same in a window.
   stew pair CODE|-   Join another Mac's pairing code (- reads it from stdin).
   stew pair --ssh HOST
       Both halves at once, with a Mac that `ssh HOST` reaches: ssh only carries

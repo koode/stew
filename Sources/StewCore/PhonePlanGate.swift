@@ -1,6 +1,6 @@
 import Foundation
 
-/// Whether Settings ▸ iPhone offers to pair an iPhone, or asks for stew Pro first. Only a
+/// Whether Settings ▸ Remote offers to pair an iPhone, or asks for stew Pro first. Only a
 /// relay that refuses Macs without a plan closes it: there a claim without a lease answers
 /// 402, so offering a pairing code would only lead to an error.
 public enum PhonePlanGate: Equatable, Sendable {

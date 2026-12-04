@@ -359,7 +359,7 @@ struct SetupPhone: View {
                 row(
                     symbol: "iphone", tile: .blue, name: "iPhone",
                     status: StatusPill(text: paired ? "Paired" : "Not paired", tone: paired ? .green : nil),
-                    button: "Open iPhone", hint: "Pair it in Settings\u{00A0}▸ iPhone with the code shown there."
+                    button: "Open Remote", hint: "Pair it in Settings\u{00A0}▸ Remote with Pair device."
                 ) { setup.onOpenSettings?(.remote) }
             }
         }

@@ -138,7 +138,7 @@ final class PhoneLink: ObservableObject {
         showingSample = true
     }
 
-    /// Asks the relay new pairings use whether it needs a plan, for Settings ▸ iPhone. A
+    /// Asks the relay new pairings use whether it needs a plan, for Settings ▸ Remote. A
     /// relay that cannot be reached keeps what it said last.
     func checkRelayPlan(relay: String) {
         guard !showingSample else { return }
