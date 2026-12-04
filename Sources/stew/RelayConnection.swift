@@ -1,14 +1,23 @@
 import Foundation
+import StewCore
 import StewLink
 
 /// Which relay protocol each relay address speaks, from GET /v2/info, kept for the life of
 /// the process. When to ask again is `RelayInfoRefresh`'s rule; a later answer never takes
-/// a v2 relay back to v1. Main queue only.
+/// a v2 relay back to v1. It also keeps the relays this stew is too old for
+/// (`RelayVersionGate`), and posts `gateChanged` when that changes. Main queue only.
 final class RelayVersions {
     static let shared = RelayVersions()
+    static let gateChanged = Notification.Name("stew.relayVersionGateChanged")
+    /// What every relay call says about this stew, in `RelayClientID.header`.
+    static let client = RelayClientID(platform: .mac, version: AppVersion.running.version)
 
     private var known: [String: (probe: RelayProbe, at: Date)] = [:]
     private var waiting: [String: [(RelayProbe) -> Void]] = [:]
+    private(set) var gate = RelayVersionGate(client: RelayVersions.client)
+    /// When each relay this stew is too old for was last asked again, so an unreachable
+    /// relay is not asked every second.
+    private var lastRecheck: [String: Date] = [:]
     private let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 10
@@ -30,7 +39,9 @@ final class RelayVersions {
             finish(relay, .unknown)
             return
         }
-        session.dataTask(with: url) { data, response, _ in
+        var request = URLRequest(url: url)
+        request.setValue(Self.client.headerValue, forHTTPHeaderField: RelayClientID.header)
+        session.dataTask(with: request) { data, response, _ in
             let probe = RelayProbe.decide(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data ?? Data())
             DispatchQueue.main.async { self.finish(relay, probe) }
         }.resume()
@@ -40,9 +51,43 @@ final class RelayVersions {
         if probe != .unknown, !(known[relay]?.probe.version == .v2 && probe.version != .v2) {
             known[relay] = (probe, Date())
         }
+        if case .v2(let info) = probe {
+            changeGate { gate in gate.learned(info, relay: relay, now: Date()) }
+        }
         let completions = waiting.removeValue(forKey: relay) ?? []
         let answer = known[relay]?.probe ?? probe
         for completion in completions { completion(answer) }
+    }
+
+    /// The version `relay` needs while this stew is too old for it.
+    func minimumVersion(relay: String) -> String? {
+        gate.minimumVersion(relay: relay)
+    }
+
+    /// A call to `relay` got `client_too_old`.
+    func refused(_ refusal: RelayClientTooOld, relay: String) {
+        changeGate { gate in gate.refused(refusal, relay: relay, now: Date()) }
+    }
+
+    /// Asks each relay this stew is too old for whether it still is, as often as
+    /// `RelayVersionGate` says. A relay that no longer is lets its links connect again.
+    func recheckIfDue(now: Date = Date()) {
+        for relay in gate.blocked.keys where gate.shouldRecheck(relay: relay, now: now) {
+            guard now.timeIntervalSince(lastRecheck[relay] ?? .distantPast) >= RelayVersionGate.recheckAfter else { continue }
+            lastRecheck[relay] = now
+            resolve(relay: relay, purpose: .clientVersion) { _ in }
+        }
+    }
+
+    private func changeGate(_ change: (inout RelayVersionGate) -> Void) {
+        let before = gate
+        change(&gate)
+        guard gate != before else { return }
+        for relay in Set(before.blocked.keys).subtracting(gate.blocked.keys) { lastRecheck[relay] = nil }
+        if let minimum = gate.minimumVersion {
+            Log.write("phone: stew \(Self.client.version) is too old for \(gate.blocked.keys.sorted().joined(separator: ", ")); it needs \(minimum)")
+        }
+        NotificationCenter.default.post(name: Self.gateChanged, object: self)
     }
 }
 
@@ -58,6 +103,9 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
         case refused
         /// The link stopped for good.
         case stopped(RelayStop)
+        /// The relay needs this version of stew or later (`RelayVersionGate`). The link
+        /// sends nothing until the relay no longer does, then connects again.
+        case tooOld(minimumVersion: String)
     }
 
     /// What the owner did with a frame. `finished` stops the connection once the ack is out.
@@ -94,6 +142,7 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
     var onStop: ((RelayStop) -> Void)?
     private(set) var status: Status = .connecting
     private var lastBadFrameLog = Date.distantPast
+    private var gateObserver: NSObjectProtocol?
 
     static let longestBackoff: TimeInterval = 60
     /// Sends of envelopes the relay itself did not answer (no response, or a proxy's page)
@@ -107,6 +156,33 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
         self.identity = identity
         super.init()
         session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
+        gateObserver = NotificationCenter.default.addObserver(forName: RelayVersions.gateChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.applyGate()
+        }
+    }
+
+    deinit {
+        if let gateObserver { NotificationCenter.default.removeObserver(gateObserver) }
+    }
+
+    /// Closes the socket while the relay needs a newer stew, and connects again once it
+    /// no longer does. True while it needs one.
+    @discardableResult
+    private func applyGate() -> Bool {
+        guard !stopped else { return false }
+        if let minimum = RelayVersions.shared.minimumVersion(relay: relay) {
+            guard status != .tooOld(minimumVersion: minimum) else { return true }
+            pingTimer?.invalidate()
+            socket?.cancel(with: .normalClosure, reason: nil)
+            socket = nil
+            setStatus(.tooOld(minimumVersion: minimum))
+            return true
+        }
+        if case .tooOld = status {
+            backoff = 1
+            connect()
+        }
+        return false
     }
 
     /// Learns which protocol the relay speaks, once per relay and process.
@@ -127,7 +203,7 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
         guard !stopped else { return }
         setStatus(.connecting)
         resolveVersion { [weak self] probe in
-            guard let self, !self.stopped else { return }
+            guard let self, !self.stopped, !self.applyGate() else { return }
             switch probe {
             case .v1, .v2: self.openSocket()
             case .unsupported: self.end(.unsupportedProtocol)
@@ -140,6 +216,8 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
     func stop() {
         guard !stopped else { return }
         stopped = true
+        if let gateObserver { NotificationCenter.default.removeObserver(gateObserver) }
+        gateObserver = nil
         pingTimer?.invalidate()
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
@@ -175,7 +253,11 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
                 return nil
             }
             components.percentEncodedQuery = query
-            return components.url.map { URLRequest(url: $0) }
+            return components.url.map { url in
+                var request = URLRequest(url: url)
+                request.setValue(RelayVersions.client.headerValue, forHTTPHeaderField: RelayClientID.header)
+                return request
+            }
         case .v2:
             guard let socketURL = components.url,
                   let header = try? RelayAuth.header(method: "GET", path: components.percentEncodedPath, side: side, body: nil, identity: identity) else {
@@ -185,6 +267,7 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
             request.setValue(header, forHTTPHeaderField: "authorization")
             request.setValue(RelayProtocol.subprotocol, forHTTPHeaderField: "sec-websocket-protocol")
             request.setValue("2", forHTTPHeaderField: RelayProtocol.versionHeader)
+            request.setValue(RelayVersions.client.headerValue, forHTTPHeaderField: RelayClientID.header)
             return request
         }
     }
@@ -209,6 +292,8 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
         if task.closeCode != .invalid {
             let reason = task.closeReason.map { String(decoding: $0, as: UTF8.self) }
             reconnect(after: "closed (\(task.closeCode.rawValue))", plan: .afterClose(code: task.closeCode.rawValue, reason: reason))
+        } else if let response = task.response as? HTTPURLResponse, response.statusCode == 426 {
+            refusedAsTooOldOrUnsupported()
         } else if let response = task.response as? HTTPURLResponse, response.statusCode != 101 {
             reconnect(
                 after: "refused (\(response.statusCode))",
@@ -216,6 +301,17 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
             )
         } else {
             reconnect(after: fallback, plan: .backoff)
+        }
+    }
+
+    /// A refused upgrade's body is out of reach, and 426 is both `client_too_old` and
+    /// `unsupported_protocol`: a fresh /v2/info tells which.
+    private func refusedAsTooOldOrUnsupported() {
+        pingTimer?.invalidate()
+        socket = nil
+        RelayVersions.shared.resolve(relay: relay, purpose: .clientVersion) { [weak self] _ in
+            guard let self, !self.stopped, !self.applyGate() else { return }
+            self.reconnect(after: "refused (426)", plan: .stop(.unsupportedProtocol))
         }
     }
 
@@ -370,6 +466,8 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
         var errorCode: String? { RelayErrorCode.read(body) }
         /// The relay refused for want of a plan.
         var planRequired: RelayPlanRequired? { RelayPlanRequired.read(body) }
+        /// The relay refused because this stew is older than its minimum.
+        var clientTooOld: RelayClientTooOld? { RelayClientTooOld.read(body) }
         /// No response, or a proxy's page in place of the relay's: the post may or may not
         /// have reached the relay.
         var noRelayReply: Bool { RelayErrorCode.noRelayReply(status: status, body: body) }
@@ -377,7 +475,8 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
 
     /// Posts JSON to a pairing call and calls back on the main queue. The body may differ by
     /// version, so it is made once the version is known. `signed` adds the v2 auth header.
-    /// Status 0 means the relay was unreachable; 426 that it speaks no version stew knows.
+    /// Status 0 means the relay was unreachable; 426 that it speaks no version stew knows,
+    /// or with `clientTooOld` that it needs a newer stew.
     func post(_ action: String, signed: Bool, body makeBody: @escaping (RelayVersion) -> Data?, completion: ((PostResult) -> Void)? = nil) {
         call("POST", action, signed: signed, body: makeBody, completion: completion)
     }
@@ -401,6 +500,11 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
                 completion?(PostResult(status: probe == .unsupported ? 426 : 0, body: Data("no relay protocol in common".utf8)))
                 return
             }
+            // Nothing goes to a relay that needs a newer stew; the caller gets its refusal.
+            if let minimum = RelayVersions.shared.minimumVersion(relay: self.relay) {
+                completion?(PostResult(status: 426, body: RelayClientTooOld(platform: ClientPlatform.mac.rawValue, minimumVersion: minimum).body))
+                return
+            }
             guard let target = URL(string: self.relay + version.pairingPath(self.pairingId, action)) else {
                 completion?(PostResult(status: 0, body: Data("not a relay address: \(self.relay)".utf8)))
                 return
@@ -414,6 +518,7 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
             request.httpBody = body
             request.timeoutInterval = timeout
             request.setValue("application/json", forHTTPHeaderField: "content-type")
+            request.setValue(RelayVersions.client.headerValue, forHTTPHeaderField: RelayClientID.header)
             if version == .v2 {
                 request.setValue("2", forHTTPHeaderField: RelayProtocol.versionHeader)
                 let path = URLComponents(url: target, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? target.path
@@ -425,7 +530,10 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
                 let http = response as? HTTPURLResponse
                 let body = data ?? Data(error.map { $0.localizedDescription }?.utf8 ?? "".utf8)
                 let result = PostResult(status: http?.statusCode ?? 0, body: body, duplicate: http?.value(forHTTPHeaderField: RelayProtocol.duplicateHeader) == "1")
-                DispatchQueue.main.async { completion?(result) }
+                DispatchQueue.main.async {
+                    if let refusal = result.clientTooOld { RelayVersions.shared.refused(refusal, relay: self.relay) }
+                    completion?(result)
+                }
             }.resume()
         }
     }

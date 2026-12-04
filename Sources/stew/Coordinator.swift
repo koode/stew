@@ -266,6 +266,11 @@ final class Coordinator: ObservableObject {
     }
     /// "Install now" on an update notice, and the update entry of the menu.
     var onInstallUpdate: (() -> Void)?
+    /// The version a relay needs while this stew is too old for it, kept current by
+    /// `PhoneLink`.
+    var relayNeedsVersion: String? {
+        didSet { if relayNeedsVersion != oldValue { menuBarChanged() } }
+    }
     /// Missed requests the user has not seen in History yet.
     private(set) var missedCount = 0
     private var pauseCheck: Timer?
@@ -1312,6 +1317,7 @@ final class Coordinator: ObservableObject {
             missedCount: missedCount,
             pause: chosenPause?.display(now: Date()),
             update: updateEntry,
+            relayNeedsVersion: relayNeedsVersion,
             showsAlways: config.menuBar,
             morningHour: config.pauseMorningHour,
             monochromeIcon: config.menuBarIcon == MenuBarIconStyle.monochrome
