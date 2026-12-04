@@ -14,7 +14,7 @@ import StewLink
 /// A's keys. Neither step can happen from the command line alone: a pairing lets the
 /// other Mac approve requests, so a process on either Mac must not be able to pair a
 /// device of its own.
-final class PeerRelay {
+final class PeerRelay: ObservableObject {
     static let shared = PeerRelay()
 
     enum JoinState: Equatable {
@@ -35,8 +35,35 @@ final class PeerRelay {
     private weak var coordinator: Coordinator?
     private var connections: [String: RelayConnection] = [:]
     private var replayGuards: [String: ReplayGuard] = [:]
-    /// Joins this process started, for `stew pair CODE` to follow.
-    private var joinStates: [String: JoinState] = [:]
+    /// Where this Mac's own pairing with another Mac is, for `stew pair code` and
+    /// Settings ▸ Remote to follow.
+    enum HostState: Equatable {
+        case waiting
+        case confirming(String)
+        case paired(String)
+        /// Both ways: the other Mac took this Mac's pairing, and this Mac joined its own.
+        case linked(String)
+        case gone
+
+        var text: String {
+            switch self {
+            case .waiting: "waiting"
+            case .confirming(let name): "confirming \(name)"
+            case .paired(let name): "paired \(name)"
+            case .linked(let name): "linked \(name)"
+            case .gone: "gone"
+            }
+        }
+    }
+
+    /// Joins this process started, for `stew pair CODE` and Settings ▸ Remote to follow.
+    /// Published, as every change to the joined pairings comes with a change here.
+    @Published private var joinStates: [String: JoinState] = [:]
+    /// The relay link of each joined pairing, for Settings ▸ Remote.
+    @Published private(set) var statuses: [String: RelayConnection.Status] = [:]
+    /// The panel items asking to allow another Mac, by joined pairing: they go when the
+    /// pairing ends before the user answered.
+    private var approveAsks: [String: Item] = [:]
     private var handoverTimers: [String: Timer] = [:]
     /// How long the reverse pairing's code keeps being handed over while the other Mac
     /// waits for the user to type the digits.
@@ -139,7 +166,8 @@ final class PeerRelay {
             timeout: PhoneLink.codeLifetime
         )
         let pairingId = pairing.pairingId
-        coordinator.showOwn(request) { [weak self] response in
+        approveAsks[pairingId] = coordinator.showOwn(request) { [weak self] response in
+            self?.approveAsks[pairingId] = nil
             guard let self else { return }
             if response.status == .approved {
                 self.approve(pairingId)
@@ -208,6 +236,7 @@ final class PeerRelay {
         let connection = makeConnection(pairing.code)
         let pairingId = pairing.pairingId
         connection.onFrame = { [weak self] frame in self?.received(frame, pairingId: pairingId) ?? .handled }
+        connection.onStatus = { [weak self] status in self?.statuses[pairingId] = status }
         connection.onStop = { [weak self] reason in
             if case .unpaired = reason { self?.forget(pairingId, cascade: true) }
         }
@@ -300,8 +329,10 @@ final class PeerRelay {
         guard let store, let pairing = joined.first(where: { $0.pairingId == pairingId }) else { return }
         store.removeJoined(pairingId)
         connections.removeValue(forKey: pairingId)?.stop()
+        statuses[pairingId] = nil
         replayGuards[pairingId] = nil
         joinStates[pairingId] = nil
+        if let ask = approveAsks.removeValue(forKey: pairingId) { coordinator?.dropOwn(ask) }
         handoverTimers.removeValue(forKey: pairingId)?.invalidate()
         coordinator?.dropPeerCopies(from: pairing.macName)
         if cascade {
@@ -328,6 +359,46 @@ final class PeerRelay {
             lines.append("\(own.phoneName ?? "Mac")\tthis Mac's requests show there\t-")
         }
         return lines
+    }
+
+    /// Every paired iPhone and Mac, a Mac once whichever directions it is paired in.
+    var devices: [RemoteDevice] {
+        let own = phone.paired.map { pairing in
+            RemoteDevices.Own(
+                pairingId: pairing.pairingId, name: pairing.phoneName, isMac: pairing.isMac == true,
+                pairedAt: pairing.pairedAt ?? pairing.createdAt, linkedJoin: pairing.linkedJoin
+            )
+        }
+        let joins = joined.map { pairing in
+            RemoteDevices.Joined(pairingId: pairing.pairingId, macName: pairing.macName, joinedAt: pairing.joinedAt, linkedPairing: pairing.linkedPairing)
+        }
+        return RemoteDevices.list(own: own, joined: joins)
+    }
+
+    /// Ends the pairing with a device in every direction it has.
+    func unpair(_ device: RemoteDevice) {
+        if let joinedPairingId = device.joinedPairingId { leave(joinedPairingId) }
+        if let ownPairingId = device.ownPairingId, phone.pairings.contains(where: { $0.pairingId == ownPairingId }) {
+            phone.unpair(ownPairingId)
+        }
+    }
+
+    func hostState(_ pairingId: String) -> HostState {
+        guard let own = phone.pairings.first(where: { $0.pairingId == pairingId }) else { return .gone }
+        let name = own.phoneName ?? "Mac"
+        let linked = joined.contains { $0.pairingId == own.linkedJoin || $0.linkedPairing == own.pairingId }
+        switch own.state {
+        case .paired: return linked ? .linked(name) : .paired(name)
+        case .confirming: return .confirming(name)
+        case .waiting: return .waiting
+        }
+    }
+
+    /// Sample state for `stew snapshot`, which never starts the relay. The joined
+    /// pairings come from PhoneLink's sample store.
+    func showSample(joinStates: [String: JoinState], statuses: [String: RelayConnection.Status]) {
+        self.joinStates = joinStates
+        self.statuses = statuses
     }
 
     /// Ends the pairing with a Mac by name, in both directions.
@@ -360,10 +431,7 @@ final class PeerRelay {
             if let code = phone.pairingCode { return "code \(code.pairingId) \(code.text)" }
             return phone.pairingError.map { "error: \($0)" } ?? "waiting"
         case "host-state":
-            guard let own = phone.pairings.first(where: { $0.pairingId == argument }) else { return "gone" }
-            let linked = joined.contains { $0.pairingId == own.linkedJoin || $0.linkedPairing == own.pairingId }
-            if own.state == .paired { return linked ? "linked \(own.phoneName ?? "Mac")" : "paired \(own.phoneName ?? "Mac")" }
-            return own.state == .confirming ? "confirming \(own.phoneName ?? "Mac")" : "waiting"
+            return hostState(argument).text
         case "join":
             switch join(argument) {
             case .success(let joined): return "joined \(joined.pairingId) \(joined.digits)"
