@@ -189,8 +189,10 @@ enum Daemon {
             menuBar.onPause = coordinator.pauseModel.onPause
             menuBar.onResume = coordinator.pauseModel.onResume
             menuBar.onHide = { settings.setShowInMenuBar(false) }
-            menuBar.onUpdate = {
-                switch coordinator.updateEntry {
+            // What the update entry does for its kind of install: the updater checks and
+            // installs, Homebrew gets its command, Settings says why stew cannot replace the app.
+            let update: (MenuBarState.Update?) -> Void = { entry in
+                switch entry {
                 case .homebrew:
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(UpdateNotice.homebrewCommand, forType: .string)
@@ -200,6 +202,12 @@ enum Daemon {
                     coordinator.onInstallUpdate?()
                 }
             }
+            menuBar.onUpdate = { update(coordinator.updateEntry) }
+            // Update now while a relay needs a newer stew: the entry this install gets, also
+            // before a check found a version. The version only names the entry; the action
+            // depends on the install.
+            let updateForRelay = { update(coordinator.updateEntry ?? UpdateNotice.menuEntry(AppVersion.running.version, route: Updater.installRoute)) }
+            settings.onUpdate = updateForRelay
             let popover = menuBar.popover.model
             popover.watch(coordinator)
             popover.onOpenNeeds = menuBar.onOpenNeeds
@@ -208,7 +216,7 @@ enum Daemon {
             popover.onPause = menuBar.onPause
             popover.onResume = menuBar.onResume
             popover.onUpdate = menuBar.onUpdate
-            popover.onInstallUpdate = { coordinator.onInstallUpdate?() }
+            popover.onInstallUpdate = updateForRelay
             popover.onAnswerLate = { entryID in coordinator.answerLate(entryID: entryID) }
             popover.onShowInHistory = { entryID in coordinator.openHistory(missedOnly: true, select: entryID) }
             popover.onDismissMissed = { entryID in coordinator.dismissLate(entryID: entryID) }

@@ -43,8 +43,6 @@ struct RemoteSettingsTab: View {
     @ObservedObject var peers: PeerRelay
     @ObservedObject var account: AccountModel
     @ObservedObject private var invite = PairingInvite.shared
-    /// Update now, while a relay needs a newer stew: the updater checks and installs.
-    var onUpdate: () -> Void = {}
     @State private var unpairing: RemoteDevice?
     /// What the pairing that just finished did, for the success message.
     @State private var paired: String?
@@ -74,15 +72,11 @@ struct RemoteSettingsTab: View {
 
     private let sample: RemotePaneSample
 
-    init(
-        model: SettingsModel, link: PhoneLink, peers: PeerRelay = .shared, account: AccountModel = .shared, sample: RemotePaneSample = RemotePaneSample(),
-        onUpdate: @escaping () -> Void = {}
-    ) {
+    init(model: SettingsModel, link: PhoneLink, peers: PeerRelay = .shared, account: AccountModel = .shared, sample: RemotePaneSample = RemotePaneSample()) {
         self.model = model
         self.link = link
         self.peers = peers
         self.account = account
-        self.onUpdate = onUpdate
         self.sample = sample
         _paired = State(initialValue: sample.justPaired.map { "Paired with \($0). Requests can now go to it." })
         _flow = State(initialValue: sample.flow)
@@ -253,7 +247,7 @@ struct RemoteSettingsTab: View {
     private func devicesGroup(_ devices: [RemoteDevice]) -> some View {
         FormGroup(title: "Paired devices") {
             if let minimum = link.relayNeedsVersion {
-                FormCell { Notice(.error, RelayNeedsVersionNotice.text(minimum), action: (RelayNeedsVersionNotice.button, onUpdate)) }
+                FormCell { Notice(.error, RelayNeedsVersionNotice.text(minimum), action: (RelayNeedsVersionNotice.button, { model.onUpdate?() })) }
             }
             if let paired {
                 FormCell { Notice(.success, paired) }
