@@ -216,13 +216,9 @@ struct MenuBarPopoverView: View {
                 SectionHeader(title: "Missed", count: content.missed.count, tone: .orange)
                     .padding(.top, waitingCount > 0 ? Metrics.sectionGap : 0)
                 ForEach(content.shownMissed) { entry in
-                    MissedRow(entry: entry, unseen: model.unseen.contains(entry.id), answerable: content.answerable.contains(entry.id)) {
+                    MissedRow(entry: entry, unseen: model.unseen.contains(entry.id)) {
                         dismiss()
-                        if content.answerable.contains(entry.id) {
-                            model.answer(entry.id)
-                        } else {
-                            model.onShowInHistory(entry.id)
-                        }
+                        model.answer(entry.id)
                     }
                 }
                 if content.moreMissed > 0 {
@@ -453,12 +449,10 @@ private struct NeedsRow: View {
     }
 }
 
-/// A missed request: Answer shows it in the panel to answer late. One that can no
-/// longer be answered opens in History.
+/// A missed request that can still be answered: Answer shows it in the panel.
 private struct MissedRow: View {
     let entry: HistoryEntry
     let unseen: Bool
-    let answerable: Bool
     let action: () -> Void
 
     var body: some View {
@@ -469,11 +463,11 @@ private struct MissedRow: View {
         ) {
             Button(action: action) {
                 // The style leaves room for a key cap; without one the label is centered.
-                Text(answerable ? "Answer" : "View").padding(.trailing, 5)
+                Text("Answer").padding(.trailing, 5)
             }
             .buttonStyle(PanelButtonStyle(role: .secondary, height: 24, fontSize: 12))
             .focusEffectDisabled()
-            .help(answerable ? "Show it in the panel to answer it now" : "It can no longer be answered: see it in History")
+            .help("Show it in the panel to answer it now")
         }
     }
 }
