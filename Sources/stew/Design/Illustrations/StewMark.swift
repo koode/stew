@@ -57,18 +57,44 @@ struct PotBody: Shape {
 /// stew's mark: the app icon itself, a paprika tile with a dark edge and a hard shadow
 /// down and to the right, and the cream pot. Drawn with the geometry of `drawMacIcon` in
 /// scripts/make-icon.swift, on its 830-unit square (the 800-unit tile plus the 30-unit
-/// shadow). Grey while stew is paused, like the menu bar icon.
+/// shadow). `flat` draws the iPhone icon instead (`drawPhoneIcon`): the tile without
+/// edge or shadow, rounded as iOS rounds it, with the pot at 620 of its 1024 units.
+/// Grey while stew is paused, like the menu bar icon.
 struct StewMark: View {
     var size: CGFloat = 20
     var paused = false
+    var flat = false
 
     private static let paprika = Color(.sRGB, red: 0xE4 / 255, green: 0x57 / 255, blue: 0x2E / 255)
     private static let edge = Color(.sRGB, red: 0x2A / 255, green: 0x1A / 255, blue: 0x12 / 255)
 
     var body: some View {
+        Group {
+            if flat { flatTile } else { iconTile }
+        }
+        .frame(width: size, height: size, alignment: .topLeading)
+        .saturation(paused ? 0 : 1)
+        .accessibilityElement()
+        .accessibilityLabel("stew")
+    }
+
+    /// The share of the side iOS rounds an app icon's corners by.
+    private static let phoneCornerShare: CGFloat = 0.2237
+
+    private var flatTile: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * Self.phoneCornerShare, style: .continuous)
+                .fill(Self.paprika)
+            PotGlyph()
+                .fill(Color(nsColor: StatusIcon.cream))
+                .frame(width: size * 620 / 1024, height: size * 620 / 1024)
+        }
+    }
+
+    private var iconTile: some View {
         let unit = size / 830
         let tile = RoundedRectangle(cornerRadius: 180 * unit, style: .circular)
-        ZStack(alignment: .topLeading) {
+        return ZStack(alignment: .topLeading) {
             tile.fill(Self.edge)
                 .frame(width: 800 * unit, height: 800 * unit)
                 .offset(x: 30 * unit, y: 30 * unit)
@@ -83,9 +109,5 @@ struct StewMark: View {
                 .frame(width: 540 * unit, height: 540 * unit)
                 .offset(x: 130 * unit, y: 130 * unit)
         }
-        .frame(width: size, height: size, alignment: .topLeading)
-        .saturation(paused ? 0 : 1)
-        .accessibilityElement()
-        .accessibilityLabel("stew")
     }
 }
