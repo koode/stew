@@ -6,7 +6,7 @@ import StewCore
 enum SettingsTab: String, CaseIterable, Identifiable {
     case general, keys, agents, approvals, history
     var id: String { rawValue }
-    case phone, account
+    case remote, account
 }
 
 /// Reads and writes ~/.config/stew/config.json. Every change is checked and saved at once.
@@ -279,8 +279,8 @@ struct SettingsView: View {
     var pause = PauseModel()
     var link: PhoneLink = .shared
     @ObservedObject var account: AccountModel = .shared
-    /// Starting state of the iPhone pane, for `stew snapshot`.
-    var phoneSample = PhonePaneSample()
+    /// Starting state of the Remote pane, for `stew snapshot`.
+    var remoteSample = RemotePaneSample()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -312,7 +312,7 @@ struct SettingsView: View {
         case .general: GeneralSettings(model: model, updater: updater, pause: pause)
         case .keys: KeySettings(model: model)
         case .agents: AgentsSettingsTab(model: model)
-        case .phone: PhoneSettingsTab(model: model, link: link, account: account, sample: phoneSample)
+        case .remote: RemoteSettingsTab(model: model, link: link, account: account, sample: remoteSample)
         case .account: AccountSettingsTab(account: account)
         case .approvals: ApprovalsView(model: approvals)
         case .history: HistoryView(model: history)
@@ -326,7 +326,7 @@ extension SettingsTab {
         case .general: "General"
         case .keys: "Keys"
         case .agents: "Agents"
-        case .phone: "iPhone"
+        case .remote: "Remote"
         case .account: "Account"
         case .approvals: "Approvals"
         case .history: "History"
@@ -339,7 +339,7 @@ extension SettingsTab {
         case .general: "gearshape.fill"
         case .keys: "command"
         case .agents: "terminal.fill"
-        case .phone: "iphone"
+        case .remote: "laptopcomputer.and.iphone"
         case .account: "person.fill"
         case .approvals: "checkmark.shield.fill"
         case .history: "clock.fill"
@@ -351,7 +351,7 @@ extension SettingsTab {
         case .general: .graphite
         case .keys: .slate
         case .agents: .paprika
-        case .phone: .blue
+        case .remote: .blue
         case .account: .paprika
         case .approvals: .green
         case .history: .indigo
@@ -370,7 +370,7 @@ struct SettingsSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             WindowDragArea().frame(height: WindowMetrics.trafficLightsHeight)
-            ForEach([SettingsTab.general, .keys, .agents, .phone]) { tab in
+            ForEach([SettingsTab.general, .keys, .agents, .remote]) { tab in
                 row(tab)
             }
             SidebarHeading(title: "Activity")

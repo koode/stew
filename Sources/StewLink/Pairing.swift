@@ -58,6 +58,17 @@ public struct PairingCode: Codable, Equatable, Sendable {
         self = decoded
     }
 
+    /// The code in what the user pasted: the code itself, or the whole `stew pair 'CODE'`
+    /// command another Mac shows for Terminal. Text without a code comes back trimmed,
+    /// for `init(text:)` to refuse.
+    public static func pasted(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let start = trimmed.range(of: prefix) else { return trimmed }
+        let rest = trimmed[start.lowerBound...]
+        let end = rest.firstIndex { $0.isWhitespace || $0 == "'" || $0 == "\"" } ?? rest.endIndex
+        return String(rest[..<end])
+    }
+
     /// Proves to the relay that the phone saw this code. The relay keeps only its SHA-256
     /// and forgets it after one use, so the code pairs one phone.
     public var registrationToken: String {
