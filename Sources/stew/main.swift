@@ -609,8 +609,8 @@ func runCommand(_ command: String, _ arguments: Arguments) throws {
 let commandLine = CommandLine.arguments
 if LaunchContext.isOpenedAsApp(arguments: commandLine, parentProcessID: getppid(), inputIsTerminal: isatty(0) == 1) {
     // Double-clicking Stew.app opens the setup window in the daemon until the user went
-    // through it, else Settings, starting the daemon if needed.
-    exit(Client.sendControl("launch", startDaemon: true) == nil ? 1 : 0)
+    // through it, else Settings, starting the daemon if needed. A link opens its page.
+    AppLaunch.run()
 }
 guard commandLine.count > 1, !["-h", "--help"].contains(commandLine[1]) else {
     print(usage)

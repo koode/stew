@@ -5,7 +5,11 @@ import Foundation
 /// it salts the encryption key and derives the one-time registration token.
 public struct PairingCode: Codable, Equatable, Sendable {
     public static let scheme = "stew"
-    static let prefix = "stew://pair?code="
+    public static let prefix = "stew://pair?code="
+    /// The web form of the code, to send to another device: the page opens stew with the
+    /// code, or shows how to install it. The code is the fragment, which a browser never
+    /// sends to the server.
+    static let invitePrefix = "https://stewcli.com/app/invite#"
 
     /// Relay base URL, such as https://relay.stewcli.com.
     public var relay: String
@@ -37,14 +41,19 @@ public struct PairingCode: Codable, Equatable, Sendable {
         return Self.prefix + json.base64URLEncoded
     }
 
+    /// The code as a stewcli.com link, for the share sheet.
+    public var inviteLink: URL {
+        URL(string: Self.invitePrefix + String(text.dropFirst(Self.prefix.count)))!
+    }
+
     public struct InvalidCode: Error, Equatable, CustomStringConvertible {
         public let description: String
     }
 
     public init(text: String) throws {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix(Self.prefix) else { throw InvalidCode(description: "This is not a stew pairing code.") }
-        guard let json = Data(base64URLEncoded: String(trimmed.dropFirst(Self.prefix.count))),
+        guard let payload = Self.payload(of: trimmed) else { throw InvalidCode(description: "This is not a stew pairing code.") }
+        guard let json = Data(base64URLEncoded: payload),
               let decoded = try? LinkJSON.decode(PairingCode.self, from: json) else {
             throw InvalidCode(description: "The pairing code is incomplete. Copy it again on your Mac.")
         }
@@ -58,15 +67,25 @@ public struct PairingCode: Codable, Equatable, Sendable {
         self = decoded
     }
 
-    /// The code in what the user pasted: the code itself, or the whole `stew pair 'CODE'`
-    /// command another Mac shows for Terminal. Text without a code comes back trimmed,
-    /// for `init(text:)` to refuse.
+    /// The base64 after either form's prefix, or nil when `text` is neither form.
+    private static func payload(of text: String) -> String? {
+        for form in [prefix, invitePrefix] where text.hasPrefix(form) {
+            return String(text.dropFirst(form.count))
+        }
+        return nil
+    }
+
+    /// The code in what the user pasted: the code itself, its stewcli.com link, or the
+    /// whole `stew pair 'CODE'` command another Mac shows for Terminal. A link comes back
+    /// as the stew:// code. Text without a code comes back trimmed, for `init(text:)` to
+    /// refuse.
     public static func pasted(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let start = trimmed.range(of: prefix) else { return trimmed }
-        let rest = trimmed[start.lowerBound...]
+        guard let form = [prefix, invitePrefix].first(where: { trimmed.contains($0) }),
+              let start = trimmed.range(of: form) else { return trimmed }
+        let rest = trimmed[start.upperBound...]
         let end = rest.firstIndex { $0.isWhitespace || $0 == "'" || $0 == "\"" } ?? rest.endIndex
-        return String(rest[..<end])
+        return prefix + rest[..<end]
     }
 
     /// Proves to the relay that the phone saw this code. The relay keeps only its SHA-256

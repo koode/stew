@@ -79,6 +79,13 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>nl.koode.stew.pairing</string>
+      <key>CFBundleURLSchemes</key><array><string>stew</string></array>
+    </dict>
+  </array>
   <key>NSHumanReadableCopyright</key><string>Copyright 2026 Koode. Elastic License 2.0.</string>
   $source_build
 </dict>
