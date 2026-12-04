@@ -182,12 +182,13 @@ private struct DottedLink: View {
     }
 }
 
-/// stew's mark large: the app icon as it is, so the setup shows the same icon as the Dock.
+/// stew's mark large. The setup window shows the mark flat everywhere, without the Mac
+/// icon's dark edge and shadow.
 private struct HeroMark: View {
     var size: CGFloat = 46
 
     var body: some View {
-        StewMark(size: size)
+        StewMark(size: size, flat: true)
     }
 }
 
@@ -400,7 +401,7 @@ private struct DoneIllustration: View {
         HStack(spacing: 10) {
             Spacer(minLength: 0)
             ZStack(alignment: .topTrailing) {
-                StewMark(size: 18)
+                StewMark(size: 18, flat: true)
                     .padding(5)
                     .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.65)))
                 Text("2")
@@ -424,7 +425,7 @@ private struct DoneIllustration: View {
     private var popover: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
-                StewMark(size: 16)
+                StewMark(size: 16, flat: true)
                 Capsule().fill(fixed(0x2B2420, 0.75)).frame(width: 34, height: 5)
             }
             Rectangle().fill(fixed(0x2B2420, 0.1)).frame(height: 1)

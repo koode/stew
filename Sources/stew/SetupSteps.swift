@@ -393,7 +393,7 @@ struct SetupDone: View {
             StepHeading(title: "stew is ready", intro: "stew runs in the background and shows the panel when an agent asks.")
             VStack(alignment: .leading, spacing: 16) {
                 FeatureRow(title: iconShown ? "The menu bar icon" : "The menu bar icon is hidden") {
-                    StewMark(size: 34)
+                    StewMark(size: 34, flat: true)
                 } detail: {
                     Text(iconShown
                         ? "Click it for what waits for you. Right-click it for History, Settings and Pause."
