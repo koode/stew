@@ -169,6 +169,32 @@ public struct HeardFromQuestion: Equatable, Sendable {
     }
 }
 
+/// "Where did you hear about stew?" as the setup window asked it. Setup needs no
+/// account, so the reply waits on this Mac and goes with the first account that signs in
+/// and has no answer yet. Once setup asked, Settings ▸ Account does not ask again.
+public struct HeardFromSetup: Codable, Equatable, Sendable {
+    /// The source picked, not yet sent. Nil: not answered, or sent already.
+    public var reply: HeardFromReply?
+
+    public init(reply: HeardFromReply? = nil) {
+        self.reply = reply
+    }
+
+    /// Whether the setup window asks: it has not asked on this Mac before, and the user
+    /// is signed out or their account has no answer yet.
+    public static func asks(_ setup: HeardFromSetup?, signedIn: Bool, account: Account?, doneFor: [String]) -> Bool {
+        guard setup == nil else { return false }
+        guard signedIn else { return true }
+        return HeardFromQuestion.shows(account: account, doneFor: doneFor)
+    }
+
+    /// The reply to send for `account` now: setup's, while the account has none.
+    public static func replyToSend(_ setup: HeardFromSetup?, account: Account, doneFor: [String]) -> HeardFromReply? {
+        guard let reply = setup?.reply, HeardFromQuestion.shows(account: account, doneFor: doneFor) else { return nil }
+        return reply
+    }
+}
+
 /// A reply that did not reach the server yet, kept in daemon-state.json for one more try.
 public struct HeardFromPending: Codable, Equatable, Sendable {
     public var accountId: String

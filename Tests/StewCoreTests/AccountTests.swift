@@ -1027,6 +1027,30 @@ private let start = SignInStart(signInId: "sgn_1", pollToken: "poll", expiresAt:
         #expect(!HeardFromQuestion.shows(account: nil, doneFor: []))
     }
 
+    @Test func setupAsksOnceSignedOutOrWhileTheAccountHasNoAnswer() {
+        #expect(HeardFromSetup.asks(nil, signedIn: false, account: nil, doneFor: []))
+        #expect(HeardFromSetup.asks(nil, signedIn: true, account: sample(.unanswered), doneFor: []))
+        #expect(!HeardFromSetup.asks(nil, signedIn: true, account: sample(.unanswered), doneFor: ["acc_1"]))
+        #expect(!HeardFromSetup.asks(nil, signedIn: true, account: sample(.answered(HeardFromAnswer(skipped: true))), doneFor: []))
+        #expect(!HeardFromSetup.asks(HeardFromSetup(), signedIn: false, account: nil, doneFor: []))
+    }
+
+    @Test func setupsReplyGoesWithAnAccountThatHasNoAnswer() {
+        let picked = HeardFromSetup(reply: .answer(.reddit, detail: nil))
+        #expect(HeardFromSetup.replyToSend(picked, account: sample(.unanswered), doneFor: []) == .answer(.reddit, detail: nil))
+        #expect(HeardFromSetup.replyToSend(picked, account: sample(.unanswered), doneFor: ["acc_1"]) == nil)
+        #expect(HeardFromSetup.replyToSend(picked, account: sample(.answered(HeardFromAnswer(skipped: true))), doneFor: []) == nil)
+        #expect(HeardFromSetup.replyToSend(HeardFromSetup(), account: sample(.unanswered), doneFor: []) == nil)
+        #expect(HeardFromSetup.replyToSend(nil, account: sample(.unanswered), doneFor: []) == nil)
+    }
+
+    @Test func theDaemonStateKeepsWhatSetupAskedAndReadsOldFilesWithout() throws {
+        let state = DaemonState(heardFromInSetup: HeardFromSetup(reply: .answer(.friend, detail: nil)))
+        let decoded = try JSONDecoder().decode(DaemonState.self, from: JSONEncoder().encode(state))
+        #expect(decoded.heardFromInSetup == HeardFromSetup(reply: .answer(.friend, detail: nil)))
+        #expect(try JSONDecoder().decode(DaemonState.self, from: Data("{}".utf8)).heardFromInSetup == nil)
+    }
+
     @Test func aRefusalDropsTheReplyAndOnlyABriefOutageKeepsIt() async {
         let cases: [(StubTransport.Reply, HeardFromQuestion.Outcome)] = [
             (.http(404, #"{"error":"not_found"}"#), .dropped),

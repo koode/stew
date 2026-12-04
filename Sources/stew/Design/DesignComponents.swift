@@ -526,3 +526,23 @@ enum TextMeasure {
         min((text as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 1, limit)
     }
 }
+
+/// One answer of several, as a capsule: a click picks it. Paprika while it is the
+/// picked one.
+struct ChoiceChipStyle: ButtonStyle {
+    var selected = false
+    /// Smaller, where the page has little room.
+    var compact = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(compact ? TypeScale.captionMedium : TypeScale.callout)
+            .foregroundStyle(selected ? Palette.paprikaText : Palette.text)
+            .padding(.horizontal, compact ? 9 : 11)
+            .frame(height: compact ? 22 : 26)
+            .background(Capsule().fill(selected || configuration.isPressed ? Palette.toneFill(.paprika) : Palette.hover))
+            .overlay(Capsule().strokeBorder(selected ? Palette.paprika.opacity(0.5) : .clear, lineWidth: 1))
+            .contentShape(Capsule())
+            .fixedSize()
+    }
+}

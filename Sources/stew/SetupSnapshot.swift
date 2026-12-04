@@ -14,6 +14,8 @@ enum SetupSnapshot {
         var signedIn = false
         var paired = false
         var config: (inout StewConfig) -> Void = { _ in }
+        /// The question on the first step as picked so far.
+        var heardFrom = HeardFromQuestion()
     }
 
     private static func agent(_ agent: CodingAgent, _ presence: AgentPresence, hooks: HookInstallState = .none, skill: Bool = false) -> AgentSetup {
@@ -28,6 +30,7 @@ enum SetupSnapshot {
     static func render(to directory: String, write: (AnyView, Bool, String) -> Void) {
         let scenarios = [
             Scenario(name: "welcome", step: .welcome, agents: [agent(.claudeCode, .configured), agent(.codex, .missing)]),
+            Scenario(name: "welcome-other", step: .welcome, heardFrom: HeardFromQuestion(source: .other, detail: "A newsletter")),
             Scenario(name: "agents-none", step: .agents, agents: [agent(.claudeCode, .missing), agent(.codex, .missing)]),
             // The skill comes with every install; the hooks are a choice.
             Scenario(name: "agents-claude-only", step: .agents, agents: [agent(.claudeCode, .configured, skill: true), agent(.codex, .missing)]),
@@ -59,7 +62,11 @@ enum SetupSnapshot {
                 settings.showSample(scenario.config)
                 let setup = SetupModel()
                 setup.showSample(step: scenario.step, agents: scenario.agents, codexHooksDisabled: scenario.codexHooksDisabled, sampleOutcome: scenario.sampleOutcome)
-                let view = SetupView(setup: setup, settings: settings, phoneSample: (scenario.signedIn, scenario.paired))
+                // A signed-out account of its own: the Account images leave a sample
+                // account in the shared model.
+                let account = AccountModel()
+                account.heardFrom = scenario.heardFrom
+                let view = SetupView(setup: setup, settings: settings, account: account, phoneSample: (scenario.signedIn, scenario.paired))
                     .frame(width: SetupWindowController.size.width, height: SetupWindowController.size.height)
                 let path = "\(directory)/setup-\(scenario.name)-\(dark ? "dark" : "light").png"
                 write(AnyView(view), dark, path)

@@ -79,6 +79,7 @@ private func positionText(_ position: String) -> String {
 
 struct SetupWelcome: View {
     @ObservedObject var settings: SettingsModel
+    @ObservedObject var account: AccountModel
 
     var body: some View {
         let keys = settings.keymap
@@ -104,6 +105,54 @@ struct SetupWelcome: View {
                     Text("With stew Pro, requests reach your iPhone while you are away from the Mac.")
                 }
             }
+            SetupHeardFrom(account: account)
+        }
+    }
+}
+
+/// "Where did you hear about stew?" on the first step, while the answer is fresh: a
+/// click on a source answers it. Shown once per Mac, signed in or not; see
+/// `HeardFromSetup`.
+private struct SetupHeardFrom: View {
+    @ObservedObject var account: AccountModel
+    /// Decided when the step first shows, so the question stays while it is answered.
+    @State private var asks: Bool
+    @State private var question = HeardFromQuestion()
+    @State private var answered = false
+
+    init(account: AccountModel) {
+        self.account = account
+        _asks = State(initialValue: account.setupAsksHeardFrom)
+        // Settings ▸ Account's question as typed so far, empty unless used there.
+        _question = State(initialValue: account.heardFrom)
+    }
+
+    var body: some View {
+        if asks {
+            VStack(alignment: .leading, spacing: 10) {
+                Hairline()
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Where did you hear about stew?").font(TypeScale.headline).foregroundStyle(Palette.text)
+                    Text(HeardFromWording.whyShort)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(account.signedIn ? "" : HeardFromWording.whereItGoes)
+                }
+                if answered {
+                    Label(HeardFromWording.thanks, systemImage: "checkmark")
+                        .font(TypeScale.callout)
+                        .foregroundStyle(Palette.secondary)
+                        .frame(height: 22)
+                } else {
+                    HeardFromChips(question: $question, compact: true) {
+                        guard let reply = question.reply else { return }
+                        account.answerHeardFromInSetup(reply)
+                        answered = true
+                    }
+                }
+            }
+            .onAppear { account.heardFromShownInSetup() }
         }
     }
 }
