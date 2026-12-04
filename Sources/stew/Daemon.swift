@@ -205,6 +205,7 @@ enum Daemon {
             popover.onPause = menuBar.onPause
             popover.onResume = menuBar.onResume
             popover.onUpdate = menuBar.onUpdate
+            popover.onInstallUpdate = { coordinator.onInstallUpdate?() }
             popover.onAnswerLate = { entryID in coordinator.answerLate(entryID: entryID) }
             popover.onShowInHistory = { entryID in coordinator.openHistory(missedOnly: true, select: entryID) }
             popover.onSeen = { listed in coordinator.missedSeen(listed) }

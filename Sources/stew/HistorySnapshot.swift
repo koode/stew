@@ -38,6 +38,7 @@ enum PopoverSnapshot {
             Scenario(name: "menubar-popover-pausing", state: MenuBarState(pause: .startsAt(Date().addingTimeInterval(45)))),
             Scenario(name: "menubar-popover-until-back", state: MenuBarState(pause: .untilBack), entries: sample.entries),
             Scenario(name: "menubar-popover-update", state: MenuBarState(update: .ready("0.2.0"))),
+            Scenario(name: "menubar-popover-too-old", state: MenuBarState(update: .available("0.4.0"), relayNeedsVersion: "0.4.0"), panel: waitingItems()),
             Scenario(name: "menubar-popover-update-available", state: MenuBarState(openNeeds: Array(needs.prefix(1)), update: .available("0.2.0")), entries: sample.entries),
             Scenario(name: "menubar-popover-update-homebrew", state: MenuBarState(update: .homebrew("0.2.0"))),
             Scenario(name: "menubar-popover-update-manual", state: MenuBarState(update: .manual("0.2.0"))),

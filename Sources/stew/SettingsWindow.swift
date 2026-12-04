@@ -312,7 +312,7 @@ struct SettingsView: View {
         case .general: GeneralSettings(model: model, updater: updater, pause: pause)
         case .keys: KeySettings(model: model)
         case .agents: AgentsSettingsTab(model: model)
-        case .remote: RemoteSettingsTab(model: model, link: link, account: account, sample: remoteSample)
+        case .remote: RemoteSettingsTab(model: model, link: link, account: account, sample: remoteSample) { updater.run(install: true) { _ in } }
         case .account: AccountSettingsTab(account: account)
         case .approvals: ApprovalsView(model: approvals)
         case .history: HistoryView(model: history)

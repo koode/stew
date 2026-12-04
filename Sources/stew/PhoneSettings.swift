@@ -63,6 +63,16 @@ struct PairedPhoneRow: View {
     }
 }
 
+/// What stew says while a relay needs a newer stew (`RelayVersionGate`), in the menu bar
+/// popover and in Settings ▸ Remote.
+enum RelayNeedsVersionNotice {
+    static let button = "Update now"
+
+    static func text(_ minimumVersion: String) -> String {
+        "This version of stew is too old for the relay. Update to \(minimumVersion) or later."
+    }
+}
+
 /// The relay link of a paired device as a status pill, and what to do about a link that
 /// is not up, for under the row.
 struct RelayStatusPill: View {
@@ -73,7 +83,7 @@ struct RelayStatusPill: View {
         case .connected: StatusPill(text: "Connected", tone: .green)
         case .failed: StatusPill(text: "Relay unreachable", tone: .orange)
         case .refused: StatusPill(text: "Relay refused this Mac", tone: .orange)
-        case .stopped(.unsupportedProtocol): StatusPill(text: "Update stew", tone: .orange)
+        case .stopped(.unsupportedProtocol), .tooOld: StatusPill(text: "Update stew", tone: .orange)
         case .stopped(.planRequired): StatusPill(text: "Plan needed", tone: .orange)
         case .stopped: StatusPill(text: "Pairing gone", tone: .orange)
         case .connecting, nil: StatusPill(text: "Connecting…", tone: nil)
@@ -84,7 +94,7 @@ struct RelayStatusPill: View {
         switch status {
         case .failed: "stew keeps retrying."
         case .refused: "Check that this Mac's clock is right. stew keeps retrying."
-        case .stopped(.unsupportedProtocol): "The relay needs a newer stew."
+        case .stopped(.unsupportedProtocol), .tooOld: "The relay needs a newer stew."
         case .stopped(.planRequired(let plan)): "\(plan.message) stew connects again once your plan reaches the relay."
         case .stopped: "The relay no longer knows this pairing. Unpair, then pair again."
         case .connected, .connecting, nil: nil

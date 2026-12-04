@@ -29,6 +29,8 @@ final class MenuBarPopoverModel: ObservableObject {
     var onPause: (PauseChoice) -> Void = { _ in }
     var onResume: () -> Void = {}
     var onUpdate: () -> Void = {}
+    /// Update now, while a relay needs a newer stew: the updater checks and installs.
+    var onInstallUpdate: () -> Void = {}
     /// Shows a missed request in the panel, to answer it late. False when it can no
     /// longer be answered.
     var onAnswerLate: (UUID) -> Bool = { _ in false }
@@ -108,6 +110,8 @@ struct MenuBarPopoverView: View {
         static let rowHeight: CGFloat = 44
         static let sectionGap: CGFloat = 6
         static let moreHeight: CGFloat = 28
+        /// The notice that a relay needs a newer stew: two lines of text at this width.
+        static let noticeHeight: CGFloat = 48
         static let emptyHeight: CGFloat = 136
         /// The column for a clock or a button, so every title ends at the same x.
         static let trailingColumn: CGFloat = 68
@@ -188,8 +192,16 @@ struct MenuBarPopoverView: View {
 
     @ViewBuilder
     private func list(content: MenuBarPopoverContent, waiting: [Item]) -> some View {
-        let height = Self.listHeight(content: content, waiting: waiting.count, update: model.state.update != nil)
+        let height = Self.listHeight(content: content, waiting: waiting.count, update: model.state.update != nil, notice: model.state.relayNeedsVersion != nil)
         let rows = VStack(alignment: .leading, spacing: 0) {
+            if let minimum = model.state.relayNeedsVersion {
+                Notice(.error, RelayNeedsVersionNotice.text(minimum), action: (RelayNeedsVersionNotice.button, {
+                    dismiss()
+                    model.onInstallUpdate()
+                }))
+                .frame(height: Metrics.noticeHeight)
+                .padding(.bottom, Metrics.sectionGap)
+            }
             if let update = model.state.update {
                 UpdateRow(update: update) {
                     dismiss()
@@ -254,8 +266,9 @@ struct MenuBarPopoverView: View {
 
     /// The list's natural height: rows and section headers have fixed heights, so the
     /// popover can size itself before it draws.
-    private static func listHeight(content: MenuBarPopoverContent, waiting: Int, update: Bool) -> CGFloat {
+    private static func listHeight(content: MenuBarPopoverContent, waiting: Int, update: Bool, notice: Bool) -> CGFloat {
         var height = 2 * Metrics.listPadding
+        if notice { height += Metrics.noticeHeight + Metrics.sectionGap }
         if update { height += Metrics.rowHeight + Metrics.sectionGap }
         let waitingCount = waiting + content.needs.count
         if waitingCount > 0 { height += Metrics.sectionHeight + CGFloat(waitingCount) * Metrics.rowHeight }

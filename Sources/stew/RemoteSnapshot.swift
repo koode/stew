@@ -26,6 +26,8 @@ enum RemoteSnapshot {
         var relayRequiresPlan = false
         /// The signed-in account, nil when signed out.
         var account: Account?
+        /// The version the relay needs while this stew is too old for it.
+        var relayNeedsVersion: String?
     }
 
     static func render(to directory: String, write: (AnyView, Bool, String) -> Void) {
@@ -88,6 +90,10 @@ enum RemoteSnapshot {
             Scenario(name: "plan-pairing", plan: samplePlan),
             Scenario(name: "pro-signed-out", relayRequiresPlan: true),
             Scenario(name: "pro-expired", pairings: [paired], statuses: ["samplepaired": .stopped(.planRequired(samplePlan))], relayRequiresPlan: true, account: expired),
+            Scenario(
+                name: "too-old", pairings: [paired, second],
+                statuses: ["samplepaired": .tooOld(minimumVersion: "0.4.0"), "samplesecond": .tooOld(minimumVersion: "0.4.0")], relayNeedsVersion: "0.4.0"
+            ),
             Scenario(name: "relay", pairings: [paired], statuses: connected, tall: true),
             Scenario(name: "relay-own", pairings: [paired], statuses: connected, relay: "http://localhost:4000", tall: true),
         ]
@@ -98,7 +104,7 @@ enum RemoteSnapshot {
             for joined in scenario.joined { store.upsertJoined(joined) }
             link.showSample(
                 pairings: scenario.pairings, statuses: scenario.statuses, code: scenario.code, error: scenario.error, plan: scenario.plan,
-                relayRequiresPlan: relayPlans, store: store
+                relayRequiresPlan: relayPlans, relayNeedsVersion: scenario.relayNeedsVersion, store: store
             )
             PeerRelay.shared.showSample(joinStates: scenario.joinStates, statuses: scenario.peerStatuses)
             AccountModel.shared.showSample(account: scenario.account)

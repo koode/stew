@@ -20,6 +20,9 @@ public struct MenuBarState: Equatable, Sendable {
     /// Set while a pause is active, and in the minute before Until I'm back begins.
     public var pause: PauseDisplay?
     public var update: Update?
+    /// The version a relay needs while this stew is too old for it: the popover says to
+    /// update.
+    public var relayNeedsVersion: String?
     /// The "Show in menu bar" setting.
     public var showsAlways: Bool
     /// The hour the morning choice, Until 08:00, ends at.
@@ -28,13 +31,14 @@ public struct MenuBarState: Equatable, Sendable {
     public var monochromeIcon: Bool
 
     public init(
-        openNeeds: [NeedsItem] = [], missedCount: Int = 0, pause: PauseDisplay? = nil, update: Update? = nil, showsAlways: Bool = true,
-        morningHour: Int = PauseChoice.defaultMorningHour, monochromeIcon: Bool = false
+        openNeeds: [NeedsItem] = [], missedCount: Int = 0, pause: PauseDisplay? = nil, update: Update? = nil, relayNeedsVersion: String? = nil,
+        showsAlways: Bool = true, morningHour: Int = PauseChoice.defaultMorningHour, monochromeIcon: Bool = false
     ) {
         self.openNeeds = openNeeds
         self.missedCount = missedCount
         self.pause = pause
         self.update = update
+        self.relayNeedsVersion = relayNeedsVersion
         self.showsAlways = showsAlways
         self.morningHour = morningHour
         self.monochromeIcon = monochromeIcon
