@@ -113,8 +113,9 @@ struct Avatar: View {
     }
 }
 
-/// The account at the foot of the source list: who is signed in and the plan, or a way
-/// to sign in. Opens Account.
+/// The account at the foot of the source list, under a hairline: who is signed in and
+/// the plan, or a way to sign in. Opens Account. Like the other rows, it fills only
+/// when selected.
 struct SidebarAccountRow<Leading: View, Detail: View>: View {
     let title: String
     let selected: Bool
@@ -136,8 +137,9 @@ struct SidebarAccountRow<Leading: View, Detail: View>: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: Radius.group, style: .continuous).fill(selected ? Palette.sidebarSelection : Palette.hover))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).fill(selected ? Palette.sidebarSelection : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -146,6 +148,39 @@ struct SidebarAccountRow<Leading: View, Detail: View>: View {
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// stew Pro offered above the account row: the plan in a paprika tint with the stew
+/// mark, a line on what it gives, and Subscribe, which opens Account.
+struct SidebarProCard: View {
+    let offer: ProOffer
+    let action: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                StewMark(size: 18, flat: true)
+                Text("stew Pro")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.text)
+            }
+            Text(offer.line)
+                .font(TypeScale.caption)
+                .foregroundStyle(Palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(action: action) {
+                // The style leaves room for a key cap; without one the label is centered.
+                Text(offer.button).padding(.trailing, 5)
+            }
+            .buttonStyle(PanelButtonStyle(role: .primary, height: 24, fontSize: 12))
+            .focusEffectDisabled()
+            .help("Opens Settings\u{00A0}▸ Account: pick monthly or yearly, and add a voucher code")
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radius.group, style: .continuous).fill(Palette.toneFill(.paprika)))
+        .padding(.horizontal, 8)
     }
 }
 
