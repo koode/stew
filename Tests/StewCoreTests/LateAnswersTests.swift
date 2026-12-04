@@ -28,6 +28,18 @@ private func question(session: SessionInfo = session) -> StewRequest {
 }
 
 @Suite struct LateMailboxTests {
+    @Test func aDismissedRequestNoLongerWaitsAndTakesNoAnswer() {
+        var mailbox = LateMailbox()
+        let dismissed = UUID()
+        let other = UUID()
+        mailbox.addWaiting(cliPermission(), entryID: dismissed, now: start)
+        mailbox.addWaiting(question(), entryID: other, now: start)
+        mailbox.dismiss(dismissed)
+        #expect(mailbox.waiting(dismissed, now: start) == nil)
+        #expect(mailbox.answer(dismissed, with: StewResponse(status: .approved), now: start) == nil)
+        #expect(mailbox.waiting(other, now: start) != nil)
+    }
+
     @Test func storesAnAnswerAndDeliversItOnce() throws {
         var mailbox = LateMailbox()
         let entryID = UUID()

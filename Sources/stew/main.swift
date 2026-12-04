@@ -599,6 +599,7 @@ func runCommand(_ command: String, _ arguments: Arguments) throws {
         try updateKeygen(arguments)
 
     case "snapshot":
+        BrandFont.register()
         Snapshot.render(to: try arguments.required("out"), only: arguments.lists["only"] ?? [])
 
     default:

@@ -578,11 +578,22 @@ enum Snapshot {
             coordinator.show(item)
         }),
         ("auto-mode-blocked-unchecked", { coordinator in
-            coordinator.show(blockedItem(
+            let item = blockedItem(
                 command: "git push --force origin main",
                 description: "Force-push the rebased main branch",
                 reason: "The rebase rewrote three commits on main, so a normal push is rejected. Force-pushing replaces the remote history with the rebased one."
-            ))
+            )
+            item.unrated = .failed("You've hit your 5-hour limit · resets 2:40am (Europe/Amsterdam)")
+            coordinator.show(item)
+        }),
+        ("auto-mode-blocked-check-off", { coordinator in
+            let item = blockedItem(
+                command: "git push --force origin main",
+                description: "Force-push the rebased main branch",
+                reason: "The rebase rewrote three commits on main, so a normal push is rejected. Force-pushing replaces the remote history with the rebased one."
+            )
+            item.unrated = .off
+            coordinator.show(item)
         }),
         ("auto-mode-blocked-long", { coordinator in
             coordinator.show(blockedItem(

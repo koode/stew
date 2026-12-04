@@ -128,6 +128,7 @@ enum Daemon {
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
         MainMenu.install(in: application)
+        BrandFont.register()
         let coordinator = Coordinator()
         let history = HistoryStore()
         coordinator.history = history
@@ -208,6 +209,7 @@ enum Daemon {
             popover.onUpdate = menuBar.onUpdate
             popover.onAnswerLate = { entryID in coordinator.answerLate(entryID: entryID) }
             popover.onShowInHistory = { entryID in coordinator.openHistory(missedOnly: true, select: entryID) }
+            popover.onDismissMissed = { entryID in coordinator.dismissLate(entryID: entryID) }
             popover.onSeen = { listed in coordinator.missedSeen(listed) }
             coordinator.onMenuBarChange = { state in
                 menuBar.update(state)

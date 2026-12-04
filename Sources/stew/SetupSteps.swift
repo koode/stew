@@ -10,7 +10,8 @@ private struct StepHeading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.system(size: 30, weight: .bold, design: .serif))
+                .font(BrandFont.heading(size: 30))
+                .tracking(BrandFont.headingTracking(size: 30))
                 .foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
             Text(intro)

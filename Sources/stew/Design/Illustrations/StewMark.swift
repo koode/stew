@@ -57,8 +57,9 @@ struct PotBody: Shape {
 /// stew's mark: the app icon itself, a paprika tile with a dark edge and a hard shadow
 /// down and to the right, and the cream pot. Drawn with the geometry of `drawMacIcon` in
 /// scripts/make-icon.swift, on its 830-unit square (the 800-unit tile plus the 30-unit
-/// shadow). `flat` draws the iPhone icon instead (`drawPhoneIcon`): the tile without
-/// edge or shadow, rounded as iOS rounds it, with the pot at 620 of its 1024 units.
+/// shadow). `flat` draws the tile without the dark edge and hard shadow, rounded and
+/// shaded like a `KindTile` so it sits in a row of them, with the pot at 620 of 1024
+/// units as on the iPhone icon (`drawPhoneIcon`).
 /// Grey while stew is paused, like the menu bar icon.
 struct StewMark: View {
     var size: CGFloat = 20
@@ -78,13 +79,11 @@ struct StewMark: View {
         .accessibilityLabel("stew")
     }
 
-    /// The share of the side iOS rounds an app icon's corners by.
-    private static let phoneCornerShare: CGFloat = 0.2237
-
     private var flatTile: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * Self.phoneCornerShare, style: .continuous)
+            RoundedRectangle(cornerRadius: size * KindTile.cornerShare, style: .continuous)
                 .fill(Self.paprika)
+                .shadow(color: KindTile.shadowColor(Self.paprika), radius: 1.5, y: 1)
             PotGlyph()
                 .fill(Color(nsColor: StatusIcon.cream))
                 .frame(width: size * 620 / 1024, height: size * 620 / 1024)

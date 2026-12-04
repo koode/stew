@@ -32,6 +32,8 @@ final class MenuBarPopoverModel: ObservableObject {
     /// Shows a missed request in the panel, to answer it late. False when it can no
     /// longer be answered.
     var onAnswerLate: (UUID) -> Bool = { _ in false }
+    /// Stops offering a missed request for a late answer.
+    var onDismissMissed: (UUID) -> Void = { _ in }
     /// Opens History on one missed request.
     var onShowInHistory: (UUID) -> Void = { _ in }
     /// Marks the listed missed requests seen and returns those that were not seen before.
@@ -85,6 +87,12 @@ final class MenuBarPopoverModel: ObservableObject {
     func answer(_ entryID: UUID) {
         if !onAnswerLate(entryID) { onShowInHistory(entryID) }
     }
+
+    /// Dismiss on a missed request: it leaves the list, and History keeps it as missed.
+    func dismissMissed(_ entryID: UUID) {
+        if !isSample { onDismissMissed(entryID) }
+        reload()
+    }
 }
 
 /// Left-click on the menu bar item: one compact list of what waits on the user. The
@@ -109,8 +117,9 @@ struct MenuBarPopoverView: View {
         static let sectionGap: CGFloat = 6
         static let moreHeight: CGFloat = 28
         static let emptyHeight: CGFloat = 136
-        /// The column for a clock or a button, so every title ends at the same x.
-        static let trailingColumn: CGFloat = 68
+        /// The column for a clock or buttons, so every title ends at the same x. Wide
+        /// enough for a missed request's Answer and Dismiss.
+        static let trailingColumn: CGFloat = 96
         /// From a row's edge to its tile, and to the end of its trailing column.
         static let rowInset: CGFloat = 14
         static let tile: CGFloat = 26
@@ -219,6 +228,8 @@ struct MenuBarPopoverView: View {
                     MissedRow(entry: entry, unseen: model.unseen.contains(entry.id)) {
                         dismiss()
                         model.answer(entry.id)
+                    } dismissMissed: {
+                        model.dismissMissed(entry.id)
                     }
                 }
                 if content.moreMissed > 0 {
@@ -449,11 +460,13 @@ private struct NeedsRow: View {
     }
 }
 
-/// A missed request that can still be answered: Answer shows it in the panel.
+/// A missed request that can still be answered: Answer shows it in the panel, Dismiss
+/// stops offering it.
 private struct MissedRow: View {
     let entry: HistoryEntry
     let unseen: Bool
     let action: () -> Void
+    let dismissMissed: () -> Void
 
     var body: some View {
         PopoverRow(
@@ -461,13 +474,28 @@ private struct MissedRow: View {
             detailLead: "\(entry.outcomeLabel) \(DateText.moment(entry.ended))",
             help: entry.cwd.map { "\(entry.summary)\n\($0)" }, unseen: unseen
         ) {
-            Button(action: action) {
-                // The style leaves room for a key cap; without one the label is centered.
-                Text("Answer").padding(.trailing, 5)
+            HStack(spacing: 4) {
+                Button(action: action) {
+                    // The style leaves room for a key cap; without one the label is centered.
+                    Text("Answer").padding(.trailing, 5)
+                }
+                .buttonStyle(PanelButtonStyle(role: .secondary, height: 24, fontSize: 12))
+                .focusEffectDisabled()
+                .help("Show it in the panel to answer it now")
+                // The panel's own close chip, without its key cap.
+                Button(action: dismissMissed) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Palette.secondary)
+                        .frame(width: 24, height: 24)
+                        .background(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).fill(Palette.hover))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .help("Dismiss: stop offering it. History keeps it as missed.")
+                .accessibilityLabel("Dismiss")
             }
-            .buttonStyle(PanelButtonStyle(role: .secondary, height: 24, fontSize: 12))
-            .focusEffectDisabled()
-            .help("Show it in the panel to answer it now")
         }
     }
 }

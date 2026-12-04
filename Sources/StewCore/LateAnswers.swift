@@ -142,6 +142,12 @@ public struct LateMailbox: Codable, Equatable, Sendable {
         waiting.first { $0.entryID == entryID && now.timeIntervalSince($0.missed) < Self.lifetime }
     }
 
+    /// The user chose not to answer a missed request: it no longer waits, so nothing
+    /// offers it for a late answer. History keeps it as missed.
+    public mutating func dismiss(_ entryID: UUID) {
+        waiting.removeAll { $0.entryID == entryID }
+    }
+
     public func answer(_ entryID: UUID) -> LateAnswer? {
         answers.first { $0.entryID == entryID }
     }
