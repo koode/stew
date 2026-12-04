@@ -224,6 +224,11 @@ final class PanelController {
         }
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKey()
+        // The field asks for the keyboard as it appears, which is before the panel is key,
+        // so the ask goes nowhere. Now that the panel is key, the field gets it.
+        if !(panel.firstResponder is NSText), let field = hosting.firstTextInput {
+            panel.makeFirstResponder(field)
+        }
     }
 
     private func leaveTextFocus() {
@@ -232,6 +237,19 @@ final class PanelController {
         panel.resignKey()
         previousApp?.activate()
         previousApp = nil
+    }
+}
+
+extension NSView {
+    /// The first view under this one that takes typed text: the note, the Other answer or
+    /// the answer to `stew input`.
+    var firstTextInput: NSView? {
+        for subview in subviews {
+            if let text = subview as? NSTextView, text.isEditable { return text }
+            if let field = subview as? NSTextField, field.isEditable { return field }
+            if let found = subview.firstTextInput { return found }
+        }
+        return nil
     }
 }
 

@@ -27,6 +27,8 @@ struct RootView: View {
         .environment(\.panelTextWidth, width - 2 * Spacing.inset)
         .environment(\.panelHeightLimited, heightLimit != nil)
         .modifier(PanelBackground(glass: coordinator.panelLook == PanelLook.glass && PanelBackground.glassAvailable))
+        .modifier(AlwaysActive())
+        .tint(Palette.paprika)
     }
 
     private var content: some View {
@@ -70,6 +72,19 @@ struct RootView: View {
         guard let item, case .question = item.request.prompt, let flow = item.flow,
               flow.current.options.contains(where: { $0.preview != nil }) || item.request.hasOptionImages(question: flow.index) else { return 520 }
         return 560
+    }
+}
+
+/// The panel takes the keyboard only while the person types in it, so being the key
+/// window says nothing about whether they use it. It has no unfocused look: its controls
+/// always draw as in the front window.
+struct AlwaysActive: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.environment(\.appearsActive, true)
+        } else {
+            content.environment(\.controlActiveState, .key)
+        }
     }
 }
 
