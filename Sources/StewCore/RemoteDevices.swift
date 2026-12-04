@@ -109,9 +109,12 @@ public enum RemoteDevices {
     }
 }
 
+/// How far a numbered step of pairing is, in Settings ▸ Remote.
+public enum PairingStepProgress: Equatable, Sendable { case done, active, upcoming }
+
 /// The numbered steps of pairing another Mac in Settings ▸ Remote, and how far each is.
 public enum MacPairingSteps {
-    public enum Progress: Equatable, Sendable { case done, active, upcoming }
+    public typealias Progress = PairingStepProgress
 
     /// This Mac shows a code. Steps: open Enter a code on the other Mac, paste the code
     /// there, type the six digits it shows here, allow this Mac on its panel.

@@ -18,12 +18,19 @@ struct CommandBox: View {
     /// Off inside a section that scrolls as a whole, so a long command does not scroll
     /// inside the scrolling section.
     var scrolls = true
+    /// For a code that is a secret as a whole, such as a pairing code, shown to be
+    /// copied: it shows as it is, and Copy keeps it off clipboard managers and clears it
+    /// after a minute.
+    var concealed = false
+    /// One line, shortened in the middle: for a command whose whole text is in another
+    /// box above it, and that is there to be copied.
+    var oneLine = false
     @State private var revealed = false
     @Environment(\.panelTextWidth) private var textWidth
     @Environment(\.panelHeightLimited) private var heightLimited
 
     var body: some View {
-        let hasSecrets = CommandText.hasSecrets(command)
+        let hasSecrets = !concealed && CommandText.hasSecrets(command)
         let shown = hasSecrets && !revealed ? CommandText.masked(command) : command
         let segments = DiffText.segments(shown)
         let shape = RoundedRectangle(cornerRadius: Radius.box, style: .continuous)
@@ -59,7 +66,7 @@ struct CommandBox: View {
                 Button(revealed ? "Hide secrets" : "Show secrets") { revealed.toggle() }
                     .buttonStyle(BarButtonStyle())
             }
-            CopyButton(text: command)
+            CopyButton(text: command, concealed: concealed)
         }
         .foregroundStyle(Palette.secondary)
         .padding(.leading, 10)
@@ -70,7 +77,6 @@ struct CommandBox: View {
 
     private func code(_ command: String, segments: [CodeSegment]) -> some View {
         let hasDiff = segments.contains { if case .diff = $0 { true } else { false } }
-        let lines = CodeLines(segments: segments, styled: styled(command), wraps: true)
         let content = HStack(alignment: .firstTextBaseline, spacing: 0) {
             if shell && !hasDiff {
                 Text(verbatim: "$")
@@ -79,7 +85,18 @@ struct CommandBox: View {
                     .padding(.leading, 10)
                     .accessibilityHidden(true)
             }
-            lines
+            if oneLine {
+                Text(styled(command))
+                    .font(TypeScale.mono)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 2)
+            } else {
+                CodeLines(segments: segments, styled: styled(command), wraps: true)
+            }
         }
         .padding(.vertical, 8)
         return Group {
@@ -126,11 +143,12 @@ struct CommandBox: View {
 /// moment.
 struct CopyButton: View {
     let text: String
+    var concealed = false
     @State private var copied = false
 
     var body: some View {
         Button {
-            Self.copy(text)
+            if concealed { PairingClipboard.copy(text) } else { Self.copy(text) }
             copied = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
         } label: {

@@ -5,196 +5,7 @@ import SwiftUI
 import StewCore
 import StewLink
 
-/// The iPhone pane's own state that `stew snapshot` sets: a phone just paired, or digits
-/// typed in the confirmation.
-struct PhonePaneSample {
-    var justPaired: String?
-    var digits = ""
-    var mismatch = false
-}
-
-/// Settings ▸ iPhone: pair phones, see and unpair them, and choose when requests go there.
-struct PhoneSettingsTab: View {
-    @ObservedObject var model: SettingsModel
-    @ObservedObject var link: PhoneLink
-    @ObservedObject var account: AccountModel
-    @State private var unpairing: MacPairing?
-    /// The phone that was just confirmed, for the success message.
-    @State private var justPaired: String?
-
-    private static let modes: [(String, PhonePushMode)] = [("When I'm away", .away), ("Always", .always), ("Never", .never)]
-    private static let viewingCaps: [(String, Double)] = [("5 minutes", 300), ("15 minutes", 900), ("30 minutes", 1800), ("1 hour", 3600)]
-    private static let awayAfters: [(String, Double)] = [("30 seconds", 30), ("1 minute", 60), ("2 minutes", 120), ("5 minutes", 300), ("10 minutes", 600), ("15 minutes", 900)]
-    /// An offered relay by its host: "relay.stewcli.com".
-    private static func relayName(_ relay: String) -> String {
-        URL(string: relay)?.host ?? relay
-    }
-
-    private static let waits: [(String, Double)] = [("Instantly", 0), ("3 seconds", 3), ("5 seconds", 5), ("10 seconds", 10), ("30 seconds", 30), ("1 minute", 60), ("2 minutes", 120)]
-    private static let pairHint = "Requests that stay open while you are away arrive as notifications you can answer, end-to-end encrypted."
-
-    private let sample: PhonePaneSample
-
-    init(model: SettingsModel, link: PhoneLink, account: AccountModel = .shared, sample: PhonePaneSample = PhonePaneSample()) {
-        self.model = model
-        self.link = link
-        self.account = account
-        self.sample = sample
-        _justPaired = State(initialValue: sample.justPaired)
-    }
-
-    private var pairingInProgress: Bool { link.confirming != nil || link.pairingCode != nil }
-
-    private var gate: PhonePlanGate {
-        PhonePlanGate.decide(relayRequiresPlan: link.relayRequiresPlan[model.config.phone.relay], account: account.account)
-    }
-
-    var body: some View {
-        WindowPage(title: SettingsTab.phone.title) {
-            FormStack {
-                if let confirming = link.confirming {
-                    FormGroup(title: "Pair an iPhone") {
-                        FormCell(vertical: 14) {
-                            ConfirmPairing(pairing: confirming, link: link, digits: sample.digits, mismatch: sample.mismatch) { name in justPaired = name }
-                        }
-                    }
-                } else if let code = link.pairingCode {
-                    FormGroup(title: "Pair an iPhone") {
-                        FormCell(vertical: 14) {
-                            PairingCodeView(code: code, expires: link.pairingCodeExpires) { link.cancelPairing() }
-                        }
-                    }
-                }
-                if !(pairingInProgress && link.paired.isEmpty) {
-                    FormGroup(title: "Paired iPhones") {
-                        if let justPaired {
-                            FormCell { Notice(.success, "Paired with \(justPaired). Requests can now go to it.") }
-                        }
-                        if let error = link.pairingError {
-                            FormCell {
-                                if link.pairingPlan != nil {
-                                    Notice(.error, error, action: ("Open Account", { model.tab = .account }))
-                                } else {
-                                    Notice(.error, error)
-                                }
-                            }
-                        }
-                        if link.paired.isEmpty, let message = gate.message {
-                            FormCell {
-                                EmptyState(symbol: "iphone", title: PhonePlanGate.title, message: message) {
-                                    subscribeButton
-                                }
-                            }
-                        } else if link.paired.isEmpty {
-                            FormCell {
-                                EmptyState(symbol: "iphone", title: "No iPhone paired yet", message: Self.pairHint) {
-                                    pairButton
-                                }
-                            }
-                        } else {
-                            ForEach(link.paired) { pairing in
-                                FormCell {
-                                    PairedPhoneRow(
-                                        pairing: pairing, status: link.statuses[pairing.pairingId],
-                                        onTest: { link.sendTest(to: pairing.pairingId) },
-                                        onUnpair: { unpairing = pairing },
-                                        onPlan: { model.tab = .account }
-                                    )
-                                }
-                            }
-                            if !pairingInProgress, gate != .open {
-                                FormRow(label: PhonePlanGate.title, hint: gate.message) { subscribeButton }
-                            } else if !pairingInProgress {
-                                FormRow(label: "Another iPhone", hint: Self.pairHint) { pairButton }
-                            }
-                        }
-                    }
-                }
-                FormGroup(title: "Sending") {
-                    FormRow(label: "Send requests", hint: "Someone at the Mac answers in the panel, so When I'm away sends only while nobody is.") {
-                        Picker("Send requests", selection: Binding(
-                            get: { model.config.phone.mode },
-                            set: { value in model.update { $0.phone.push = value.rawValue } }
-                        )) {
-                            ForEach(Self.modes, id: \.1) { Text($0.0).tag($0.1) }
-                        }
-                        .labelsHidden()
-                        .fixedSize()
-                    }
-                    if model.config.phone.mode == .away {
-                        FormRow(label: "Away after", hint: "You count as away after this long without keyboard or mouse input, or at once when the screen locks.") {
-                            picker("Away after", Binding(
-                                get: { model.config.phone.idleAfter },
-                                set: { value in model.update { $0.phone.idleAfter = value } }
-                            ), Self.awayAfters)
-                        }
-                    }
-                    FormRow(label: "Wait before sending", hint: "A request goes to your iPhone only after it has been open this long. The time to answer still applies there.") {
-                        picker("Wait before sending", Binding(
-                            get: { model.config.phone.after },
-                            set: { value in model.update { $0.phone.after = value } }
-                        ), Self.waits)
-                    }
-                    FormRow(label: "Longest pause while open on iPhone", hint: "While a request is open in the stew app, its clock pauses, up to this long. It runs again 30 seconds after you leave the request.") {
-                        picker("Longest pause while open on iPhone", Binding(
-                            get: { model.config.phone.viewingCap },
-                            set: { value in model.update { $0.phone.viewingCap = value } }
-                        ), Self.viewingCaps)
-                    }
-                }
-                FormGroup(title: "Connection") {
-                    FormRow(label: "Relay", hint: "For new pairings; a paired iPhone keeps its relay. relay-next gets new relay versions first. The relay cannot read requests or answers.") {
-                        let relay = model.config.phone.relay
-                        let offered = PhoneConfig.offeredRelay(relay)
-                        Picker("Relay", selection: Binding(
-                            get: { offered ?? relay },
-                            set: { value in model.update { $0.phone.relay = value } }
-                        )) {
-                            ForEach(PhoneConfig.offeredRelays, id: \.self) { Text(Self.relayName($0)).tag($0) }
-                            if offered == nil {
-                                Text("\(relay) (set in config.json)").tag(relay)
-                            }
-                        }
-                        .labelsHidden()
-                        .fixedSize()
-                    }
-                }
-            }
-        }
-        .onAppear { link.checkRelayPlan(relay: model.config.phone.relay) }
-        .onChange(of: model.config.phone.relay) { link.checkRelayPlan(relay: model.config.phone.relay) }
-        .confirmationDialog(
-            "Unpair \(unpairing?.phoneName ?? "this iPhone")?",
-            isPresented: Binding(get: { unpairing != nil }, set: { if !$0 { unpairing = nil } }),
-            presenting: unpairing
-        ) { pairing in
-            Button("Unpair", role: .destructive) { link.unpair(pairing.pairingId) }
-        } message: { _ in
-            Text("Requests stop going to this iPhone, and it removes this Mac.")
-        }
-    }
-
-    /// Settings ▸ Account has the sign-in and the plans.
-    private var subscribeButton: some View {
-        FormButton(PhonePlanGate.subscribe, role: .primary) { model.tab = .account }
-    }
-
-    private var pairButton: some View {
-        FormButton("Pair an iPhone…", role: .primary) {
-            justPaired = nil
-            link.startPairing()
-        }
-    }
-
-    private func picker(_ label: String, _ selection: Binding<Double>, _ choices: [(String, Double)]) -> some View {
-        Picker(label, selection: selection) {
-            ForEach(choices, id: \.1) { Text($0.0).tag($0.1) }
-        }
-        .labelsHidden()
-        .fixedSize()
-    }
-}
-
+/// A paired iPhone in Settings ▸ Remote's device list.
 struct PairedPhoneRow: View {
     let pairing: MacPairing
     let status: RelayConnection.Status?
@@ -209,7 +20,7 @@ struct PairedPhoneRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 10) {
-                KindTile(symbol: "iphone", color: .blue, size: 28)
+                KindTile(symbol: RemoteDeviceLook.iPhoneSymbol, color: RemoteDeviceLook.iPhoneTile, size: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(pairing.phoneName ?? "iPhone")
                         .font(TypeScale.bodyMedium)
@@ -222,7 +33,7 @@ struct PairedPhoneRow: View {
                         .monospacedDigit()
                 }
                 Spacer(minLength: 8)
-                connection
+                RelayStatusPill(status: status)
                 if neededPlan != nil {
                     FormButton("Open Account", action: onPlan)
                 } else {
@@ -235,7 +46,7 @@ struct PairedPhoneRow: View {
                 }
                 FormButton("Unpair", role: .destructive, action: onUnpair)
             }
-            if let note = statusNote {
+            if let note = RelayStatusPill.note(status) {
                 Hint(note).padding(.leading, 38)
             }
         }
@@ -250,21 +61,14 @@ struct PairedPhoneRow: View {
         if case .stopped(.planRequired(let plan)) = status { return plan }
         return nil
     }
+}
 
-    /// What to do about a connection that is not up, under the row.
-    private var statusNote: String? {
-        switch status {
-        case .failed: "stew keeps retrying."
-        case .refused: "Check that this Mac's clock is right. stew keeps retrying."
-        case .stopped(.unsupportedProtocol): "The relay needs a newer stew."
-        case .stopped(.planRequired(let plan)): "\(plan.message) stew connects again once your plan reaches the relay."
-        case .stopped: "The relay no longer knows this pairing. Unpair, then pair again."
-        case .connected, .connecting, nil: nil
-        }
-    }
+/// The relay link of a paired device as a status pill, and what to do about a link that
+/// is not up, for under the row.
+struct RelayStatusPill: View {
+    let status: RelayConnection.Status?
 
-    @ViewBuilder
-    private var connection: some View {
+    var body: some View {
         switch status {
         case .connected: StatusPill(text: "Connected", tone: .green)
         case .failed: StatusPill(text: "Relay unreachable", tone: .orange)
@@ -275,10 +79,22 @@ struct PairedPhoneRow: View {
         case .connecting, nil: StatusPill(text: "Connecting…", tone: nil)
         }
     }
+
+    static func note(_ status: RelayConnection.Status?) -> String? {
+        switch status {
+        case .failed: "stew keeps retrying."
+        case .refused: "Check that this Mac's clock is right. stew keeps retrying."
+        case .stopped(.unsupportedProtocol): "The relay needs a newer stew."
+        case .stopped(.planRequired(let plan)): "\(plan.message) stew connects again once your plan reaches the relay."
+        case .stopped: "The relay no longer knows this pairing. Unpair, then pair again."
+        case .connected, .connecting, nil: nil
+        }
+    }
 }
 
-/// The three steps of pairing beside a square tile: the QR code while the Mac waits for
-/// a phone, the phone once one has scanned it.
+/// The numbered steps of pairing, beside a square tile for an iPhone: the QR code while
+/// the Mac waits for a phone, the phone once one has scanned it. Pairing another Mac has
+/// no tile: its steps take the whole width.
 struct PairingLayout<Tile: View, Steps: View, Footer: View>: View {
     @ViewBuilder var tile: Tile
     @ViewBuilder var steps: Steps
@@ -289,7 +105,9 @@ struct PairingLayout<Tile: View, Steps: View, Footer: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 22) {
-                tile.frame(width: Self.tileSize, height: Self.tileSize)
+                if Tile.self != EmptyView.self {
+                    tile.frame(width: Self.tileSize, height: Self.tileSize)
+                }
                 VStack(alignment: .leading, spacing: 16) { steps }
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -302,7 +120,7 @@ struct PairingLayout<Tile: View, Steps: View, Footer: View>: View {
 
 /// One numbered step. Done steps show a plain checkmark in place of the number.
 struct PairingStep<Content: View>: View {
-    enum Progress { case done, active, upcoming }
+    typealias Progress = PairingStepProgress
 
     let number: Int
     let progress: Progress
@@ -347,6 +165,12 @@ struct PairingStep<Content: View>: View {
     }
 }
 
+extension PairingLayout where Tile == EmptyView {
+    init(@ViewBuilder steps: () -> Steps, @ViewBuilder footer: () -> Footer) {
+        self.init(tile: { EmptyView() }, steps: steps, footer: footer)
+    }
+}
+
 extension PairingStep where Content == EmptyView {
     init(number: Int, progress: Progress, title: String) {
         self.init(number: number, progress: progress, title: title, content: { EmptyView() })
@@ -379,7 +203,10 @@ struct PairingCodeView: View {
             PairingStep(number: 1, progress: .active, title: "Open stew on your iPhone and tap Pair a Mac.")
             PairingStep(number: 2, progress: .active, title: "Point the camera at this code.") {
                 VStack(alignment: .leading, spacing: 4) {
-                    FormButton("Copy code") { copy() }
+                    FormButton("Copy code") {
+                        PairingClipboard.copy(code.text)
+                        copied = true
+                    }
                     Hint(copied
                         ? "Copied for 1 minute. Paste it in the stew app on your iPhone."
                         : "No camera at hand? Copy it; Universal Clipboard brings it to your iPhone.")
@@ -395,23 +222,6 @@ struct PairingCodeView: View {
         }
     }
 
-    /// Marked concealed and transient, so clipboard managers skip it, and cleared after a
-    /// minute: the code holds the pairing secret.
-    private func copy() {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        let item = NSPasteboardItem()
-        item.setString(code.text, forType: .string)
-        item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
-        item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
-        pasteboard.writeObjects([item])
-        let written = pasteboard.changeCount
-        copied = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
-            if pasteboard.changeCount == written { pasteboard.clearContents() }
-        }
-    }
-
     static func qrImage(_ text: String) -> NSImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(text.utf8)
@@ -419,6 +229,24 @@ struct PairingCodeView: View {
         guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
               let image = CIContext().createCGImage(output, from: output.extent) else { return nil }
         return NSImage(cgImage: image, size: NSSize(width: output.extent.width, height: output.extent.height))
+    }
+}
+
+/// A pairing code on the clipboard: marked concealed and transient, so clipboard managers
+/// skip it, and cleared after a minute, as the code holds the pairing secret.
+enum PairingClipboard {
+    static func copy(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+        pasteboard.writeObjects([item])
+        let written = pasteboard.changeCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+            if pasteboard.changeCount == written { pasteboard.clearContents() }
+        }
     }
 }
 
@@ -548,11 +376,43 @@ struct DigitsField: View {
         let characters = Array(digits)
         let current = focused && index == min(characters.count, 5)
         let stroke: Color = mismatch ? Tone.orange.color : current ? Palette.paprika : Palette.strongHairline
-        return Text(index < characters.count ? String(characters[index]) : " ")
+        return DigitBox(digit: index < characters.count ? characters[index] : nil, stroke: stroke, emphasized: current || mismatch)
+    }
+}
+
+/// One digit of the six, in the box both the field and the shown digits use.
+struct DigitBox: View {
+    let digit: Character?
+    var stroke: Color = Palette.strongHairline
+    var emphasized = false
+
+    var body: some View {
+        Text(digit.map(String.init) ?? " ")
             .font(.system(size: 20, weight: .semibold, design: .rounded))
             .monospacedDigit()
             .frame(width: 32, height: 40)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.field))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(stroke, lineWidth: current || mismatch ? 2 : 1))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(stroke, lineWidth: emphasized ? 2 : 1))
+    }
+}
+
+/// The six digits this Mac shows for another Mac to type, three and three like the
+/// field that takes them.
+struct DigitsDisplay: View {
+    let digits: String
+
+    var body: some View {
+        let characters = Array(digits.filter(\.isNumber))
+        HStack(spacing: 6) {
+            ForEach(0..<6, id: \.self) { index in
+                DigitBox(digit: index < characters.count ? characters[index] : nil)
+                if index == 2 {
+                    Text("–").font(.system(size: 15)).foregroundStyle(Palette.secondary).frame(width: 10)
+                }
+            }
+        }
+        .textSelection(.enabled)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Six digits: \(digits)")
     }
 }
