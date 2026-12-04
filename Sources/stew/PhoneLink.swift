@@ -53,6 +53,9 @@ final class PhoneLink: ObservableObject {
     /// approve what only the Mac may. Memory only: after a restart only the Mac answers late.
     private var lateAnswerable: [String: (pairingIds: Set<String>, hardDeny: Bool, confirmation: PhoneConfirmation?, at: Date, defaultRules: Bool)] = [:]
     private var timer: Timer?
+    /// The panel items asking for another Mac's six digits, by pairing: they go once the
+    /// digits are typed in Settings instead, or the pairing ends.
+    private var digitsAsks: [String: Item] = [:]
     /// STEW_MAC_NAME names the headless test daemon, so a test can run two "Macs" on one.
     let macName: String = {
         if Paths.headless, let name = ProcessInfo.processInfo.environment["STEW_MAC_NAME"], !name.isEmpty { return name }
@@ -185,6 +188,7 @@ final class PhoneLink: ObservableObject {
         }
         sentLeases[pairingId] = nil
         leaseRetries[pairingId] = nil
+        dropDigitsAsk(pairingId)
         store?.remove(pairingId)
         pairings = store?.pairings ?? []
         disconnect(pairingId)
@@ -332,6 +336,7 @@ final class PhoneLink: ObservableObject {
         pairing.pairedAt = Date()
         save(pairing)
         if pairingCode?.pairingId == pairingId { pairingCode = nil }
+        dropDigitsAsk(pairingId)
         return true
     }
 
@@ -784,6 +789,11 @@ final class PhoneLink: ObservableObject {
     /// A Mac that joined with this Mac's code shows six digits; the user types them on this
     /// Mac's panel, as they do for an iPhone in Settings. Only typing them pairs: a
     /// process on this Mac cannot answer its own panel.
+    private func dropDigitsAsk(_ pairingId: String) {
+        guard let item = digitsAsks.removeValue(forKey: pairingId) else { return }
+        coordinator?.dropOwn(item)
+    }
+
     private func askForDigits(_ pairing: MacPairing) {
         guard let coordinator else { return }
         let name = pairing.phoneName ?? "the other Mac"
@@ -797,7 +807,8 @@ final class PhoneLink: ObservableObject {
             )),
             timeout: Self.codeLifetime
         )
-        coordinator.showOwn(request) { [weak self] response in
+        digitsAsks[pairingId] = coordinator.showOwn(request) { [weak self] response in
+            self?.digitsAsks[pairingId] = nil
             guard let self, self.pairings.contains(where: { $0.pairingId == pairingId && $0.state == .confirming }) else { return }
             guard response.status == .answered, let digits = response.text else {
                 self.unpair(pairingId)

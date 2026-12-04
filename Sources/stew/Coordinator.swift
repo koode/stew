@@ -429,7 +429,8 @@ final class Coordinator: ObservableObject {
 
     /// A panel item of stew's own, such as a step of pairing another Mac: kept out of the
     /// history and off the phone, and `onAnswer` gets the answer.
-    func showOwn(_ request: StewRequest, onAnswer: @escaping (StewResponse) -> Void) {
+    @discardableResult
+    func showOwn(_ request: StewRequest, onAnswer: @escaping (StewResponse) -> Void) -> Item {
         reloadConfigIfChanged()
         let item = Item(request: request, connection: nil)
         item.source = .stew
@@ -439,6 +440,15 @@ final class Coordinator: ObservableObject {
         arrangeQueue()
         ArrivalSound.play(config.sound)
         changed()
+        return item
+    }
+
+    /// One of stew's own items that no longer needs an answer, such as the digits of a
+    /// pairing the user confirmed in Settings: it goes without calling `onAnswer`.
+    func dropOwn(_ item: Item) {
+        guard item.source == .stew, items.contains(where: { $0.id == item.id }) else { return }
+        item.onAnswer = nil
+        remove(item)
     }
 
     func enqueue(_ request: StewRequest, connection: Connection?, lateEntryID: UUID? = nil) {
