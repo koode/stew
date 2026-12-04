@@ -387,6 +387,16 @@ struct SettingsSidebar: View {
             // second number here would count something else under the same name.
             row(.history, unseen: model.unseenMissed)
             Spacer(minLength: 8)
+            if let offer = ProOffer(
+                signedIn: account.signedIn, plan: account.account?.plan, offers: account.offers.count,
+                waitingForPayment: account.paymentWait != nil, now: Date()
+            ) {
+                SidebarProCard(offer: offer) { model.tab = .account }
+                    .padding(.bottom, 8)
+            }
+            Hairline()
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
             accountRow
         }
         .frame(maxHeight: .infinity, alignment: .top)
