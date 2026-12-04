@@ -244,6 +244,9 @@ struct RemoteSettingsTab: View {
 
     private func devicesGroup(_ devices: [RemoteDevice]) -> some View {
         FormGroup(title: "Paired devices") {
+            if let minimum = link.relayNeedsVersion {
+                FormCell { Notice(.error, RelayNeedsVersionNotice.text(minimum), action: (RelayNeedsVersionNotice.button, { model.onUpdate?() })) }
+            }
             if let paired {
                 FormCell { Notice(.success, paired) }
             }

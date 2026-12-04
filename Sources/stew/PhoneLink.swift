@@ -21,6 +21,9 @@ final class PhoneLink: ObservableObject {
     /// What each relay address said in GET /v2/info about needing a plan to pair. Missing
     /// until it answered (`PhonePlanGate` then stays open).
     @Published private(set) var relayRequiresPlan: [String: Bool] = [:]
+    /// The version to update to while a relay needs a newer stew (`RelayVersionGate`).
+    @Published private(set) var relayNeedsVersion: String?
+    private var gateObserver: NSObjectProtocol?
     /// Set by `showSample`: `stew snapshot` never touches the network.
     private var showingSample = false
 
@@ -110,6 +113,11 @@ final class PhoneLink: ObservableObject {
             store.remove(pairing.pairingId)
         }
         pairings = store.pairings
+        gateObserver = NotificationCenter.default.addObserver(forName: RelayVersions.gateChanged, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.relayNeedsVersion = RelayVersions.shared.gate.minimumVersion
+            self.coordinator?.relayNeedsVersion = self.relayNeedsVersion
+        }
         for pairing in pairings { connect(pairing) }
         coordinator.onRespond = { [weak self] item, response in self?.responded(item, response) }
         coordinator.answeringPhone = { [weak self] item in
@@ -126,7 +134,7 @@ final class PhoneLink: ObservableObject {
     /// Sample state for `stew snapshot`, which never starts the link.
     func showSample(
         pairings: [MacPairing], statuses: [String: RelayConnection.Status], code: PairingCode?, error: String? = nil, plan: RelayPlanRequired? = nil,
-        relayRequiresPlan: [String: Bool] = [:], store: PhoneStore
+        relayRequiresPlan: [String: Bool] = [:], relayNeedsVersion: String? = nil, store: PhoneStore
     ) {
         self.store = store
         self.pairings = pairings
@@ -135,6 +143,7 @@ final class PhoneLink: ObservableObject {
         pairingError = plan?.message ?? error
         pairingPlan = plan
         self.relayRequiresPlan = relayRequiresPlan
+        self.relayNeedsVersion = relayNeedsVersion
         showingSample = true
     }
 
@@ -1058,6 +1067,7 @@ final class PhoneLink: ObservableObject {
     private func tick() {
         guard let coordinator else { return }
         let now = Date()
+        RelayVersions.shared.recheckIfDue(now: now)
         if let code = pairingCode, let waiting = pairings.first(where: { $0.pairingId == code.pairingId && $0.state == .waiting }),
            now.timeIntervalSince(waiting.createdAt) > Self.codeLifetime {
             cancelPairing()
