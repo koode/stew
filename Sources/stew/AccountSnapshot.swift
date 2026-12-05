@@ -95,6 +95,15 @@ enum AccountSnapshot {
             Scenario(name: "canceled", account: account(
                 AccountPlan(status: .canceled, currentPeriodEnd: now.addingTimeInterval(6 * day), interval: .month), entitled: true
             )),
+            // A subscriber who canceled, offered the server's one-time discount.
+            Scenario(name: "canceled-win-back", account: account(
+                AccountPlan(status: .canceled, currentPeriodEnd: now.addingTimeInterval(-2 * day), interval: .month), entitled: false,
+                offers: offers.map { offer in
+                    var discounted = offer
+                    discounted.discount = AccountOfferDiscount(label: "20% off for 6 months", percentOff: 20, months: 6)
+                    return discounted
+                }
+            )),
             Scenario(name: "paid", account: account(
                 AccountPlan(status: .active, currentPeriodEnd: now.addingTimeInterval(365 * day), interval: .year), entitled: true, offers: []
             ), paymentOutcome: .paid),

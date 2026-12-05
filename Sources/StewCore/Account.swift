@@ -223,6 +223,20 @@ public struct AccountNextPlan: Codable, Equatable, Sendable {
     }
 }
 
+/// A discount the server puts on a checkout. The Mac shows `label` ("20% off for 6
+/// months") and never works out a price of its own.
+public struct AccountOfferDiscount: Codable, Equatable, Sendable {
+    public var label: String
+    public var percentOff: Int?
+    public var months: Int?
+
+    public init(label: String, percentOff: Int? = nil, months: Int? = nil) {
+        self.label = label
+        self.percentOff = percentOff
+        self.months = months
+    }
+}
+
 /// One way to subscribe: the Mac shows `label` on a button that opens `url` in the browser,
 /// and never shows a price of its own.
 public struct AccountOffer: Codable, Equatable, Sendable {
@@ -231,13 +245,17 @@ public struct AccountOffer: Codable, Equatable, Sendable {
     public var currency: String?
     public var label: String
     public var url: URL
+    /// A discount the server applies to this checkout itself, such as the one-time offer
+    /// for a subscriber who canceled. Nil for a plain checkout.
+    public var discount: AccountOfferDiscount?
 
-    public init(interval: AccountBillingInterval, amount: Int? = nil, currency: String? = nil, label: String, url: URL) {
+    public init(interval: AccountBillingInterval, amount: Int? = nil, currency: String? = nil, label: String, url: URL, discount: AccountOfferDiscount? = nil) {
         self.interval = interval
         self.amount = amount
         self.currency = currency
         self.label = label
         self.url = url
+        self.discount = discount
     }
 
     /// The query key Stripe's checkout reads a promotion code from.
@@ -246,9 +264,11 @@ public struct AccountOffer: Codable, Equatable, Sendable {
     /// The checkout URL with a voucher code for the checkout to apply. The code is trimmed
     /// and otherwise kept as typed (Stripe matches codes without regard to case); an empty
     /// one leaves the URL as it is. The checkout checks the code, so the Mac does not.
+    /// A checkout with the server's discount takes no voucher: Stripe applies one
+    /// discount per checkout.
     public func checkoutURL(voucher: String) -> URL {
         let code = voucher.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !code.isEmpty, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        guard discount == nil, !code.isEmpty, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
         // Encoded by hand: URLComponents leaves "+" and other characters a query value
         // needs encoded as they are.
         var allowed = CharacterSet.alphanumerics

@@ -276,7 +276,19 @@ struct AccountSettingsTab: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 HStack(alignment: .top, spacing: 16) {
-                    if summary.asksForVoucher {
+                    // The server's discount takes the voucher's place: Stripe applies
+                    // one discount per checkout.
+                    if let discount = chosen.discount {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Discount")
+                                .font(TypeScale.captionMedium)
+                                .foregroundStyle(Palette.secondary)
+                            Text(discount.label)
+                                .font(TypeScale.headline)
+                                .foregroundStyle(Palette.text)
+                            Hint("Applied at checkout. Once per account.")
+                        }
+                    } else if summary.asksForVoucher {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Voucher code")
                                 .font(TypeScale.captionMedium)
@@ -291,7 +303,7 @@ struct AccountSettingsTab: View {
                     }
                     Spacer(minLength: 0)
                     VStack(alignment: .trailing, spacing: 4) {
-                        if summary.asksForVoucher {
+                        if summary.asksForVoucher || chosen.discount != nil {
                             // Lines the button up with the field beside it.
                             Text(verbatim: " ").font(TypeScale.captionMedium).accessibilityHidden(true)
                         }
