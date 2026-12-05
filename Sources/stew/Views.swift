@@ -1128,7 +1128,7 @@ struct QuestionBody: View {
                     }
                 }
                 if hasPreview {
-                    PreviewBox(content: previewContent(flow, index: highlighted))
+                    PreviewBox(content: previewContent(flow, index: highlighted), previews: question.options.map(\.preview))
                 }
                 if hasImages, question.options.indices.contains(highlighted) {
                     let image = item.request.image(question: flow.index, option: highlighted)
@@ -1380,6 +1380,8 @@ struct PreviewBox: View {
     }
 
     let content: Content
+    /// Every answer's preview, nil for an answer without one: the box fits the tallest.
+    let previews: [String?]
     @Environment(\.panelHeightLimited) private var heightLimited
 
     var body: some View {
@@ -1405,7 +1407,7 @@ struct PreviewBox: View {
                 }
                 .scrollIndicators(.visible)
             }
-            .frame(height: height)
+            .frame(height: PreviewBoxHeight.height(previews: previews, heightLimited: heightLimited))
         }
         .frame(maxWidth: .infinity)
         .background(shape.fill(Palette.well))
@@ -1464,14 +1466,7 @@ struct PreviewBox: View {
         }
     }
 
-    /// The height of a preview line: tight, so box-drawing characters touch.
-    static let lineHeight: CGFloat = 14
-
-    private var height: CGFloat {
-        guard case .preview(_, let preview) = content else { return 96 }
-        let lines = preview.split(separator: "\n", omittingEmptySubsequences: false).count
-        return min(max(CGFloat(lines) * Self.lineHeight + 20, 96), heightLimited ? 120 : 240)
-    }
+    static let lineHeight = PreviewBoxHeight.lineHeight
 }
 
 private struct PanelTextWidthKey: EnvironmentKey {

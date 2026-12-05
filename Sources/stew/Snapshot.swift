@@ -725,6 +725,17 @@ enum Snapshot {
                 ]),
             ]))), connection: nil))
         }),
+        // Descriptions that wrap to three lines, beside the preview mark and without it.
+        ("question-preview-long", { coordinator in
+            coordinator.show(longPreviewItem())
+        }),
+        // The answer without a preview under the pointer: the box keeps the height of the
+        // longer preview, so the panel, measured before, still fits the answers.
+        ("question-preview-long-hovered", { coordinator in
+            let item = longPreviewItem()
+            coordinator.show(item)
+            item.hoveredOption = 1
+        }),
         ("question-multi", { coordinator in
             let item = Item(request: StewRequest(session: otherSession, prompt: .question(QuestionSet(questions: [
                 Question(question: "Which checks should run before every TestFlight upload?", header: "Checks", options: [
@@ -985,6 +996,15 @@ enum Snapshot {
 
     private static func inputItem(_ input: InputRequest, timeout: Double? = nil, images: [RequestImage]? = nil) -> Item {
         Item(request: StewRequest(session: session, prompt: .input(input), timeout: timeout, images: images), connection: nil)
+    }
+
+    private static func longPreviewItem() -> Item {
+        Item(request: StewRequest(session: session, prompt: .question(QuestionSet(questions: [
+            Question(question: "The new comment in updateDuration() (lib/media/streaming_engine.js) says a finite duration on a dynamic presentation is always an HLS EVENT duration, but a dynamic DASH MPD with mediaPresentationDuration also reaches it. Fixing it means amending commit 499dc574, and I sign it again. Should Claude reword the comment?", header: "Comment", options: [
+                QuestionOption(label: "Reword, I re-sign (Recommended)", description: "Claude changes only the comment and stages it. You run one `git commit --amend` command to sign it again. That takes approximately 1 minute of your time.", preview: "// A finite duration on a dynamic presentation, such as\n// an HLS EVENT playlist, moves with every manifest update.\n// On HLS it is the end of the shortest playlist.  Media\n// can already be buffered past it, when one playlist is a\n// segment ahead of the other, or when transmuxed video\n// ends a frame after its playlist time.  Some browsers\n// (Chrome) accept such a reduction and remove the last\n// frames, which leaves a gap in the buffer that the next\n// segment doesn't fill.  So never let it cut into\n// buffered media."),
+                QuestionOption(label: "Leave it as is", description: "Keep commit 499dc574 as it is. The PR body already covers DASH, and the comment can change in review if someone asks."),
+            ]),
+        ]))), connection: nil)
     }
 
     private static func needsItem(_ needs: NeedsRequest, session itemSession: SessionInfo = session) -> Item {
