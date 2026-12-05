@@ -618,6 +618,8 @@ final class MenuBarPopoverController: NSObject, NSPopoverDelegate {
     private var insideClicks: Any?
     /// The app that had the keyboard before a click in the popover took it.
     private var previousApp: NSRunningApplication?
+    /// Keeps Settings and Setup behind other apps' windows while a click activates stew.
+    private let windowOrder = WindowOrderKeeper()
     /// Told after the popover closed.
     var onClose: () -> Void = {}
 
@@ -664,6 +666,7 @@ final class MenuBarPopoverController: NSObject, NSPopoverDelegate {
         guard let window, event.window === window, !window.isKeyWindow else { return }
         if !NSApp.isActive {
             previousApp = NSWorkspace.shared.frontmostApplication
+            windowOrder.keep(except: window)
             NSApp.activate(ignoringOtherApps: true)
         }
         window.makeKey()
@@ -683,14 +686,18 @@ final class MenuBarPopoverController: NSObject, NSPopoverDelegate {
         onClose()
     }
 
-    /// The app that had the keyboard before a click in the popover gets it back,
-    /// unless a stew window, such as Settings, opened meanwhile.
+    /// The app that had the keyboard before a click in the popover gets it back, and
+    /// stew's windows go back where they were, unless the popover opened Settings or Setup.
     private func handBackKeyboard() {
         guard let previousApp else { return }
         self.previousApp = nil
-        DispatchQueue.main.async {
-            guard NSApp.isActive, !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+        DispatchQueue.main.async { [windowOrder] in
+            guard NSApp.isActive, !windowOrder.windowShown else {
+                windowOrder.forget()
+                return
+            }
             previousApp.activate()
+            windowOrder.restore()
         }
     }
 

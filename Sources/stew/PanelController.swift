@@ -17,10 +17,8 @@ final class PanelController {
     private var shownItemID: UUID?
     private var registeredSignature = ""
     private var previousApp: NSRunningApplication?
-    /// Stew's other windows (Settings, Setup) and the window that was in front of each
-    /// before the reply field activated stew, which brings them all to the front.
-    private var stacking: [(window: NSWindow, behind: Int)] = []
-    private var activationObserver: NSObjectProtocol?
+    /// Keeps Settings and Setup behind other apps' windows while the reply field activates stew.
+    private let windowOrder = WindowOrderKeeper()
     private var focusedForText = false
     private var armedAt = Date.distantPast
     private var screenObserver: NSObjectProtocol?
@@ -226,18 +224,7 @@ final class PanelController {
         if frontmost?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousApp = frontmost
         }
-        if !NSApp.isActive {
-            stacking = Self.ownWindowsBehindOthers(except: panel)
-            activationObserver.map(NotificationCenter.default.removeObserver)
-            activationObserver = NotificationCenter.default.addObserver(
-                forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
-            ) { [weak self] _ in
-                guard let self else { return }
-                activationObserver.map(NotificationCenter.default.removeObserver)
-                activationObserver = nil
-                restoreStacking()
-            }
-        }
+        if !NSApp.isActive { windowOrder.keep(except: panel) }
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKey()
         // The field asks for the keyboard as it appears, which is before the panel is key,
@@ -253,38 +240,7 @@ final class PanelController {
         panel.resignKey()
         previousApp?.activate()
         previousApp = nil
-        activationObserver.map(NotificationCenter.default.removeObserver)
-        activationObserver = nil
-        restoreStacking()
-        stacking = []
-    }
-
-    /// Stew's visible windows other than the panel, each with the window in front of it.
-    private static func ownWindowsBehindOthers(except panel: NSWindow) -> [(window: NSWindow, behind: Int)] {
-        let own = NSApp.windows.filter { $0 !== panel && $0.isVisible && $0.level == .normal }
-        let pairs = WindowStacking.windowsInFront(of: own.map(\.windowNumber), frontToBack: windowNumbersFrontToBack())
-        return pairs.compactMap { pair in
-            own.first { $0.windowNumber == pair.window }.map { (window: $0, behind: pair.behind) }
-        }
-    }
-
-    /// The normal windows on screen, frontmost first. Window numbers and layers need no
-    /// screen recording permission.
-    private static func windowNumbersFrontToBack() -> [Int] {
-        let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        return info.compactMap { window in
-            guard (window[kCGWindowLayer as String] as? Int) == 0 else { return nil }
-            return window[kCGWindowNumber as String] as? Int
-        }
-    }
-
-    /// Puts each of stew's windows back behind the window that was in front of it, while
-    /// that window is still on screen.
-    private func restoreStacking() {
-        let onScreen = Set(Self.windowNumbersFrontToBack())
-        for (window, behind) in stacking where window.isVisible && onScreen.contains(behind) {
-            window.order(.below, relativeTo: behind)
-        }
+        windowOrder.restore()
     }
 }
 
