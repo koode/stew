@@ -241,6 +241,7 @@ final class SettingsWindowController {
         // A click in the panel does not make stew the active app, and macOS can turn the
         // activation down: the window still comes in front of the other apps' windows.
         window?.orderFrontRegardless()
+        NotificationCenter.default.post(name: .stewWindowShown, object: window)
         if tab == .history {
             historyShown()
         } else {

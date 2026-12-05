@@ -131,6 +131,7 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
         } else {
             window?.orderFrontRegardless()
         }
+        NotificationCenter.default.post(name: .stewWindowShown, object: window)
     }
 
     /// Closing the window, also before the last step, means the user has seen it, so it
