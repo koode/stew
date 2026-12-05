@@ -33,8 +33,8 @@ enum WindowMetrics {
     static let titleBarHeight: CGFloat = 52
     /// The content's left and right insets.
     static let contentInset: CGFloat = 20
-    /// The widest a form gets, so a wide window adds room on the right instead of
-    /// stretching the rows.
+    /// The widest a form gets: in a wider window the form, with its page title, stays this
+    /// wide and centered instead of stretching the rows.
     static let formWidth: CGFloat = 680
     /// Between the groups of a form.
     static let groupSpacing: CGFloat = 20
@@ -247,8 +247,12 @@ struct WindowPage<Toolbar: View, Content: View>: View {
                 Spacer(minLength: 12)
                 toolbar
             }
+            // A form page's title lines up with its form; the title bar still spans the
+            // window, so it drags the window from anywhere.
+            .frame(maxWidth: scrolls ? WindowMetrics.formWidth : .infinity)
             .padding(.leading, WindowMetrics.contentInset)
-            .padding(.trailing, 16)
+            .padding(.trailing, scrolls ? WindowMetrics.contentInset : 16)
+            .frame(maxWidth: .infinity)
             .frame(height: WindowMetrics.titleBarHeight)
             .background(WindowDragArea())
             if scrolls {
@@ -258,7 +262,7 @@ struct WindowPage<Toolbar: View, Content: View>: View {
                         .padding(.horizontal, WindowMetrics.contentInset)
                         .padding(.top, 4)
                         .padding(.bottom, 24)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, alignment: .top)
                 }
             } else {
                 content

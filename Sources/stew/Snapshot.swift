@@ -47,7 +47,7 @@ enum Snapshot {
             }
         }
         // Every pane in the window as wide as History makes it: the header and the
-        // content keep one column on the left.
+        // content keep one centered column.
         for tab in SettingsTab.allCases where tab != .remote && tab != .account && tab != .history {
             settings("settings-\(tab.rawValue)-wide", in: directory, width: SettingsWindowController.historyWidth) { model, approvals, _ in
                 model.tab = tab
