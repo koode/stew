@@ -246,7 +246,8 @@ final class Coordinator: ObservableObject {
     /// Opens History on its requests; true shows only missed requests. The
     /// id selects that request.
     var onOpenHistory: ((Bool, UUID?) -> Void)?
-    /// Called after a late answer is stored, so the History tab shows it.
+    /// Called after a late answer is stored or a missed request dismissed, so History and
+    /// the popover show it.
     var onLateAnswer: (() -> Void)?
     /// `stew update`: check and install now, then reply with the outcome.
     var onUpdate: ((@escaping (UpdateOutcome) -> Void) -> Void)?
@@ -983,9 +984,13 @@ final class Coordinator: ObservableObject {
     }
 
     /// The user chose not to answer a missed request: nothing offers it for a late answer
-    /// any more, and an answer from the iPhone is refused as closed.
+    /// any more, and an answer from the iPhone is refused as closed. History keeps it
+    /// under All, out of the Missed filter, the popover and the menu bar count.
     func dismissLate(entryID: UUID) {
         LateAnswerFile.update { $0.dismiss(entryID) }
+        history?.update(entryID) { $0.dismissedMissed = Date() }
+        onLateAnswer?()
+        refreshMissed()
     }
 
     /// The request of a timed-out history entry that can still be answered late.

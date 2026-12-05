@@ -36,6 +36,8 @@ final class HistoryModel: ObservableObject {
     }
     /// A late answer from the preview. False when it is too late.
     var onLateAnswer: ((UUID, StewResponse) -> Bool)?
+    /// Dismisses a missed request in the daemon.
+    var onDismissMissed: ((UUID) -> Void)?
     /// True after a click in the preview, false after one in the list: only while the
     /// preview has the keyboard do the panel's keys answer it.
     @Published var keysInPreview = false {
@@ -166,6 +168,32 @@ final class HistoryModel: ObservableObject {
         preview = nil
         reload()
         return stored
+    }
+
+    /// Dismisses a missed request: it leaves the Missed filter, the popover and the menu
+    /// bar count, and is no longer offered for a late answer. All keeps it. In the Missed
+    /// filter the request below it is selected next, as after a delete in Mail.
+    func dismissMissed(_ entryID: UUID) {
+        guard entries.contains(where: { $0.id == entryID && $0.stillMissed }) else { return }
+        if missedOnly, selection == entryID {
+            let ids = visible.map(\.id)
+            if let index = ids.firstIndex(of: entryID) {
+                selection = index + 1 < ids.count ? ids[index + 1] : (index > 0 ? ids[index - 1] : nil)
+            }
+        }
+        message = nil
+        if isSample {
+            entries = entries.map { entry in
+                var changed = entry
+                if entry.id == entryID { changed.dismissedMissed = Date() }
+                return changed
+            }
+            keepSelectionVisible()
+            rebuildPreview()
+        } else {
+            onDismissMissed?(entryID)
+            reload()
+        }
     }
 
     /// Where a late answer is: waiting for the session's next step, or delivered.

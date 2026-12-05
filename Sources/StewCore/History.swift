@@ -72,6 +72,9 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
     /// Where the user answered: the Mac's name or the iPhone's. Nil for a timeout, a
     /// caller that left, and entries written before stew kept it.
     public var answeredOn: String?
+    /// When the user dismissed the missed request: it left the Missed filter, the popover
+    /// and the menu bar count, and is no longer offered for a late answer. All keeps it.
+    public var dismissedMissed: Date?
 
     /// Missed means the time ran out. Closing a request yourself is an answer, not a miss.
     public var missed: Bool { outcome == .timedOut }
@@ -81,8 +84,8 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
     public var answerableLater: Bool { outcome == .timedOut || outcome == .later }
 
     /// Missed as the popover, History's Missed filter and the menu bar count it: timed out
-    /// or left to enter later, and not answered since. A late answer takes it out.
-    public var stillMissed: Bool { answerableLater && late == nil }
+    /// or left to enter later, and not answered or dismissed since.
+    public var stillMissed: Bool { answerableLater && late == nil && dismissedMissed == nil }
 
     /// A secret input that got its answer, now or late.
     public var secretEntered: Bool {
@@ -112,7 +115,7 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
         command: String?, detail: String?, outcome: Outcome, answers: [String: String]? = nil, grant: GrantChoice? = nil,
         note: String? = nil, blocked: BlockedCall? = nil, answer: String? = nil, late: LateOutcome? = nil,
         text: String? = nil, secret: Bool? = nil, severity: Severity? = nil, reversibility: String? = nil,
-        request: StewRequest? = nil, answeredOn: String? = nil
+        request: StewRequest? = nil, answeredOn: String? = nil, dismissedMissed: Date? = nil
     ) {
         self.id = id
         self.received = received
@@ -136,6 +139,7 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
         self.reversibility = reversibility
         self.request = request
         self.answeredOn = answeredOn
+        self.dismissedMissed = dismissedMissed
     }
 
     /// The entry for a request that ended with `response`, or with no response when

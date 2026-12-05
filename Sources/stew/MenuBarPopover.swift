@@ -32,7 +32,7 @@ final class MenuBarPopoverModel: ObservableObject {
     /// Shows a missed request in the panel, to answer it late. False when it can no
     /// longer be answered.
     var onAnswerLate: (UUID) -> Bool = { _ in false }
-    /// Stops offering a missed request for a late answer.
+    /// Stops offering a missed request for a late answer and takes it out of Missed.
     var onDismissMissed: (UUID) -> Void = { _ in }
     /// Opens History on one missed request.
     var onShowInHistory: (UUID) -> Void = { _ in }
@@ -493,7 +493,7 @@ private struct MissedRow: View {
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
-                .help("Dismiss: stop offering it. History keeps it as missed.")
+                .help("Dismiss: stop offering it. History keeps it under All.")
                 .accessibilityLabel("Dismiss")
             }
         }

@@ -103,6 +103,19 @@ private func entry(_ outcome: HistoryEntry.Outcome, endedMinutesAgo minutes: Dou
         #expect(History.filtered([answered, waiting], missedOnly: false).count == 2)
     }
 
+    @Test func aDismissedMissedRequestLeavesMissedButStaysInAllAndInTheFile() throws {
+        var dismissed = entry(.timedOut, endedMinutesAgo: 3)
+        dismissed.dismissedMissed = start
+        var later = entry(.later, endedMinutesAgo: 2)
+        later.dismissedMissed = start
+        let waiting = entry(.timedOut, endedMinutesAgo: 1)
+        #expect(!dismissed.stillMissed && !later.stillMissed && waiting.stillMissed)
+        #expect(History.filtered([dismissed, later, waiting], missedOnly: true).map(\.id) == [waiting.id])
+        #expect(History.filtered([dismissed, later, waiting], missedOnly: false).count == 3)
+        let decoded = try JSONDecoder().decode(HistoryEntry.self, from: JSONEncoder().encode(dismissed))
+        #expect(decoded.dismissedMissed == start && !decoded.stillMissed)
+    }
+
     @Test func keepsThePickElseSelectsTheNewest() {
         let entries = [entry(.timedOut, endedMinutesAgo: 9), entry(.approved, endedMinutesAgo: 5), entry(.timedOut, endedMinutesAgo: 1)]
         let all = History.filtered(entries, missedOnly: false)
