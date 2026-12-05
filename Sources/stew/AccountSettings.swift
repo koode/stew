@@ -341,12 +341,22 @@ struct PlanChoice: View {
     var body: some View {
         ChoiceCard(name: OfferPricing.name(offer), badge: badge, selected: selected, action: action) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(OfferPricing.price(of: offer) ?? offer.label)
+                Text(OfferPricing.discountedPrice(of: offer) ?? OfferPricing.price(of: offer) ?? offer.label)
                     .font(.system(size: 24, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                // The full price, struck through, beside the discounted one.
+                if OfferPricing.discountedPrice(of: offer) != nil, let full = OfferPricing.price(of: offer) {
+                    Text(full)
+                        .font(.system(size: 17, weight: .semibold))
+                        .monospacedDigit()
+                        .strikethrough()
+                        .foregroundStyle(Palette.secondary)
+                        .fixedSize()
+                        .accessibilityLabel("was \(full)")
+                }
                 if OfferPricing.price(of: offer) != nil, let period = OfferPricing.period(of: offer) {
                     Text(period)
                         .font(TypeScale.callout)

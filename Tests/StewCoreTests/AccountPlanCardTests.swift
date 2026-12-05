@@ -42,6 +42,24 @@ private func card(_ plan: AccountPlan, appStore: AccountAppStoreSubscription? = 
         #expect(OfferPricing.yearlySaving(in: [offer(.year, 5000)]) == nil)
     }
 
+    @Test func aPercentageDiscountLowersThePriceForItsMonths() {
+        func discounted(_ interval: AccountBillingInterval, _ amount: Int?, percentOff: Int?, months: Int? = 6) -> AccountOffer {
+            var plan = offer(interval, amount)
+            plan.discount = AccountOfferDiscount(label: "20% off for 6 months", percentOff: percentOff, months: months)
+            return plan
+        }
+        #expect(OfferPricing.discountedPrice(of: discounted(.month, 500, percentOff: 20)) == "$4")
+        #expect(OfferPricing.discountedPrice(of: discounted(.year, 5000, percentOff: 20)) == "$40")
+        #expect(OfferPricing.discountedPrice(of: discounted(.month, 499, percentOff: 15)) == "$4.24")
+        #expect(OfferPricing.detail(discounted(.month, 500, percentOff: 20)) == "$4 a month for 6 months, then $5.")
+        #expect(OfferPricing.detail(discounted(.year, 5000, percentOff: 20)) == "$40 for the first year, then $50 a year.")
+        // Without a percentage or an amount the card keeps the plain price and line.
+        #expect(OfferPricing.discountedPrice(of: discounted(.month, 500, percentOff: nil)) == nil)
+        #expect(OfferPricing.discountedPrice(of: discounted(.month, nil, percentOff: 20)) == nil)
+        #expect(OfferPricing.detail(discounted(.month, 500, percentOff: nil)) == "Billed each month. Cancel any time.")
+        #expect(OfferPricing.discountedPrice(of: offer(.month, 500)) == nil)
+    }
+
     @Test func aYearIsSpreadOverTwelveMonths() {
         #expect(OfferPricing.perMonth(offer(.year, 5000)) == "$4.17")
         #expect(OfferPricing.perMonth(offer(.month, 500)) == nil)
