@@ -140,6 +140,16 @@ struct HistoryTable: View {
                                     model.selection = entry.id
                                 }
                                 .accessibilityAddTraits(entry.id == model.selection ? [.isButton, .isSelected] : .isButton)
+                                .contextMenu {
+                                    if entry.stillMissed {
+                                        Button("Dismiss") { model.dismissMissed(entry.id) }
+                                    }
+                                }
+                                .accessibilityActions {
+                                    if entry.stillMissed {
+                                        Button("Dismiss") { model.dismissMissed(entry.id) }
+                                    }
+                                }
                         }
                     }
                 }
@@ -150,6 +160,10 @@ struct HistoryTable: View {
             .focusable()
             .focused($focused)
             .focusEffectDisabled()
+            // Delete dismisses the selected missed request, as it deletes a message in Mail.
+            .onDeleteCommand {
+                if let selection = model.selection { model.dismissMissed(selection) }
+            }
             .onMoveCommand { direction in
                 switch direction {
                 case .up: model.moveSelection(by: -1)
@@ -307,6 +321,10 @@ struct HistoryInspector: View {
                 }
             }
             Spacer(minLength: 0)
+            if entry.stillMissed {
+                FormButton("Dismiss") { model.dismissMissed(entry.id) }
+                    .help("Stop offering it for an answer and take it out of Missed. All keeps it. Right-click a row or press Delete to do the same.")
+            }
         }
     }
 
@@ -359,6 +377,9 @@ struct HistoryFacts: View {
             VStack(alignment: .leading, spacing: Spacing.row) {
                 row("Asked", DateText.moment(entry.received))
                 row(entry.missed ? "Timed out" : "Ended", DateText.moment(entry.ended))
+                if let dismissed = entry.dismissedMissed {
+                    row("Dismissed", DateText.moment(dismissed))
+                }
                 if let folder = entry.cwd {
                     InspectorRow(label: "Folder", labelWidth: Self.labelWidth) {
                         Text(SessionResolver.abbreviate(folder, home: Paths.home))

@@ -71,6 +71,12 @@ enum Snapshot {
                 selection: HistorySample.ids[.blockedMissed], unseen: historySample.unseen
             )
         }
+        // A missed request dismissed: out of Missed, and under All without its Dismiss button.
+        settings("settings-history-dismissed", in: directory, width: SettingsWindowController.historyWidth) { model, _, history in
+            model.tab = .history
+            history.showSample(historySample.entries, mailbox: historySample.mailbox, selection: HistorySample.ids[.blockedMissed], unseen: historySample.unseen)
+            history.dismissMissed(HistorySample.ids[.blockedMissed]!)
+        }
         // A long request, session and folder, selected, and a search that keeps it.
         settings("settings-history-long", in: directory, width: SettingsWindowController.historyWidth) { model, _, history in
             model.tab = .history

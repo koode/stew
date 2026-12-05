@@ -163,6 +163,7 @@ enum Daemon {
                 coordinator.answerLate(entryID: entryID, with: response, answeredOn: Coordinator.macName)
             }
             settings.onLateAnswer = answerLate
+            settings.onDismissMissed = { entryID in coordinator.dismissLate(entryID: entryID) }
             settings.onClearHistory = {
                 coordinator.clearHistory()
                 // Reloads the history in Settings and in the popover.

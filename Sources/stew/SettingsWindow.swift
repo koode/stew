@@ -149,15 +149,22 @@ final class SettingsWindowController {
         set { history.onPreviewKeys = newValue }
     }
 
-    /// A late answer from History's preview. False when it is too late.
+    /// Clear History: removes every request from the history.
     var onClearHistory: (() -> Void)? {
         get { history.onClear }
         set { history.onClear = newValue }
     }
 
+    /// A late answer from History's preview. False when it is too late.
     var onLateAnswer: ((UUID, StewResponse) -> Bool)? {
         get { history.onLateAnswer }
         set { history.onLateAnswer = newValue }
+    }
+
+    /// Dismiss on a missed request in History.
+    var onDismissMissed: ((UUID) -> Void)? {
+        get { history.onDismissMissed }
+        set { history.onDismissMissed = newValue }
     }
 
     func reloadHistory() {
