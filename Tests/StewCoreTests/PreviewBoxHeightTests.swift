@@ -5,7 +5,7 @@ struct PreviewBoxHeightTests {
     @Test func theBoxFitsTheTallestPreviewWhicheverAnswerItShows() {
         let tenLines = Array(repeating: "// line", count: 10).joined(separator: "\n")
         let height = PreviewBoxHeight.height(previews: [tenLines, nil], heightLimited: false)
-        #expect(height == 10 * PreviewBoxHeight.lineHeight + 20)
+        #expect(height == 160)
     }
 
     @Test func shortPreviewsAndAnswersWithoutOneGetTheLeastHeight() {
