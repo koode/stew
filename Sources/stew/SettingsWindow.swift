@@ -395,7 +395,7 @@ struct SettingsSidebar: View {
             row(.history, unseen: model.unseenMissed)
             Spacer(minLength: 8)
             if let offer = ProOffer(
-                signedIn: account.signedIn, plan: account.account?.plan, offers: account.offers.count,
+                signedIn: account.signedIn, plan: account.account?.plan, offers: account.offers,
                 waitingForPayment: account.paymentWait != nil, now: Date()
             ) {
                 SidebarProCard(offer: offer) { model.tab = .account }
