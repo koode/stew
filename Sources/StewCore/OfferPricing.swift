@@ -27,6 +27,20 @@ public enum OfferPricing {
         return price(minorUnits: amount, currency: currency)
     }
 
+    /// The amount with the offer's percentage discount taken off, rounded to the nearest
+    /// minor unit as Stripe does. Nil without an amount or a percentage.
+    public static func discountedAmount(_ offer: AccountOffer) -> Int? {
+        guard let amount = offer.amount, let percentOff = offer.discount?.percentOff, (1...100).contains(percentOff) else { return nil }
+        return Int((Double(amount) * Double(100 - percentOff) / 100).rounded())
+    }
+
+    /// The price with the discount taken off ("$4"), or nil when the offer has no
+    /// percentage discount or no amount: the card then shows the plain price.
+    public static func discountedPrice(of offer: AccountOffer) -> String? {
+        guard let discounted = discountedAmount(offer), let currency = offer.currency, !currency.isEmpty else { return nil }
+        return price(minorUnits: discounted, currency: currency)
+    }
+
     /// "/ month", "/ year", or nil for another interval.
     public static func period(of offer: AccountOffer) -> String? {
         switch offer.interval {
@@ -74,8 +88,17 @@ public enum OfferPricing {
         return price(minorUnits: monthly, currency: currency)
     }
 
-    /// The line under a plan's price.
+    /// The line under a plan's price. With a discount: how long the lower price lasts
+    /// and what follows. A discount of some months covers the first yearly payment
+    /// whole, since that payment falls inside them.
     public static func detail(_ offer: AccountOffer) -> String {
+        if let discounted = discountedPrice(of: offer), let full = price(of: offer), let months = offer.discount?.months, months > 0 {
+            switch offer.interval {
+            case .month: return "\(discounted) a month for \(months == 1 ? "1 month" : "\(months) months"), then \(full)."
+            case .year: return "\(discounted) for the first year, then \(full) a year."
+            case .other: return "\(discounted) for \(months == 1 ? "1 month" : "\(months) months"), then \(full)."
+            }
+        }
         switch offer.interval {
         case .month: return "Billed each month. Cancel any time."
         case .year: return perMonth(offer).map { "Billed once a year, \($0) a month." } ?? "Billed once a year."
