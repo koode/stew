@@ -261,7 +261,7 @@ struct PanelHeader: View {
         HStack(spacing: 10) {
             KindTile(symbol: kind.symbol, color: kind.tile)
             VStack(alignment: .leading, spacing: 1) {
-                Text(item.lateEntryID == nil || coordinator.historyPreview != nil ? kind.title : "\(kind.title), timed out")
+                Text(item.lateEntryID == nil || coordinator.historyPreview != nil ? NotifyRepeats.kindTitle(kind.title, count: item.repeats) : "\(kind.title), timed out")
                     .font(TypeScale.label)
                     .foregroundStyle(Palette.secondary)
                     .lineLimit(1)

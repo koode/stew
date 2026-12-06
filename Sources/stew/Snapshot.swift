@@ -772,6 +772,15 @@ enum Snapshot {
                 level: .success
             ))), connection: nil))
         }),
+        ("notify-repeated", { coordinator in
+            // An agent sent the same notification three times while the first waited.
+            let repeated = StewRequest(session: session, prompt: .notify(NotifyRequest(
+                title: "Build failed: 3 of 25 tests failed",
+                body: "Run `make test` to see which.",
+                level: .error
+            )), wait: false)
+            for _ in 0..<3 { coordinator.enqueue(repeated, connection: nil) }
+        }),
         ("return-summary", { coordinator in
             coordinator.showNotice(NotifyRequest(
                 title: History.returnSummary(missedCount: 3),

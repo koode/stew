@@ -59,6 +59,8 @@ final class Item: ObservableObject, Identifiable {
     /// A needs item its session cleared while it was on screen: how it ended. It stays,
     /// closed, until it has shown long enough to read; see `NeedsHold`.
     @Published var closedEntry: HistoryEntry?
+    /// How many times this notification came while it waited; see `NotifyRepeats`.
+    @Published var repeats = 1
     /// Open on a paired phone: the clock pauses while the user reads it there.
     @Published var viewing: ViewingPause?
     /// Fires when the viewing pause ends, to resume the clock or time out at the cap.
@@ -279,6 +281,9 @@ final class Coordinator: ObservableObject {
     /// When a pause last ended because the user came back, so the away watcher does not
     /// report the same return again.
     private var lastReturn: Date?
+    /// When the user closed each recent notification, so a repeat right after stays
+    /// quiet; see `NotifyRepeats`.
+    private var closedNotices: [NotifyRepeats.Key: Date] = [:]
     /// The last simulated keyboard or mouse input and screen lock, in the headless test
     /// daemon.
     private var testLastInput: Date?
@@ -489,6 +494,7 @@ final class Coordinator: ObservableObject {
             addNeeds(needs, request: request, connection: connection)
             return
         }
+        if lateEntryID == nil, let key = NotifyRepeats.key(request), absorbRepeat(key, connection: connection) { return }
         let item = Item(request: request, connection: connection)
         item.lateEntryID = lateEntryID
         if case .notify = request.prompt, !request.wait {
@@ -525,6 +531,24 @@ final class Coordinator: ObservableObject {
             ArrivalSound.play(config.sound)
         }
         changed()
+    }
+
+    /// A notification the user already has: it joins the one still in the panel, or
+    /// it is dropped when the user closed the same one a moment ago. The caller hears
+    /// it was shown either way. False when it is new.
+    private func absorbRepeat(_ key: NotifyRepeats.Key, connection: Connection?) -> Bool {
+        let now = Date()
+        closedNotices = NotifyRepeats.pruned(closedNotices, now: now)
+        let waiting = items.first { $0.lateEntryID == nil && NotifyRepeats.key($0.request) == key }
+        guard waiting != nil || NotifyRepeats.isQuiet(key, closed: closedNotices, now: now) else { return false }
+        connection?.send((try? Wire.encode(StewResponse(status: .shown))) ?? Data())
+        if let waiting {
+            waiting.repeats += 1
+            changed()
+        } else {
+            Log.write("notification from \(key.sessionName) repeated soon after it was closed: not shown")
+        }
+        return true
     }
 
     /// Auto mode tells only the category of a call it blocked. stew's own risk check says
@@ -900,6 +924,7 @@ final class Coordinator: ObservableObject {
         } else {
             record(item, response)
         }
+        if item.lateEntryID == nil, let key = NotifyRepeats.key(item.request) { closedNotices[key] = Date() }
         item.connection?.send((try? Wire.encode(response)) ?? Data())
         item.connection = nil
         item.onAnswer?(response)

@@ -230,6 +230,8 @@ The skill tells agent sessions to use stew when you are probably not watching th
 stew permit --action "Delete the build cache" --command "rm -rf .build" --reason "It holds objects from an old toolchain."
 
 # Notification. Returns at once; the panel stays until closed.
+# The same one again from the same session joins the open panel ("sent 3 times"),
+# and within a minute of closing it, it is not shown.
 stew notify "Tests passed" --body "212 of 212" --level success
 
 # Question, in AskUserQuestion format.

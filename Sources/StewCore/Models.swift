@@ -96,7 +96,7 @@ public enum NotifyAction: String, Codable, Sendable {
 }
 
 /// A link shown beside the buttons of a notification, such as the release notes.
-public struct NotifyLink: Codable, Equatable, Sendable {
+public struct NotifyLink: Codable, Hashable, Sendable {
     public var title: String
     public var url: String
 
@@ -106,7 +106,7 @@ public struct NotifyLink: Codable, Equatable, Sendable {
     }
 }
 
-public struct NotifyRequest: Codable, Equatable, Sendable {
+public struct NotifyRequest: Codable, Hashable, Sendable {
     public var title: String
     public var body: String?
     public var level: NotifyLevel
