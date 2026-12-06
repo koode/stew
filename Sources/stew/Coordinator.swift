@@ -1070,8 +1070,8 @@ final class Coordinator: ObservableObject {
     }
 
     /// The user is back after being away since `awaySince`. One notice for every
-    /// request that timed out meanwhile and every open needs item; nothing when there is
-    /// neither. Parked needs items come back into the panel, each one only once.
+    /// request that timed out meanwhile; nothing when there is none. Parked needs items
+    /// come back into the panel, each one only once.
     func userReturned(awaySince: Date) {
         // While paused the user is away by their own say; Resume shows the summary.
         guard let history, activePause == nil else { return }
@@ -1086,7 +1086,7 @@ final class Coordinator: ObservableObject {
             queueNeeds(record)
             needsChanged()
         }
-        guard let notice = ReturnSummary.notice(missedCount: missed.count, laterCount: later.count, needsCount: needsStore.items.count) else { return }
+        guard let notice = ReturnSummary.notice(missedCount: missed.count, laterCount: later.count) else { return }
         showNotice(notice)
     }
 

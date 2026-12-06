@@ -188,7 +188,7 @@ What Claude sessions wait on most is something only you can do: log in, buy more
 - **Not now** (⌘.) keeps it open for later. It has no time limit.
 - Permission requests and questions always go first. A needs item shows when nothing else is waiting.
 - The menu bar icon counts open items. Its popover and its menu list each item and open it in the panel.
-- When you come back to the Mac, the notice counts what still needs you ("2 things need you"), and an item you put off with Not now shows once more.
+- When you come back to the Mac, an item you put off with Not now shows once more.
 - When Claude or the session ends an item that has been on screen for less than 5 seconds, it stays until it has shown 5 seconds in all, closed: how it ended (such as "Answered in session") takes the place of its buttons, as in History, and ⌘. closes it sooner. So a panel never flashes by before you can read it. An item that ends while it still waits behind a request goes at once.
 - Open items survive a restart. They end when you press Done or Decline, when Claude runs `stew needs resolve ID` after it sees the thing got done, or (for items from the hook below) when you write to that session.
 

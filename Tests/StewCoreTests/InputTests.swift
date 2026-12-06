@@ -166,9 +166,9 @@ private let otp = InputRequest(question: "What is the npm one-time password?", w
         let answered = HistoryEntry.record(inputRequest(domain), received: start, response: StewResponse(status: .answered, text: "x.com"), ended: start)
         #expect(History.filtered([later, timedOut, answered], missedOnly: true).count == 2)
         #expect(History.enterLater([later, entered, timedOut], since: start).count == 1)
-        let both = ReturnSummary.notice(missedCount: 1, laterCount: 2, needsCount: 1)
-        #expect(both == NotifyRequest(title: "1 request timed out while you were away", body: "2 secrets to enter. 1 thing needs you.", level: .warning, action: .openHistory))
-        let laterOnly = ReturnSummary.notice(missedCount: 0, laterCount: 1, needsCount: 0)
+        let both = ReturnSummary.notice(missedCount: 1, laterCount: 2)
+        #expect(both == NotifyRequest(title: "1 request timed out while you were away", body: "2 secrets to enter.", level: .warning, action: .openHistory))
+        let laterOnly = ReturnSummary.notice(missedCount: 0, laterCount: 1)
         #expect(laterOnly == NotifyRequest(title: "1 secret to enter", level: .warning, action: .openHistory))
     }
 }

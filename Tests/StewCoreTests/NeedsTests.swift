@@ -201,16 +201,10 @@ private func item(_ id: String, title: String = "Log in", in itemSession: Sessio
 }
 
 @Suite struct ReturnSummaryTests {
-    @Test func countsMissedRequestsAndOpenNeeds() throws {
-        #expect(ReturnSummary.notice(missedCount: 0, needsCount: 0) == nil)
-        let missedOnly = try #require(ReturnSummary.notice(missedCount: 3, needsCount: 0))
+    @Test func countsMissedRequestsOnly() throws {
+        #expect(ReturnSummary.notice(missedCount: 0) == nil)
+        let missedOnly = try #require(ReturnSummary.notice(missedCount: 3))
         #expect(missedOnly == NotifyRequest(title: "3 requests timed out while you were away", level: .warning, action: .openHistory))
-        let both = try #require(ReturnSummary.notice(missedCount: 1, needsCount: 2))
-        #expect(both.title == "1 request timed out while you were away")
-        #expect(both.body == "2 things need you.")
-        #expect(both.action == .openHistory)
-        let needsOnly = try #require(ReturnSummary.notice(missedCount: 0, needsCount: 1))
-        #expect(needsOnly == NotifyRequest(title: "1 thing needs you", level: .info))
     }
 }
 

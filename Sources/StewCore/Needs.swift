@@ -330,11 +330,13 @@ public enum NeedsHold {
 }
 
 /// The notice shown when the user comes back to the Mac: requests that timed out while
-/// they were away, and things that still need them. Nil when there is neither.
+/// they were away. Nil when there are none. Open needs items are not in it: each one
+/// shows in the panel itself or stays in the menu bar's list, so a count of them would
+/// tell the user nothing they can act on.
 public enum ReturnSummary {
     /// `laterCount` counts secrets the user chose to enter later: like missed requests,
     /// they wait in the history, so the notice opens it.
-    public static func notice(missedCount: Int, laterCount: Int = 0, needsCount: Int) -> NotifyRequest? {
+    public static func notice(missedCount: Int, laterCount: Int = 0) -> NotifyRequest? {
         var lines: [String] = []
         let title: String
         if missedCount > 0 {
@@ -342,12 +344,9 @@ public enum ReturnSummary {
             if laterCount > 0 { lines.append(History.enterLaterSummary(laterCount) + ".") }
         } else if laterCount > 0 {
             title = History.enterLaterSummary(laterCount)
-        } else if needsCount > 0 {
-            return NotifyRequest(title: NeedsBook.countText(needsCount), level: .info)
         } else {
             return nil
         }
-        if needsCount > 0 { lines.append(NeedsBook.countText(needsCount) + ".") }
         return NotifyRequest(
             title: title,
             body: lines.isEmpty ? nil : lines.joined(separator: " "),
