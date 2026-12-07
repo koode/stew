@@ -29,11 +29,11 @@ When a request stays open while you are away from your Mac, stew sends it to you
 2. On the iPhone: in the stew app, tap Pair a Mac and scan the code, or paste it.
 3. The iPhone shows six digits. Type them on the Mac. The Mac never shows them, so they can only come from your phone. If the phone shows none (another device used the code first), reject on the Mac.
 
-![Settings ▸ Remote while a code waits to be scanned](images/settings-phone-pairing-light.png)
+![Settings ▸ Remote while a code waits to be scanned](images/settings-remote-pairing-light.png)
 
 ![The iPhone shows six digits](images/iphone-app-pair-verify-light.png)
 
-![Settings ▸ Remote asks for the six digits](images/settings-phone-confirm-light.png)
+![Settings ▸ Remote asks for the six digits](images/settings-remote-confirm-light.png)
 
 A Mac can pair with several phones and a phone with several Macs. Each pairing has its own id, its own pairing secret and its own key. Unpairing on either side removes the pairing on both.
 
@@ -65,7 +65,7 @@ The `phone` object in `~/.config/stew/config.json`. Every field is optional.
 - `idleAfter`: seconds without keyboard or mouse input before the Mac counts as away.
 - `relay`: the relay for new pairings, `https://relay.stewcli.com` by default. Each pairing keeps the relay it was made with, so change this before pairing. Settings offers `https://relay.stewcli.com` and `https://relay-next.stewcli.com`, which gets new relay versions first. Any other URL, such as a relay of your own, goes here and shows in Settings as set in config.json.
 
-![Settings ▸ Remote with the relay picker](images/settings-phone-relay-light.png)
+![Settings ▸ Remote with the relay picker](images/settings-remote-relay-light.png)
 
 ## iPhone app
 
