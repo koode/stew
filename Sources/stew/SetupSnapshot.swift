@@ -12,6 +12,7 @@ enum SetupSnapshot {
         var codexHooksDisabled = false
         var sampleOutcome: HistoryEntry.Outcome?
         var signedIn = false
+        var subscribed = false
         var paired = false
         var config: (inout StewConfig) -> Void = { _ in }
         /// The question on the first step as picked so far.
@@ -52,6 +53,7 @@ enum SetupSnapshot {
             Scenario(name: "try-timed-out", step: .tryIt, sampleOutcome: .timedOut, config: { $0.position = "top-left" }),
             Scenario(name: "phone", step: .phone),
             Scenario(name: "phone-paired", step: .phone, signedIn: true, paired: true),
+            Scenario(name: "phone-subscribed", step: .phone, signedIn: true, subscribed: true, paired: true),
             Scenario(name: "done", step: .done),
             Scenario(name: "done-hidden-icon", step: .done, config: { $0.menuBar = false }),
         ]
@@ -66,7 +68,7 @@ enum SetupSnapshot {
                 // account in the shared model.
                 let account = AccountModel()
                 account.heardFrom = scenario.heardFrom
-                let view = SetupView(setup: setup, settings: settings, account: account, phoneSample: (scenario.signedIn, scenario.paired))
+                let view = SetupView(setup: setup, settings: settings, account: account, phoneSample: (scenario.signedIn, scenario.subscribed, scenario.paired))
                     .frame(width: SetupWindowController.size.width, height: SetupWindowController.size.height)
                 let path = "\(directory)/setup-\(scenario.name)-\(dark ? "dark" : "light").png"
                 write(AnyView(view), dark, path)

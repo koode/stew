@@ -391,19 +391,23 @@ struct SetupTryIt: View {
 struct SetupPhone: View {
     @ObservedObject var setup: SetupModel
     let signedIn: Bool
+    /// A subscriber needs no offer of stew Pro here.
+    let subscribed: Bool
     let paired: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             StepHeading(
                 title: "Answer from your iPhone",
-                intro: "Optional: with stew Pro, requests reach your iPhone while you are away from the Mac. Everything else in stew is free."
+                intro: subscribed
+                    ? "Optional: requests reach your iPhone while you are away from the Mac."
+                    : "Optional: with stew Pro, requests reach your iPhone while you are away from the Mac. Everything else in stew is free."
             )
             GroupedList {
                 row(
                     symbol: "person.fill", tile: .graphite, name: "Account",
                     status: StatusPill(text: signedIn ? "Signed in" : "Not signed in", tone: signedIn ? .green : nil),
-                    button: "Open Account", hint: "The iPhone app needs a stew account, with stew Pro after the free trial."
+                    button: "Open Account", hint: subscribed ? nil : "The iPhone app needs a stew account, with stew Pro after the free trial."
                 ) { setup.onOpenSettings?(.account) }
                 Hairline().padding(.leading, 56)
                 row(
@@ -415,7 +419,7 @@ struct SetupPhone: View {
         }
     }
 
-    private func row(symbol: String, tile: TileColor, name: String, status: StatusPill, button: String, hint: String, action: @escaping () -> Void) -> some View {
+    private func row(symbol: String, tile: TileColor, name: String, status: StatusPill, button: String, hint: String?, action: @escaping () -> Void) -> some View {
         HStack(alignment: .top, spacing: 12) {
             KindTile(symbol: symbol, color: tile, size: 32)
             VStack(alignment: .leading, spacing: 4) {
@@ -425,7 +429,7 @@ struct SetupPhone: View {
                     Spacer(minLength: 8)
                     StepButton(title: button, action: action)
                 }
-                Hint(hint)
+                if let hint { Hint(hint) }
             }
         }
         .padding(12)

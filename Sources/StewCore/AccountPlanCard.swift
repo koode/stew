@@ -83,7 +83,7 @@ public struct AccountPlanCard: Equatable, Sendable {
             caption = plan.currentPeriodEnd.map { "Renews \(dateText($0))" }
             line = fromAppStore
                 ? "Bought in the App Store. \(AccountPlanSummary.manageOnPhone)"
-                : withGift("The iPhone relay is on. Everything else in stew is free.")
+                : withGift("The iPhone relay is on.")
             sidebar = "stew Pro"
         case .pastDue:
             caption = nil

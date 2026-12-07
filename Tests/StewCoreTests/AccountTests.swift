@@ -1110,3 +1110,17 @@ private extension JSONEncoder {
         return encoder
     }()
 }
+
+@Suite struct AccountPlanSubscribedTests {
+    @Test func aRunningPaidSubscriptionCounts() {
+        #expect(AccountPlan(status: .active).isSubscribed)
+        #expect(AccountPlan(status: .active, cancelAtPeriodEnd: true).isSubscribed)
+        #expect(AccountPlan(status: .pastDue).isSubscribed)
+    }
+
+    @Test func trialsGiftsAndEndedPlansDoNotCount() {
+        for status in [AccountPlanStatus.trial, .gift, .canceled, .expired, .other("paused")] {
+            #expect(!AccountPlan(status: status).isSubscribed)
+        }
+    }
+}

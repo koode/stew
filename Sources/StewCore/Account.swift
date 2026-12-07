@@ -163,6 +163,10 @@ public struct AccountPlan: Codable, Equatable, Sendable {
         self.source = source
     }
 
+    /// Whether a paid subscription runs: active, also one that ends at the period end, or
+    /// past due while the payment is retried. Text that offers a plan stays hidden then.
+    public var isSubscribed: Bool { status == .active || status == .pastDue }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         status = try container.decode(AccountPlanStatus.self, forKey: .status)

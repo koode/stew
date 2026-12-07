@@ -158,7 +158,7 @@ struct SetupView: View {
     var account: AccountModel = .shared
     var link: PhoneLink = .shared
     /// Signed in and paired, for `stew snapshot`.
-    var phoneSample: (signedIn: Bool, paired: Bool)?
+    var phoneSample: (signedIn: Bool, subscribed: Bool, paired: Bool)?
     @StateObject private var sample = SetupPanelSample()
 
     static let illustrationWidth: CGFloat = 300
@@ -194,8 +194,8 @@ struct SetupView: View {
         .frame(minWidth: 720, minHeight: 540)
     }
 
-    private var phoneState: (signedIn: Bool, paired: Bool) {
-        phoneSample ?? (account.signedIn, !link.paired.isEmpty)
+    private var phoneState: (signedIn: Bool, subscribed: Bool, paired: Bool) {
+        phoneSample ?? (account.signedIn, account.account?.plan.isSubscribed == true, !link.paired.isEmpty)
     }
 
     @ViewBuilder
@@ -204,7 +204,7 @@ struct SetupView: View {
         case .welcome: SetupWelcome(settings: settings, account: account)
         case .agents: SetupAgents(setup: setup)
         case .tryIt: SetupTryIt(setup: setup, settings: settings)
-        case .phone: SetupPhone(setup: setup, signedIn: phoneState.signedIn, paired: phoneState.paired)
+        case .phone: SetupPhone(setup: setup, signedIn: phoneState.signedIn, subscribed: phoneState.subscribed, paired: phoneState.paired)
         case .done: SetupDone(settings: settings)
         }
     }
