@@ -913,18 +913,17 @@ state=$(control state)
 expect "dismiss all empties the panel" "$state" "items=0 kind=none"
 expect "dismiss all parks needs items" "$state" "needs=1 parked=1"
 
-# the return summary counts open needs, and a parked item comes back once
+# on return a parked item comes back once, with no summary: open needs items already
+# show in the panel and the menu bar
 control returned 1 > /dev/null
 state=$(control state)
-expect "return shows the summary first" "$state" "items=2 kind=notify"
+expect "return shows the parked item, not a summary" "$state" "items=1 kind=needs"
 expect "return brings the parked item back" "$state" "parked=0"
-control press approve > /dev/null
-expect "the needs item follows the summary" "$(control state)" "items=1 kind=needs"
 control press dismiss > /dev/null
 control returned 1 > /dev/null
-expect "a parked item comes back only once" "$(control state)" "items=1 kind=notify"
-expect "the summary still counts it" "$(control state)" "needs=1 parked=1"
-control press approve > /dev/null
+state=$(control state)
+expect "a parked item comes back only once" "$state" "items=0 kind=none"
+expect "it stays open and parked" "$state" "needs=1 parked=1"
 
 # open items survive a daemon restart; parked ones stay parked
 out=$("$STEW" needs "Rotate the staging password" --command "op item edit staging")
