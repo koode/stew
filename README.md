@@ -115,6 +115,8 @@ Open Claude Code or Codex in this folder and paste:
 
 stew works with Claude Code and Codex. Both use the skill to call stew themselves (permission requests, questions, typed answers, notifications and needs items), and the panel names the agent that asks: "Claude wants to", "Codex wants to". The hooks differ, because the agents do: Claude Code's hooks catch the calls its auto mode blocks, and Codex's hooks catch its approval prompts.
 
+Agents may write inline Markdown in what the panel shows: links, bold, italic and `code`. Headings, lists and tables stay as typed. Only http and https links open, and a link whose text does not name its host shows the host after it, so the text cannot hide where it goes.
+
 ### When auto mode blocks a call
 
 This is Claude Code's. With `--with-hooks`, Claude Code hooks are added to `~/.claude/settings.json` (a backup is written first): one for calls auto mode blocks, one for the prompts auto mode leaves to you, one that lets an approved retry through, two that tell Claude and its subagents how that retry works, one for questions, two for things Claude needs you to do, and one that passes on late answers (see below).

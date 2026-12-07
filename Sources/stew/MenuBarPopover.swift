@@ -411,7 +411,7 @@ private struct PanelItemRow: View {
         // it, since the clock's column is too narrow for a phone's name.
         let phone: String? = if case .viewing(let phone) = ClockState(item: item, coordinator: coordinator, now: Date()) { phone } else { nil }
         PopoverRow(
-            kind: kind, title: Self.title(item.request.prompt), detail: session.displayName,
+            kind: kind, title: InlineMarkdown.plain(Self.title(item.request.prompt)), detail: session.displayName,
             detailLead: phone.map(LinkPresentation.viewingOn), detailSymbol: phone.map { _ in LinkPresentation.viewingSymbol },
             help: front ? "In the panel now: answer it there" : "Waits behind the request in the panel"
         ) {
@@ -465,8 +465,8 @@ private struct NeedsRow: View {
     var body: some View {
         Button(action: open) {
             PopoverRow(
-                kind: RequestKind(.needs(item.needs)), title: item.needs.title, detail: item.session.name,
-                help: item.session.cwd.map { "\(item.needs.title)\n\($0)" }, hoverable: true
+                kind: RequestKind(.needs(item.needs)), title: InlineMarkdown.plain(item.needs.title), detail: item.session.name,
+                help: item.session.cwd.map { "\(InlineMarkdown.plain(item.needs.title))\n\($0)" }, hoverable: true
             ) {
                 EmptyView()
             }
@@ -486,9 +486,9 @@ private struct MissedRow: View {
 
     var body: some View {
         PopoverRow(
-            kind: RequestKind(entry), title: entry.summary, detail: entry.session,
+            kind: RequestKind(entry), title: InlineMarkdown.plain(entry.summary), detail: entry.session,
             detailLead: "\(entry.outcomeLabel) \(DateText.moment(entry.ended))",
-            help: entry.cwd.map { "\(entry.summary)\n\($0)" }, unseen: unseen
+            help: entry.cwd.map { "\(InlineMarkdown.plain(entry.summary))\n\($0)" }, unseen: unseen
         ) {
             HStack(spacing: 4) {
                 Button(action: action) {

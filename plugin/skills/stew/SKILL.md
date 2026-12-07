@@ -164,3 +164,4 @@ The user can still answer a request after it timed out. The answer then reaches 
 - `--command`: the exact command you will run, unchanged. Run exactly that after approval.
 - `--reason`: why it is needed, in one or two sentences.
 - Ask once per decision. Group related questions in one `stew ask` call.
+- Text may use inline Markdown: `[text](https://...)` links, `**bold**`, `*italic*` and `` `code` ``. Headings, lists and tables show as typed. A link opens only over http or https, and the panel shows its host after it when the text does not name it.

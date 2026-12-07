@@ -801,6 +801,16 @@ enum Snapshot {
                 doneLabel: "Logged in"
             )))
         }),
+        // Inline Markdown as agents write it: links with their host, bold, italic and code.
+        // The last link's text names another host than the one it opens.
+        ("needs-markdown", { coordinator in
+            coordinator.show(needsItem(NeedsRequest(
+                title: "Answer the two decisions on [ENG-394](https://tracker.example.com/acme/issue/ENG-394) and [ENG-399](https://tracker.example.com/acme/issue/ENG-399)",
+                why: "Both block the **invoice export** release. The *sharing* one also changes `share_link.ts`.",
+                steps: ["Open [ENG-394](https://tracker.example.com/acme/issue/ENG-394) and pick an option.", "Do the same on [github.com/acme/billing](https://example.net/login)."],
+                doneLabel: "Answered"
+            )))
+        }),
         ("needs-cleared", { coordinator in
             // The user wrote to the session a moment after the item showed: it stays,
             // closed, until it has been on screen long enough to read.

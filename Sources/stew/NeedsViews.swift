@@ -18,12 +18,12 @@ struct NeedsBody: View {
         let keymap = coordinator.keymap
         VStack(alignment: .leading, spacing: Spacing.block) {
             if !inInspector {
-                Text(needs.title)
+                Text(InlineCode.attributed(needs.title, size: 15))
                     .font(TypeScale.title)
                     .foregroundStyle(Palette.text)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
-                    .help(needs.title)
+                    .help(InlineMarkdown.plain(needs.title))
             }
             ItemImages(item: item, coordinator: coordinator)
             if (needs.why ?? "").isEmpty == false || !needs.steps.isEmpty {
@@ -158,7 +158,7 @@ struct StepList: View {
                         .foregroundStyle(Palette.secondary)
                         .frame(width: discWidth, height: 16)
                         .background(Capsule().fill(Palette.hover))
-                    Text(step)
+                    Text(InlineCode.attributed(step, size: 12))
                         .font(TypeScale.callout)
                         .foregroundStyle(Palette.text)
                         .textSelection(.enabled)

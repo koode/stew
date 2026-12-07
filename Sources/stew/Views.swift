@@ -754,12 +754,12 @@ struct PermissionBody: View {
         let approveShortcut = strongApprove ? keymap[.approve].adding(keymap.hardDenyExtra) : keymap[.approve]
         VStack(alignment: .leading, spacing: Spacing.block) {
             if !inInspector {
-                Text(permission.action)
+                Text(InlineCode.attributed(permission.action, size: 15))
                     .font(TypeScale.title)
                     .foregroundStyle(Palette.text)
                     .lineLimit(4)
                     .fixedSize(horizontal: false, vertical: true)
-                    .help(permission.action)
+                    .help(InlineMarkdown.plain(permission.action))
             }
             ItemImages(item: item, coordinator: coordinator)
             if risk != nil, let summary = assessment?.summary, !summary.isEmpty {
@@ -1055,12 +1055,12 @@ struct NotifyBody: View {
         VStack(alignment: .leading, spacing: Spacing.block) {
             VStack(alignment: .leading, spacing: 5) {
                 if !inInspector {
-                    Text(notify.title)
+                    Text(InlineCode.attributed(notify.title, size: 15))
                         .font(TypeScale.title)
                         .foregroundStyle(Palette.text)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
-                        .help(notify.title)
+                        .help(InlineMarkdown.plain(notify.title))
                 }
                 if let body = notify.body, !body.isEmpty {
                     LongText(text: body, secondary: true, maxLines: 10)
@@ -1289,19 +1289,19 @@ struct OptionRow: View {
                     Keycap(shortcut: shortcut)
                         .frame(width: Self.keyColumn, alignment: .leading)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(option.label)
+                        Text(InlineCode.attributed(option.label, size: 13, links: false))
                             .font(TypeScale.bodyMedium)
                             .foregroundStyle(Palette.text)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
-                            .help(option.label)
+                            .help(InlineMarkdown.plain(option.label))
                         if !option.description.isEmpty {
-                            Text(option.description)
+                            Text(InlineCode.attributed(option.description, size: 11, links: false))
                                 .font(TypeScale.caption)
                                 .foregroundStyle(Palette.secondary)
                                 .lineLimit(3)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .help(option.description)
+                                .help(InlineMarkdown.plain(option.description))
                         }
                     }
                     Spacer(minLength: 0)
@@ -1524,12 +1524,12 @@ struct LongText: View {
     }
 
     var body: some View {
-        let label = Text(InlineCode.attributed(text))
+        let label = Text(InlineCode.attributed(text, size: size))
             .font(.system(size: size, weight: weight))
             .foregroundStyle(secondary ? Palette.secondary : Palette.text)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-        if Self.estimatedLines(text, perLine: charactersPerLine) > lines {
+        if Self.estimatedLines(InlineMarkdown.plain(text), perLine: charactersPerLine) > lines {
             ScrollView { label.padding(.trailing, 12).padding(.bottom, 10) }
                 .scrollIndicators(.visible)
                 .frame(height: (CGFloat(lines) * size * 1.3).rounded())
@@ -1607,6 +1607,10 @@ struct WaitingList: View {
     }
 
     private func summary(_ prompt: Prompt) -> String {
+        InlineMarkdown.plain(rawSummary(prompt))
+    }
+
+    private func rawSummary(_ prompt: Prompt) -> String {
         switch prompt {
         case .permission(let permission): permission.action
         case .notify(let notify): notify.title

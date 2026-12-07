@@ -231,7 +231,7 @@ struct HistoryTableRow: View {
                 KindTile(symbol: kind.symbol, color: kind.tile, size: HistoryColumns.kind)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(entry.summary)
+                Text(InlineMarkdown.plain(entry.summary))
                     .font(unseen ? TypeScale.headline : TypeScale.bodyMedium)
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
@@ -243,7 +243,7 @@ struct HistoryTableRow: View {
                     .truncationMode(.middle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .help([entry.summary, entry.session, entry.cwd].compactMap { $0 }.joined(separator: "\n"))
+            .help([InlineMarkdown.plain(entry.summary), entry.session, entry.cwd].compactMap { $0 }.joined(separator: "\n"))
             OutcomePill(entry: entry)
                 .frame(width: outcomeWidth, alignment: .leading)
             Text(PauseState.timeOfDay(entry.ended))
@@ -307,7 +307,7 @@ struct HistoryInspector: View {
         return HStack(alignment: .top, spacing: 12) {
             KindTile(symbol: kind.symbol, color: kind.tile, size: 32)
             VStack(alignment: .leading, spacing: 5) {
-                Text(entry.summary)
+                Text(InlineCode.attributed(entry.summary, size: 15))
                     .font(TypeScale.title)
                     .foregroundStyle(Palette.text)
                     .fixedSize(horizontal: false, vertical: true)

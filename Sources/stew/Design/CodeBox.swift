@@ -295,26 +295,36 @@ struct CodeLines: View {
     }
 }
 
-/// Text with `code` spans set in SF Mono on a small chip, as Markdown writes them.
+/// Agent text with its inline Markdown (`InlineMarkdown`): bold, italic, links in the
+/// link color with their host after them when the text hides it, and `code` in SF Mono
+/// on a small chip. `size` is the text's font size, which the code chip follows.
+/// `links: false` keeps a link's look and host but not its click, for text inside a
+/// button, whose click wins.
 enum InlineCode {
-    static func attributed(_ text: String) -> AttributedString {
+    static func attributed(_ text: String, size: CGFloat = 13, links: Bool = true) -> AttributedString {
         var output = AttributedString()
-        let pieces = text.components(separatedBy: "`")
-        for (index, piece) in pieces.enumerated() {
-            // Odd pieces sit between a pair of backticks; an unpaired last backtick
-            // stays as it is.
-            let between = index % 2 == 1
-            if between && index < pieces.count - 1 && !piece.isEmpty {
-                var code = AttributedString("\u{2009}\(piece)\u{2009}")
-                code.font = .system(size: 11.5, design: .monospaced)
+        for run in InlineMarkdown.runs(text) {
+            if run.code {
+                // Narrow no-break spaces pad the chip, so a line never breaks between them
+                // and the code.
+                var code = AttributedString("\u{202F}\(run.text)\u{202F}")
+                code.font = .system(size: size - 1.5, design: .monospaced)
                 code.foregroundColor = Palette.text
                 code.backgroundColor = Palette.hover
+                if links, let url = run.link { code.link = url }
                 output.append(code)
-            } else if between {
-                output.append(AttributedString(index < pieces.count - 1 ? "``" : "`" + piece))
-            } else {
-                output.append(AttributedString(piece))
+                continue
             }
+            var piece = AttributedString(run.text)
+            var intent: InlinePresentationIntent = []
+            if run.bold { intent.insert(.stronglyEmphasized) }
+            if run.italic { intent.insert(.emphasized) }
+            if !intent.isEmpty { piece.inlinePresentationIntent = intent }
+            if let url = run.link {
+                piece.foregroundColor = run.isHost ? Palette.secondary : Palette.paprikaText
+                if links { piece.link = url }
+            }
+            output.append(piece)
         }
         return output
     }
