@@ -1038,7 +1038,7 @@ enum Snapshot {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let hosting = NSHostingView(rootView: view.padding(24).background(dark ? Color(white: 0.16) : Color(white: 0.86)))
         hosting.appearance = appearance
-        let window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: 800, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
+        let window = SnapshotWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: 800, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
         window.appearance = appearance
         window.contentView = hosting
         // Two layout passes: the first settles fonts and fixed-size text.
@@ -1062,6 +1062,13 @@ enum Snapshot {
         }
         try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
+}
+
+/// The offscreen window snapshots draw in. It reports a backing scale of 2 whatever the
+/// screen, so text and layers draw at 2x on a 1x display too, such as a CI runner's;
+/// otherwise they draw at 1x and the 2x bitmap only scales them up.
+private final class SnapshotWindow: NSWindow {
+    override var backingScaleFactor: CGFloat { 2 }
 }
 
 /// Stands in for the windows behind the panel: bright colors, hard edges and text, the
