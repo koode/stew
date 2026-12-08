@@ -1048,7 +1048,15 @@ enum Snapshot {
             window.setContentSize(hosting.fittingSize)
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
-        guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
+        // Always 2x, whatever the screen: a CI runner's display is 1x, and the README's
+        // images are rendered there.
+        let size = hosting.bounds.size
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) else { return }
+        bitmap.size = size
         appearance?.performAsCurrentDrawingAppearance {
             hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
         }

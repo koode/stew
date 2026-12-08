@@ -544,6 +544,8 @@ Tests/install/run.sh           # the installers, stew setup, stew uninstall and 
 swift run stew snapshot --out snapshots   # renders sample panels to PNG, light and dark
 ```
 
+The images in this README and in docs/ are snapshot scenes of the same name. After a change to the app lands on main, the README images workflow renders them again and opens a pull request when one changed.
+
 The end-to-end tests use their own socket, grant store, policy file, settings files and a temporary Stew.app, and serve test releases from a local server, so they never touch your installed stew or your Claude Code settings. The installer tests log launchctl calls instead of running them.
 
 [docs/RELEASING.md](docs/RELEASING.md) describes how a release is built, signed and published.

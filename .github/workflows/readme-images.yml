@@ -1,0 +1,71 @@
+name: README images
+
+# Every image in docs/images is a `stew snapshot` scene. After a change to the app lands
+# on main, this renders the scenes again and opens a pull request when an image changed,
+# so the README and docs show the app as main builds it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Sources/**"
+      - "Package.swift"
+      - ".github/workflows/readme-images.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  # To start CI on the pull request's branch (see the last step).
+  actions: write
+
+concurrency:
+  group: readme-images
+  cancel-in-progress: true
+
+env:
+  BRANCH: readme-images-update
+
+jobs:
+  render:
+    name: Render the README images
+    # The same runner as CI: Liquid Glass needs the macOS 26 SDK.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: swift build
+      - name: Render every scene
+        run: .build/debug/stew snapshot --out "$RUNNER_TEMP/snapshots" > /dev/null
+      # Only images that are already in docs/images: the iphone-* images come from the
+      # iOS app and have no scene here.
+      - name: Copy the renders over docs/images
+        run: |
+          for image in docs/images/*.png; do
+            rendered="$RUNNER_TEMP/snapshots/$(basename "$image")"
+            if [ -f "$rendered" ]; then
+              cp "$rendered" "$image"
+            fi
+          done
+          git status --short -- docs/images
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- docs/images; then
+            echo "Every image matches main."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit --quiet -m "Render the README images again from main" -- docs/images
+          git push --force origin "$BRANCH"
+          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --head "$BRANCH" --base main \
+              --title "Render the README images again" \
+              --body "Rendered by the README images workflow after ${GITHUB_SHA::7} changed the app. Each image in docs/images is the \`stew snapshot\` scene of the same name. Scenes that show a date or a clock time change on every render, so they can be in here without a change to that screen."
+          fi
+          # A push with this workflow's token starts no other workflow, and main needs a
+          # green CI run on the branch before it can merge.
+          gh workflow run ci.yml --ref "$BRANCH"

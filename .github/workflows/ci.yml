@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The README images workflow starts CI on its own pull request's branch.
+  workflow_dispatch:
 
 permissions:
   contents: read
