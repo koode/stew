@@ -137,7 +137,7 @@ enum Snapshot {
         }
         // The Menu bar section while stew is paused.
         settings("settings-general-paused", in: directory, pause: PauseModel(display: .until(Date().addingTimeInterval(42 * 60)))) { _, _, _ in }
-        // The glass look over a busy backdrop, as over other windows.
+        // The glass look over a desktop wallpaper.
         for dark in [false, true] where onlyPrefixes.isEmpty {
             let coordinator = Coordinator()
             coordinator.lookOverride = PanelLook.glass
@@ -151,7 +151,7 @@ enum Snapshot {
             // ImageRenderer draws both.
             let view = RootView(coordinator: coordinator, interactive: false)
                 .padding(24)
-                .background(BusyBackdrop())
+                .background(Wallpaper())
                 .environment(\.colorScheme, dark ? .dark : .light)
             MainActor.assumeIsolated {
                 let renderer = ImageRenderer(content: AnyView(view))
@@ -1071,27 +1071,56 @@ private final class SnapshotWindow: NSWindow {
     override var backingScaleFactor: CGFloat { 2 }
 }
 
-/// Stands in for the windows behind the panel: bright colors, hard edges and text, the
-/// worst case for reading text through glass.
-private struct BusyBackdrop: View {
-    private static let colors: [Color] = [.red, .orange, .yellow, .green, .teal, .blue, .purple, .pink]
+/// A desktop wallpaper in the macOS style for the panel to sit on: soft fields of color,
+/// blurred into each other, light or dark with the color scheme.
+private struct Wallpaper: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// One field of color: its center and size as fractions of the wallpaper's size.
+    private struct Field {
+        let color: Color
+        let x: CGFloat
+        let y: CGFloat
+        let width: CGFloat
+        let height: CGFloat
+    }
+
+    private var base: [Color] {
+        colorScheme == .dark
+            ? [Color(red: 0.05, green: 0.06, blue: 0.20), Color(red: 0.16, green: 0.05, blue: 0.26)]
+            : [Color(red: 0.55, green: 0.75, blue: 0.98), Color(red: 0.80, green: 0.70, blue: 0.97)]
+    }
+
+    private var fields: [Field] {
+        colorScheme == .dark
+            ? [
+                Field(color: Color(red: 0.36, green: 0.16, blue: 0.70), x: 0.15, y: 0.20, width: 0.9, height: 0.7),
+                Field(color: Color(red: 0.75, green: 0.20, blue: 0.55), x: 0.85, y: 0.35, width: 0.8, height: 0.6),
+                Field(color: Color(red: 0.05, green: 0.40, blue: 0.62), x: 0.30, y: 0.90, width: 1.0, height: 0.6),
+                Field(color: Color(red: 0.95, green: 0.45, blue: 0.30), x: 0.95, y: 0.95, width: 0.5, height: 0.4),
+            ]
+            : [
+                Field(color: Color(red: 0.98, green: 0.72, blue: 0.62), x: 0.10, y: 0.15, width: 0.8, height: 0.6),
+                Field(color: Color(red: 0.96, green: 0.55, blue: 0.78), x: 0.90, y: 0.30, width: 0.8, height: 0.7),
+                Field(color: Color(red: 0.40, green: 0.80, blue: 0.92), x: 0.25, y: 0.90, width: 1.0, height: 0.6),
+                Field(color: Color(red: 1.00, green: 0.86, blue: 0.55), x: 0.95, y: 0.95, width: 0.5, height: 0.4),
+            ]
+    }
 
     var body: some View {
         GeometryReader { geometry in
-            ZStack(alignment: .topLeading) {
-                LinearGradient(colors: Self.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                ForEach(0..<14, id: \.self) { index in
-                    let color = Self.colors[index % Self.colors.count]
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(index.isMultiple(of: 2) ? Color.white : color)
-                        .frame(width: geometry.size.width * 0.45, height: 34)
-                        .offset(x: CGFloat(index % 3) * geometry.size.width * 0.3, y: CGFloat(index) * 44)
-                    Text("let total = invoices.filter { $0.isOpen }.map(\\.amount).reduce(0, +)  // line \(index + 1)")
-                        .font(.system(size: 15, weight: .bold, design: .monospaced))
-                        .foregroundStyle(index.isMultiple(of: 2) ? Color.black : Color.white)
-                        .offset(x: 12 + CGFloat(index % 4) * 40, y: CGFloat(index) * 44 + 22)
+            let size = geometry.size
+            ZStack {
+                LinearGradient(colors: base, startPoint: .topLeading, endPoint: .bottomTrailing)
+                ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
+                    Ellipse()
+                        .fill(field.color)
+                        .frame(width: size.width * field.width, height: size.height * field.height)
+                        .position(x: size.width * field.x, y: size.height * field.y)
                 }
+                .blur(radius: min(size.width, size.height) * 0.18)
             }
+            .clipped()
         }
     }
 }
