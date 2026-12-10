@@ -390,25 +390,41 @@ struct SetupTryIt: View {
 
 struct SetupPhone: View {
     @ObservedObject var setup: SetupModel
+    @ObservedObject var account: AccountModel
     let signedIn: Bool
     /// A subscriber needs no offer of stew Pro here.
     let subscribed: Bool
     let paired: Bool
+
+    /// The trial the server gives a new account. The iPhone app's sign-in names the same
+    /// length.
+    static let freeTrialDays = 14
+
+    /// The sign-in form takes Return from the footer's Skip once there is something to
+    /// send or a code to wait for, so Return in the email field never skips the step.
+    static func signInTakesReturn(account: AccountModel, signedIn: Bool) -> Bool {
+        guard !signedIn else { return false }
+        return account.signIn.pending != nil || account.signIn.phase == .sending || !account.signIn.trimmedEmail.isEmpty
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             StepHeading(
                 title: "Answer from your iPhone",
                 intro: subscribed
-                    ? "Optional: requests reach your iPhone while you are away from the Mac."
-                    : "Optional: with stew Pro, requests reach your iPhone while you are away from the Mac. Everything else in stew is free."
+                    ? "Requests reach your iPhone while you are away from the Mac."
+                    : "Requests reach your iPhone while you are away from the Mac. The iPhone app is free for \(Self.freeTrialDays) days, no card needed, then part of stew Pro. Everything else in stew is free."
             )
             GroupedList {
-                row(
-                    symbol: "person.fill", tile: .graphite, name: "Account",
-                    status: StatusPill(text: signedIn ? "Signed in" : "Not signed in", tone: signedIn ? .green : nil),
-                    button: "Open Account", hint: subscribed ? nil : "The iPhone app needs a stew account, with stew Pro after the free trial."
-                ) { setup.onOpenSettings?(.account) }
+                if signedIn {
+                    row(
+                        symbol: "person.fill", tile: .graphite, name: "Account",
+                        status: StatusPill(text: "Signed in", tone: .green),
+                        button: "Open Account", hint: nil
+                    ) { setup.onOpenSettings?(.account) }
+                } else {
+                    signInRow
+                }
                 Hairline().padding(.leading, 56)
                 row(
                     symbol: "iphone", tile: .blue, name: "iPhone",
@@ -416,6 +432,93 @@ struct SetupPhone: View {
                     button: "Open Remote", hint: "Pair it in Settings\u{00A0}▸ Remote with Pair device."
                 ) { setup.onOpenSettings?(.remote) }
             }
+        }
+    }
+
+    private var problem: String? {
+        account.signIn.problem?.message(host: account.host)
+    }
+
+    private var takesReturn: Bool {
+        Self.signInTakesReturn(account: account, signedIn: signedIn)
+    }
+
+    /// Signing in right here, as in Settings\u{00A0}▸ Account: an address, then the code
+    /// or the link from the email.
+    private var signInRow: some View {
+        HStack(alignment: .top, spacing: 12) {
+            KindTile(symbol: "person.fill", color: .graphite, size: 32)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("Account").font(TypeScale.headline).foregroundStyle(Palette.text)
+                    StatusPill(text: "Not signed in", tone: nil)
+                }
+                .frame(minHeight: 28)
+                if account.signIn.pending != nil {
+                    codeForm
+                } else {
+                    emailForm
+                }
+                if let problem {
+                    Notice(.error, problem)
+                }
+            }
+        }
+        .padding(12)
+    }
+
+    @ViewBuilder
+    private var emailForm: some View {
+        let sending = account.signIn.phase == .sending
+        HStack(spacing: 8) {
+            TextField("Email", text: $account.signIn.email, prompt: Text(verbatim: "you@example.com"))
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .controlSize(.large)
+                .textContentType(.emailAddress)
+                .disabled(sending)
+            returnButton(sending ? "Sending…" : "Send sign-in email") { account.sendEmail() }
+                .disabled(!account.signIn.canSend)
+        }
+        Hint("The first sign-in creates your account and starts the free trial. stew emails you a code and a link, no password.")
+    }
+
+    @ViewBuilder
+    private var codeForm: some View {
+        let checking = account.signIn.isCheckingCode
+        let wrongCode: Bool = {
+            if case .wrongCode = account.signIn.problem { return true }
+            return false
+        }()
+        HStack(spacing: 8) {
+            Text("Sent to \(account.signIn.sentTo ?? account.signIn.trimmedEmail)")
+                .font(TypeScale.body)
+                .foregroundStyle(Palette.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 8)
+            StepButton(title: "Use another email") { account.useAnotherEmail() }
+        }
+        HStack(spacing: 8) {
+            DigitsField(digits: $account.code, mismatch: wrongCode, onSubmit: account.submitCode)
+                .onChange(of: account.code) { account.codeEdited() }
+                .disabled(checking || account.signIn.codesLocked)
+            Spacer(minLength: 8)
+            returnButton("Sign in") { account.submitCode() }
+                .disabled(account.code.count != 6 || checking || account.signIn.codesLocked)
+        }
+        Hint("Click the link in the email, or type the 6-digit code from it here.")
+        AccountProgress(text: checking ? "Checking the code…" : "Waiting for you to click the link…")
+    }
+
+    /// The form's own button, which takes Return while the form does.
+    @ViewBuilder
+    private func returnButton(_ title: String, action: @escaping () -> Void) -> some View {
+        let button = ActionButton(title: title, shortcut: takesReturn ? Shortcut(modifiers: [], key: .special(.return)) : nil, role: .primary, action: action)
+        if takesReturn {
+            button.keyboardShortcut(.defaultAction)
+        } else {
+            button
         }
     }
 

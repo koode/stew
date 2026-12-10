@@ -155,7 +155,8 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
 struct SetupView: View {
     @ObservedObject var setup: SetupModel
     @ObservedObject var settings: SettingsModel
-    var account: AccountModel = .shared
+    /// Observed, so the iPhone step follows its sign-in as it goes.
+    @ObservedObject var account: AccountModel = .shared
     var link: PhoneLink = .shared
     /// Signed in and paired, for `stew snapshot`.
     var phoneSample: (signedIn: Bool, subscribed: Bool, paired: Bool)?
@@ -204,7 +205,7 @@ struct SetupView: View {
         case .welcome: SetupWelcome(settings: settings, account: account)
         case .agents: SetupAgents(setup: setup)
         case .tryIt: SetupTryIt(setup: setup, settings: settings)
-        case .phone: SetupPhone(setup: setup, signedIn: phoneState.signedIn, subscribed: phoneState.subscribed, paired: phoneState.paired)
+        case .phone: SetupPhone(setup: setup, account: account, signedIn: phoneState.signedIn, subscribed: phoneState.subscribed, paired: phoneState.paired)
         case .done: SetupDone(settings: settings)
         }
     }
@@ -229,8 +230,12 @@ struct SetupView: View {
                     .keyboardShortcut("[", modifiers: .command)
             }
             if let next = setup.step.next {
-                ActionButton(title: skips ? "Skip" : "Continue", shortcut: Shortcut(modifiers: [], key: .special(.return)), role: .primary) { setup.step = next }
-                    .keyboardShortcut(.defaultAction)
+                let button = ActionButton(title: skips ? "Skip" : "Continue", shortcut: signInTakesReturn ? nil : Shortcut(modifiers: [], key: .special(.return)), role: .primary) { setup.step = next }
+                if signInTakesReturn {
+                    button
+                } else {
+                    button.keyboardShortcut(.defaultAction)
+                }
             } else {
                 ActionButton(title: "Done", shortcut: Shortcut(modifiers: [], key: .special(.return)), role: .primary) { setup.onDone?() }
                     .keyboardShortcut(.defaultAction)
@@ -238,6 +243,11 @@ struct SetupView: View {
         }
         .padding(.horizontal, 24)
         .frame(height: 60)
+    }
+
+    /// The iPhone step's sign-in form has Return while it has something to send.
+    private var signInTakesReturn: Bool {
+        setup.step == .phone && SetupPhone.signInTakesReturn(account: account, signedIn: phoneState.signedIn)
     }
 
     /// A step with work to do that is not done yet.

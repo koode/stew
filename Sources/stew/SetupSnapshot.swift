@@ -11,6 +11,7 @@ enum SetupSnapshot {
         var agents: [AgentSetup] = SetupSnapshot.installedClaudeOnly
         var codexHooksDisabled = false
         var sampleOutcome: HistoryEntry.Outcome?
+        var signIn = SignInFlow()
         var signedIn = false
         var subscribed = false
         var paired = false
@@ -29,6 +30,11 @@ enum SetupSnapshot {
     ]
 
     static func render(to directory: String, write: (AnyView, Bool, String) -> Void) {
+        let email = "abby@example.com"
+        let typed = SignInFlow(email: email)
+        var waiting = typed
+        _ = waiting.send()
+        waiting.sent(.success(SignInStart(signInId: "sample", pollToken: "sample", expiresAt: Date().addingTimeInterval(540))))
         let scenarios = [
             Scenario(name: "welcome", step: .welcome, agents: [agent(.claudeCode, .configured), agent(.codex, .missing)]),
             Scenario(name: "welcome-other", step: .welcome, heardFrom: HeardFromQuestion(source: .other, detail: "A newsletter")),
@@ -52,6 +58,9 @@ enum SetupSnapshot {
             Scenario(name: "try-approved", step: .tryIt, sampleOutcome: .approved),
             Scenario(name: "try-timed-out", step: .tryIt, sampleOutcome: .timedOut, config: { $0.position = "top-left" }),
             Scenario(name: "phone", step: .phone),
+            Scenario(name: "phone-email", step: .phone, signIn: typed),
+            Scenario(name: "phone-code", step: .phone, signIn: waiting),
+            Scenario(name: "phone-signed-in", step: .phone, signedIn: true),
             Scenario(name: "phone-paired", step: .phone, signedIn: true, paired: true),
             Scenario(name: "phone-subscribed", step: .phone, signedIn: true, subscribed: true, paired: true),
             Scenario(name: "done", step: .done),
@@ -67,7 +76,7 @@ enum SetupSnapshot {
                 // A signed-out account of its own: the Account images leave a sample
                 // account in the shared model.
                 let account = AccountModel()
-                account.heardFrom = scenario.heardFrom
+                account.showSample(signIn: scenario.signIn, heardFrom: scenario.heardFrom)
                 let view = SetupView(setup: setup, settings: settings, account: account, phoneSample: (scenario.signedIn, scenario.subscribed, scenario.paired))
                     .frame(width: SetupWindowController.size.width, height: SetupWindowController.size.height)
                 let path = "\(directory)/setup-\(scenario.name)-\(dark ? "dark" : "light").png"

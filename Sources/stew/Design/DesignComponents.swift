@@ -231,7 +231,8 @@ private struct PanelButtonBody: View {
 /// An action: its name and its key cap, always both.
 struct ActionButton: View {
     let title: String
-    let shortcut: Shortcut
+    /// The key shown after the title; nil while another control takes that key.
+    let shortcut: Shortcut?
     var role: PanelButtonStyle.Role = .secondary
     let action: () -> Void
 
@@ -239,7 +240,7 @@ struct ActionButton: View {
         Button(action: action) {
             HStack(spacing: 7) {
                 Text(title).lineLimit(1)
-                Keycap(shortcut: shortcut, onAccent: role == .primary)
+                if let shortcut { Keycap(shortcut: shortcut, onAccent: role == .primary) }
             }
         }
         .buttonStyle(PanelButtonStyle(role: role))
