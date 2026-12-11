@@ -1289,19 +1289,20 @@ struct OptionRow: View {
                     Keycap(shortcut: shortcut)
                         .frame(width: Self.keyColumn, alignment: .leading)
                     VStack(alignment: .leading, spacing: 1) {
+                        // Label and description show in full. The panel never becomes the
+                        // key window, so a tooltip with the rest of a cut line never shows;
+                        // a panel taller than the screen scrolls instead. Growing a row on
+                        // hover would move the row under the pointer when the panel is
+                        // anchored at the bottom and grows upward.
                         Text(InlineCode.attributed(option.label, size: 13, links: false))
                             .font(TypeScale.bodyMedium)
                             .foregroundStyle(Palette.text)
-                            .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
-                            .help(InlineMarkdown.plain(option.label))
                         if !option.description.isEmpty {
                             Text(InlineCode.attributed(option.description, size: 11, links: false))
                                 .font(TypeScale.caption)
                                 .foregroundStyle(Palette.secondary)
-                                .lineLimit(3)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .help(InlineMarkdown.plain(option.description))
                         }
                     }
                     Spacer(minLength: 0)

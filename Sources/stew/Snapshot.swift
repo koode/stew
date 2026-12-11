@@ -736,6 +736,16 @@ enum Snapshot {
             coordinator.show(item)
             item.hoveredOption = 1
         }),
+        // Answers whose descriptions run to five lines and more: shown in full, not cut.
+        ("question-long-answers", { coordinator in
+            coordinator.show(Item(request: StewRequest(session: session, prompt: .question(QuestionSet(questions: [
+                Question(question: "The Mac app needs an updater that works from a new DMG. How should Claude build it?", header: "Updater", options: [
+                    QuestionOption(label: "Sparkle 2 feed (Recommended)", description: "The standard macOS updater (MIT). A signed appcast next to the DMGs in the downloads bucket; the app only installs updates whose EdDSA signature and Developer ID team match. The EdDSA private key stays in the password manager and is read only by the release script, so a leaked build machine cannot sign an update."),
+                    QuestionOption(label: "Own update manifest", description: "A small JSON file with the version, the archive URL and its SHA-256, checked on launch and every six hours. Less code to ship than Sparkle, but the signature check, the swap of the running app and the relaunch are ours to write and to test on every macOS release."),
+                    QuestionOption(label: "Mac App Store only", description: "Apple installs the updates. The app then needs the sandbox, which takes away the hooks into other apps' settings files."),
+                ]),
+            ]))), connection: nil))
+        }),
         ("question-multi", { coordinator in
             let item = Item(request: StewRequest(session: otherSession, prompt: .question(QuestionSet(questions: [
                 Question(question: "Which checks should run before every TestFlight upload?", header: "Checks", options: [
