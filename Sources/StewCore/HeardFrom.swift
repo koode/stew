@@ -7,6 +7,8 @@ public enum HeardFromSource: String, CaseIterable, Codable, Sendable {
     case reddit
     case x
     case bluesky
+    case discord
+    case awesomeClaudeCode = "awesome_claude_code"
     case productHunt = "product_hunt"
     case github
     case claudePluginDirectory = "claude_plugin_directory"
@@ -22,6 +24,8 @@ public enum HeardFromSource: String, CaseIterable, Codable, Sendable {
         case .reddit: "Reddit"
         case .x: "X"
         case .bluesky: "Bluesky"
+        case .discord: "Discord"
+        case .awesomeClaudeCode: "awesome-claude-code"
         case .productHunt: "Product Hunt"
         case .github: "GitHub"
         case .claudePluginDirectory: "Claude Code plugin directory"

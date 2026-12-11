@@ -957,7 +957,7 @@ private let start = SignInStart(signInId: "sgn_1", pollToken: "poll", expiresAt:
 
     @Test func theSourcesAreTheContractsKeysInItsOrder() {
         #expect(HeardFromSource.allCases.map(\.rawValue) == [
-            "hacker_news", "reddit", "x", "bluesky", "product_hunt", "github", "claude_plugin_directory", "youtube", "friend", "search", "other",
+            "hacker_news", "reddit", "x", "bluesky", "discord", "awesome_claude_code", "product_hunt", "github", "claude_plugin_directory", "youtube", "friend", "search", "other",
         ])
         #expect(Set(HeardFromSource.allCases.map(\.label)).count == HeardFromSource.allCases.count)
     }
