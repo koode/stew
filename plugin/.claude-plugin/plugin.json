@@ -15,5 +15,8 @@
   "documentationUrl": "https://stewcli.com/help",
   "supportUrl": "https://github.com/koode/stew/issues",
   "privacyPolicyUrl": "https://stewcli.com/privacy",
-  "termsOfServiceUrl": "https://stewcli.com/terms"
+  "termsOfServiceUrl": "https://stewcli.com/terms",
+  "network": {
+    "hosts": ["relay.stewcli.com", "account.stewcli.com", "releases.stewcli.com"]
+  }
 }
