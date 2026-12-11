@@ -25,8 +25,12 @@ enum Uninstaller {
             return 1
         }
         var failures = 0
+        // The hooks may call a stew other than the one running: the Homebrew cask's zap runs
+        // the copy in its Caskroom after the app in the app folder is gone, which leaves the
+        // stew link pointing at nothing.
+        let hookExecutables = [binDirectory + "/stew", InstallLocation.executable(inApp: appDirectory + "/Stew.app")]
         do {
-            try Hooks.uninstall()
+            try Hooks.uninstall(alsoCalling: hookExecutables)
         } catch {
             print("could not remove the hooks: \(error)")
             failures += 1
@@ -34,7 +38,7 @@ enum Uninstaller {
         // Without a Codex hook file there is nothing to say about Codex.
         if FileManager.default.fileExists(atPath: Hooks.codexHooksPath) {
             do {
-                try Hooks.uninstall(agent: .codex)
+                try Hooks.uninstall(agent: .codex, alsoCalling: hookExecutables)
             } catch {
                 print("could not remove the Codex hooks: \(error)")
                 failures += 1

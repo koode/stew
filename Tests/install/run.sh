@@ -196,9 +196,10 @@ expect "stew uninstall exits 0" "$code" "0"
 expect "a foreign _stew is left alone" "$(cat "$SITE_FUNCTIONS/_stew" 2>&1)" "#compdef stew"
 rm -f "$SITE_FUNCTIONS/_stew"
 
-# stew setup, the way the Homebrew cask runs it: the app is already in /Applications
-# (here a temporary folder), the cask linked bin/stew in its prefix (HOMEBREW_PREFIX
-# points at a temporary one with Caskroom/stew), and the postflight runs `stew setup`.
+# stew setup for an app the Homebrew cask put in /Applications (here a temporary
+# folder), as casks before 0.3.1 did: the cask linked bin/stew in its prefix
+# (HOMEBREW_PREFIX points at a temporary one with Caskroom/stew), and setup runs again,
+# such as after an update.
 APPS="$WORK/Applications"
 BREW="$WORK/homebrew"
 mkdir -p "$APPS" "$BREW/bin" "$BREW/Caskroom/stew/0.2.0" "$WORK/no-homebrew"
@@ -298,6 +299,79 @@ out=$(in_home "$cask_tool" setup extra 2>&1); code=$?
 expect "setup takes no arguments" "$code" "64"
 expect "setup --help" "$(in_home "$cask_tool" setup --help)" "stew setup [--with-hooks [--agent claude|codex|all]] [--no-skill]"
 
+# The cask's installer: the app Homebrew unzipped in its Caskroom copies itself to
+# ~/Applications, and removes the copy an earlier cask put in the app folder ($APPS
+# here). Hooks installed back then call that copy by its full path.
+caskroom_app="$BREW/Caskroom/stew/0.2.0/Stew.app"
+ditto "$WORK/release/Stew.app" "$caskroom_app"
+home_app="$FAKE_HOME/Applications/Stew.app"
+home_tool="$home_app/Contents/MacOS/stew"
+rm -rf "$FAKE_HOME/Applications"
+as_cask "$cask_tool" hooks install > /dev/null
+expect "hooks from the old cask call its app" "$(cat "$WORK/claude-settings.json")" "$cask_tool hook denied"
+not_cask "$cask_tool" completions install > /dev/null
+: > "$LAUNCHCTL_LOG"
+out=$(in_home "$caskroom_app/Contents/MacOS/stew" _cask-install --app-dir "$FAKE_HOME/Applications" --old-app "$cask_app" 2>&1); code=$?
+expect "cask installer exits 0" "$code" "0"
+expect "cask installer copies the app to ~/Applications" "$("$home_tool" version 2>&1)" "stew 0.2.0 (build 6)"
+[[ -x "$caskroom_app/Contents/MacOS/stew" ]] && pass "cask installer leaves Homebrew's copy" || fail "cask installer leaves Homebrew's copy" "$(ls "$caskroom_app" 2>&1)"
+[[ ! -e "$cask_app" ]] && pass "cask installer removes the old cask's app" || fail "cask installer removes the old cask's app" "$out"
+expect "cask installer says it removed the old app" "$out" "Removed the copy of stew in $cask_app"
+[[ ! -e "$FISH_COMPLETION" && ! -e "$FALLBACK_COMPLETION" ]] && pass "cask installer removes completion files that would block Homebrew's links" || fail "cask installer removes completion files that would block Homebrew's links" "$out"
+expect "cask installer stops the daemon" "$(cat "$LAUNCHCTL_LOG")" "launchctl bootout gui/$(id -u)/nl.koode.stew"
+[[ ! -e "$FAKE_HOME/Applications/.Stew.app.installing" && ! -e "$FAKE_HOME/Applications/.Stew.app.previous" ]] \
+  && pass "cask installer leaves no staging behind" || fail "cask installer leaves no staging behind" "$(ls -a "$FAKE_HOME/Applications")"
+# Then it runs setup from the installed app, before Homebrew links the command.
+expect "cask installer runs setup as a Homebrew install" "$out" "Setting up stew 0.2.0 in $FAKE_HOME/Applications (installed by Homebrew)"
+expect "LaunchAgent runs the app in ~/Applications" "$(plist_program)" "$home_tool"
+[[ ! -e "$FAKE_HOME/.local/bin/stew" && ! -L "$FAKE_HOME/.local/bin/stew" ]] && pass "cask installer adds no stew link" || fail "cask installer adds no stew link" "$out"
+expect "cask installer points the old hooks at the new app" "$(cat "$WORK/claude-settings.json")" "$home_tool hook denied"
+[[ "$(cat "$WORK/claude-settings.json")" != *"$cask_tool"* ]] && pass "no hook calls the removed app" || fail "no hook calls the removed app" "$(cat "$WORK/claude-settings.json")"
+expect "cask installer says it moved the hooks" "$out" "Pointed the Claude Code hooks in $WORK/claude-settings.json at $home_tool"
+
+# Homebrew then links bin/stew to the app in ~/Applications. Setup run later knows the
+# install by that link, and finds nothing left to repoint.
+rm -f "$BREW/bin/stew"
+ln -s "$home_tool" "$BREW/bin/stew"
+out=$(as_cask "$home_tool" setup --no-skill 2>&1); code=$?
+expect "setup after the cask installer exits 0" "$code" "0"
+expect "setup knows Homebrew installed the app in ~/Applications" "$out" "Setting up stew 0.2.0 in $FAKE_HOME/Applications (installed by Homebrew)"
+[[ "$out" != *"Pointed the"* ]] && pass "a second setup leaves the hooks alone" || fail "a second setup leaves the hooks alone" "$out"
+
+# The cask's zap runs `stew uninstall --keep-app` from the Caskroom copy; the hooks call
+# the app in ~/Applications, or a stew link that leads nowhere once the app is gone, and
+# go all the same.
+ln -s "$WORK/gone/Stew.app/Contents/MacOS/stew" "$FAKE_HOME/.local/bin/stew"
+python3 - "$WORK/claude-settings.json" "$FAKE_HOME/.local/bin/stew" <<'PY'
+import json, sys
+path, link = sys.argv[1], sys.argv[2]
+settings = json.load(open(path))
+settings.setdefault("hooks", {}).setdefault("Stop", []).append({"hooks": [{"type": "command", "command": link + " hook stop"}]})
+json.dump(settings, open(path, "w"))
+PY
+out=$(in_home "$caskroom_app/Contents/MacOS/stew" uninstall --keep-app --app-dir "$FAKE_HOME/Applications" 2>&1); code=$?
+expect "zap's uninstall exits 0" "$code" "0"
+[[ "$(cat "$WORK/claude-settings.json")" != *"stew hook"* ]] && pass "zap's uninstall removes hooks that call the app in ~/Applications" || fail "zap's uninstall removes hooks that call the app in ~/Applications" "$out"
+[[ -x "$home_tool" ]] && pass "zap's uninstall leaves the app to the uninstall script" || fail "zap's uninstall leaves the app to the uninstall script" "$out"
+
+# An upgrade runs the installer over the app in place.
+out=$(in_home "$caskroom_app/Contents/MacOS/stew" _cask-install --app-dir "$FAKE_HOME/Applications" --old-app "$cask_app" 2>&1); code=$?
+expect "cask installer runs over an installed app" "$code" "0"
+[[ -x "$home_tool" && ! -e "$FAKE_HOME/Applications/.Stew.app.previous" ]] && pass "the replaced app is gone" || fail "the replaced app is gone" "$(ls -a "$FAKE_HOME/Applications")"
+
+# The cask's uninstall script removes the app and what updates leave next to it, and
+# only stew's app.
+mkdir -p "$FAKE_HOME/Applications/.stew-update/new"
+out=$(in_home "$caskroom_app/Contents/MacOS/stew" _cask-uninstall --app-dir "$FAKE_HOME/Applications" 2>&1); code=$?
+expect "cask uninstall exits 0" "$code" "0"
+[[ ! -e "$home_app" && ! -e "$FAKE_HOME/Applications/.stew-update" ]] && pass "cask uninstall removes the app" || fail "cask uninstall removes the app" "$out"
+mkdir -p "$home_app/Contents"
+/usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string com.example.other' "$home_app/Contents/Info.plist" > /dev/null
+out=$(in_home "$caskroom_app/Contents/MacOS/stew" _cask-uninstall --app-dir "$FAKE_HOME/Applications" 2>&1); code=$?
+[[ -d "$home_app" ]] && pass "cask uninstall leaves another app alone" || fail "cask uninstall leaves another app alone" "$out"
+expect "cask uninstall says why" "$out" "is not stew's app"
+rm -rf "$home_app" "$BREW/bin/stew"
+
 # The Homebrew cask for a release, as scripts/release.sh writes it for the tap.
 CASK="$WORK/tap/Casks/stew.rb"
 SAMPLE_SHA=$(printf 'ab%.0s' $(seq 1 32))
@@ -308,13 +382,16 @@ expect "cask names the version" "$cask" 'version "1.2.3"'
 expect "cask names the sha256" "$cask" "sha256 \"$SAMPLE_SHA\""
 expect "cask url follows the version" "$cask" 'url "https://releases.stewcli.com/v#{version}/Stew-#{version}.zip"'
 expect "cask lets stew update itself" "$cask" "auto_updates true"
-expect "cask links the command" "$cask" 'binary "#{appdir}/Stew.app/Contents/MacOS/stew"'
-expect "cask links the zsh completion the app carries" "$cask" 'zsh_completion "#{appdir}/Stew.app/Contents/Resources/completions/_stew"'
-expect "cask runs stew setup" "$cask" 'args:         ["setup"]'
-expect "cask zap keeps the app for Homebrew to remove" "$cask" '"uninstall", "--keep-app"'
+expect "cask installs with stew's own installer" "$cask" '"_cask-install", "--app-dir", "#{Dir.home}/Applications"'
+[[ "$cask" != *'app "Stew.app"'* ]] && pass "cask has no app stanza, which needs sudo" || fail "cask has no app stanza, which needs sudo" "$cask"
+expect "cask links the command from ~/Applications" "$cask" 'binary "#{Dir.home}/Applications/Stew.app/Contents/MacOS/stew"'
+expect "cask links the zsh completion the app carries" "$cask" 'zsh_completion "#{Dir.home}/Applications/Stew.app/Contents/Resources/completions/_stew"'
+[[ "$cask" != *"postflight"* && "$cask" != *"preflight"* ]] && pass "cask has no flight blocks, which Homebrew deprecated" || fail "cask has no flight blocks, which Homebrew deprecated" "$cask"
+expect "cask uninstall removes the app" "$cask" '"_cask-uninstall", "--app-dir"'
+expect "cask zap keeps the app for the uninstall script" "$cask" '"uninstall", "--keep-app"'
 [[ "$cask" != *"@"[A-Z]*"@"* ]] && pass "cask has no placeholders left" || fail "cask has no placeholders left" "$cask"
 for completion in _stew stew.fish stew; do
-  [[ -f "$cask_app/Contents/Resources/completions/$completion" ]] || fail "the app carries $completion" "$(ls "$cask_app/Contents/Resources/completions")"
+  [[ -f "$caskroom_app/Contents/Resources/completions/$completion" ]] || fail "the app carries $completion" "$(ls "$caskroom_app/Contents/Resources/completions")"
 done
 if command -v ruby > /dev/null; then
   ruby -c "$CASK" > /dev/null 2>&1 && pass "cask is valid Ruby" || fail "cask is valid Ruby" "$(ruby -c "$CASK" 2>&1)"

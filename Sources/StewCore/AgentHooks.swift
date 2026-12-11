@@ -170,6 +170,85 @@ public enum HookFile {
         return try self.data(from: object)
     }
 
+    /// Every stew that this file's hooks call: the `<path> hook ` part of each command
+    /// whose path names a file called `stew`, in the order they first appear.
+    public static func stewExecutables(in data: Data?) -> [String] {
+        guard let object = try? object(from: data), let hooks = object["hooks"] as? [String: Any] else { return [] }
+        var found: [String] = []
+        for event in hooks.keys.sorted() {
+            for entry in hooks[event] as? [[String: Any]] ?? [] {
+                for handler in entry["hooks"] as? [[String: Any]] ?? [] {
+                    guard let command = handler["command"] as? String,
+                          let range = command.range(of: " hook ") else { continue }
+                    let executable = String(command[..<range.lowerBound])
+                    guard executable.hasPrefix("/"), (executable as NSString).lastPathComponent == "stew",
+                          !found.contains(executable) else { continue }
+                    found.append(executable)
+                }
+            }
+        }
+        return found
+    }
+
+    /// The stews that hooks call and that no longer stand for this install: one that is
+    /// gone, or the tool of another copy of Stew.app, such as the one an earlier install
+    /// left in /Applications. Hooks that already call `current`, or a path that leads to
+    /// the same file, stay. `resolve` follows symbolic links and returns nil when nothing
+    /// is there.
+    public static func staleExecutables(in data: Data?, current: String, resolve: (String) -> String?) -> [String] {
+        let currentTool = resolve(current)
+        return stewExecutables(in: data).filter { executable in
+            guard executable != current else { return false }
+            guard let resolved = resolve(executable) else { return true }
+            if resolved == currentTool { return false }
+            return AppVersion.appBundle(forExecutable: resolved) != nil
+        }
+    }
+
+    /// The file with the hooks that call `oldExecutable` calling `executable` instead,
+    /// everything else about them kept. A hook whose new command is already in the same
+    /// event goes, so nothing runs twice. Nil when no hook calls `oldExecutable`: the file
+    /// then stays untouched.
+    public static func retargeting(from oldExecutable: String, to executable: String, in data: Data?) throws -> Data? {
+        var object = try object(from: data)
+        guard var hooks = object["hooks"] as? [String: Any] else { return nil }
+        let oldPrefix = oldExecutable + " hook "
+        var changed = false
+        for event in hooks.keys.sorted() {
+            guard let list = hooks[event] as? [[String: Any]] else { continue }
+            var commands = Set(list.flatMap { entry in
+                (entry["hooks"] as? [[String: Any]] ?? []).compactMap { $0["command"] as? String }
+            })
+            var kept: [[String: Any]] = []
+            for var entry in list {
+                guard let handlers = entry["hooks"] as? [[String: Any]] else {
+                    kept.append(entry)
+                    continue
+                }
+                var newHandlers: [[String: Any]] = []
+                for var handler in handlers {
+                    guard let command = handler["command"] as? String, command.hasPrefix(oldPrefix) else {
+                        newHandlers.append(handler)
+                        continue
+                    }
+                    changed = true
+                    let moved = executable + " hook " + command.dropFirst(oldPrefix.count)
+                    if commands.contains(moved) { continue }
+                    commands.insert(moved)
+                    handler["command"] = moved
+                    newHandlers.append(handler)
+                }
+                if newHandlers.isEmpty && !handlers.isEmpty { continue }
+                entry["hooks"] = newHandlers
+                kept.append(entry)
+            }
+            hooks[event] = kept.isEmpty ? nil : kept
+        }
+        guard changed else { return nil }
+        object["hooks"] = hooks.isEmpty ? nil : hooks
+        return try self.data(from: object)
+    }
+
     public static func state(of wanted: [StewHook], executable: String, in data: Data?) -> HookInstallState {
         guard let object = try? object(from: data), let hooks = object["hooks"] as? [String: Any] else { return .none }
         let handlers = { (event: String) in

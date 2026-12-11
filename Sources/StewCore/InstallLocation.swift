@@ -1,8 +1,9 @@
 import Foundation
 
 /// Where Stew.app is installed and who manages it. `stew setup` and the updater act on
-/// the copy that is running, wherever it is: `~/Applications` from the install script,
-/// `/Applications` from the Homebrew cask, or any folder the user moved it to.
+/// the copy that is running, wherever it is: `~/Applications` from the install script and
+/// the Homebrew cask, `/Applications` from older versions of the cask, or any folder the
+/// user moved it to.
 public enum InstallLocation {
     /// The token of the cask in the koode/apps tap.
     public static let caskToken = "stew"
@@ -21,7 +22,7 @@ public enum InstallLocation {
     }
 
     /// Homebrew prefixes to look in: HOMEBREW_PREFIX (set by `brew shellenv` and in every
-    /// command brew runs, such as a cask's postflight), then the default prefixes on
+    /// command brew runs, such as a cask's installer), then the default prefixes on
     /// Apple silicon and Intel.
     public static func homebrewPrefixes(environment: [String: String]) -> [String] {
         var prefixes: [String] = []

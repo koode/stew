@@ -26,7 +26,7 @@ A macOS panel that lets Claude Code and Codex ask you for permission, ask you a 
 brew trust --cask koode/apps/stew && brew install --cask koode/apps/stew
 ```
 
-Homebrew loads casks from a tap other than its own only after you trust them, hence `brew trust` first. This installs `/Applications/Stew.app`, links the `stew` command and its shell completion, starts the daemon as the LaunchAgent `nl.koode.stew` and installs the Claude Code skill if `~/.claude` exists and the Codex skill if `~/.codex` exists (the cask runs `stew setup`). stew then updates itself; `brew upgrade` leaves it alone unless you pass `--greedy`. To also ask in stew when Claude Code's auto mode blocks a call, or before Codex asks for approval:
+Homebrew loads casks from a tap other than its own only after you trust them, hence `brew trust` first. This installs `~/Applications/Stew.app` (no admin rights, and no App Management permission for your terminal), links the `stew` command and its shell completion, starts the daemon as the LaunchAgent `nl.koode.stew` and installs the Claude Code skill if `~/.claude` exists and the Codex skill if `~/.codex` exists (the cask runs `stew setup`). stew then updates itself; `brew upgrade` leaves it alone unless you pass `--greedy`. To also ask in stew when Claude Code's auto mode blocks a call, or before Codex asks for approval:
 
 ```bash
 stew hooks install                 # Claude Code
@@ -57,7 +57,7 @@ The script downloads the latest release and checks it before it changes anything
 
 Other options: `--agent claude|codex|all` (with `--with-hooks`), `--no-skill`, `--no-completions`, `--bin-dir DIR`, `--app-dir DIR`. An older install with a plain binary at `~/.local/bin/stew` is replaced in place, and the hooks keep working because they call that path.
 
-Moving to Homebrew later works without uninstalling first: the cask removes the completion files the script wrote, `stew setup` points `~/.local/bin/stew` at the new app (so the hooks keep working) and names the old `~/Applications/Stew.app`, which you can then delete.
+Moving to Homebrew later works without uninstalling first: the cask puts its app in the same `~/Applications/Stew.app`, removes the completion files the script wrote, and keeps `~/.local/bin/stew` pointing at the app, so the hooks keep working.
 
 `stew setup` is the per-user part of both installs, for a Stew.app that is already in place. Run it again after you move the app, or to repair the LaunchAgent: `stew setup [--with-hooks [--agent claude|codex|all]] [--no-skill] [--no-completions] [--bin-dir DIR]`.
 
@@ -428,7 +428,7 @@ stew update            # install it now
 
 A build from source (`./install.sh`) is not signed with Koode's Developer ID, so it never installs updates: `stew update --check` still reports a newer version, and Settings says to rebuild instead.
 
-stew updates the app it runs from, wherever it is: `/Applications/Stew.app` from Homebrew, `~/Applications/Stew.app` from the script. If your user cannot write to that folder (a standard account and `/Applications`), stew reports the new version and tells you to run `brew upgrade --cask stew` instead.
+stew updates the app it runs from, wherever it is: `~/Applications/Stew.app` from Homebrew or the script, or `/Applications/Stew.app` from the Homebrew cask before 0.3.1. If your user cannot write to that folder (a standard account and `/Applications`), stew reports the new version and tells you to run `brew upgrade --cask stew` instead. That upgrade moves the app to `~/Applications`, points hooks that called the old copy at the new one, and removes the old copy.
 
 An update is installed only when the download matches the size and SHA-256 in the release manifest, carries an Ed25519 signature from the stew release key, and the app inside is signed with Koode's Developer ID. Each step is logged to `~/Library/Logs/stew.log`.
 

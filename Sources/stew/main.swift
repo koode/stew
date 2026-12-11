@@ -90,9 +90,10 @@ USAGE
       skill for Claude Code if ~/.claude exists and for Codex if ~/.codex
       exists (in ~/.agents/skills), the stew link in ~/.local/bin and shell
       completion. When Homebrew installed the app, it provides the command and
-      shell completion, so setup adds neither. Safe to run again. Changes an
-      agent's hook file only with --with-hooks: Claude Code's unless --agent
-      names codex or all.
+      shell completion, so setup adds neither. Safe to run again. Adds hooks
+      to an agent's hook file only with --with-hooks: Claude Code's unless
+      --agent names codex or all. Hooks that call a stew which moved or is
+      gone are pointed at this one.
   stew uninstall [--bin-dir DIR] [--app-dir DIR] [--keep-app]
       Remove the hooks, daemon, Stew.app, the stew link, skill, caches and
       stored approvals. Keeps ~/.config/stew. --keep-app leaves Stew.app in
@@ -575,6 +576,16 @@ func runCommand(_ command: String, _ arguments: Arguments) throws {
             print(CompletionScript.script(for: shell), terminator: "")
         case nil: throw UsageError("completions needs fish, zsh, bash, install or uninstall")
         }
+
+    case "_cask-install":
+        // The Homebrew cask's installer, run from the app in its Caskroom.
+        exit(CaskInstall.install(
+            appDirectory: arguments.options["app-dir"] ?? Paths.home + "/Applications",
+            oldApp: arguments.options["old-app"]
+        ))
+
+    case "_cask-uninstall":
+        exit(CaskInstall.uninstall(appDirectory: arguments.options["app-dir"] ?? Paths.home + "/Applications"))
 
     case "_plugin-hooks":
         // Writes plugin/hooks/hooks.json: `swift run stew _plugin-hooks > plugin/hooks/hooks.json`.

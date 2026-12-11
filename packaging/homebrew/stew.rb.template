@@ -5,39 +5,40 @@ cask "stew" do
   url "@URL@"
   name "Stew"
   desc "Floating panel where Claude Code asks for permission without taking focus"
-  homepage "https://stewcli.com"
+  homepage "https://stewcli.com/"
 
   auto_updates true
   depends_on macos: :sonoma
 
-  app "Stew.app"
-  binary "#{appdir}/Stew.app/Contents/MacOS/stew"
-  bash_completion "#{appdir}/Stew.app/Contents/Resources/completions/stew"
-  zsh_completion "#{appdir}/Stew.app/Contents/Resources/completions/_stew"
-  fish_completion "#{appdir}/Stew.app/Contents/Resources/completions/stew.fish"
+  # Stew.app goes to ~/Applications, where the install script puts it, and stew updates
+  # it there itself. Not an `app` stanza: that moves the app into /Applications and runs
+  # `sudo chgrp -R admin` on it, which macOS refuses for an app that has run once unless
+  # the terminal has the App Management permission. The installer copies the unzipped
+  # app into place whole and removes a copy an earlier version of this cask left in the
+  # app folder. Then it runs `stew setup` from the installed app: the LaunchAgent, the
+  # daemon and the Claude Code skill, no hooks (those are opt-in), and no completion
+  # files (Homebrew links the app's own). No sudo.
+  installer script: {
+    executable: "Stew.app/Contents/MacOS/stew",
+    args:       ["_cask-install", "--app-dir", "#{Dir.home}/Applications", "--old-app", "#{appdir}/Stew.app"],
+  }
+  binary "#{Dir.home}/Applications/Stew.app/Contents/MacOS/stew"
+  bash_completion "#{Dir.home}/Applications/Stew.app/Contents/Resources/completions/stew"
+  zsh_completion "#{Dir.home}/Applications/Stew.app/Contents/Resources/completions/_stew"
+  fish_completion "#{Dir.home}/Applications/Stew.app/Contents/Resources/completions/stew.fish"
 
-  # An install from the script may have written stew's own completion files where
-  # Homebrew links the cask's. They would block those links, so remove them first.
-  preflight do
-    system_command "#{staged_path}/Stew.app/Contents/MacOS/stew",
-                   args:         ["completions", "uninstall"],
-                   must_succeed: false
-  end
-
-  # The LaunchAgent, the daemon and the Claude Code skill. No hooks: those are opt-in.
-  postflight do
-    system_command "#{appdir}/Stew.app/Contents/MacOS/stew",
-                   args:         ["setup"],
-                   print_stdout: true,
-                   must_succeed: false
-  end
-
-  # Runs on upgrade too; the new version's postflight sets the LaunchAgent up again.
-  uninstall launchctl: "nl.koode.stew"
+  # Runs on upgrade too; the new version's installer puts the app and the LaunchAgent
+  # back. The scripts run the copy Homebrew keeps in its Caskroom, so they work
+  # whatever happened to the app in ~/Applications.
+  uninstall launchctl: "nl.koode.stew",
+            script:    {
+              executable: "Stew.app/Contents/MacOS/stew",
+              args:       ["_cask-uninstall", "--app-dir", "#{Dir.home}/Applications"],
+            }
 
   zap script: {
-        executable:   "#{appdir}/Stew.app/Contents/MacOS/stew",
-        args:         ["uninstall", "--keep-app", "--app-dir", "#{appdir}"],
+        executable:   "Stew.app/Contents/MacOS/stew",
+        args:         ["uninstall", "--keep-app", "--app-dir", "#{Dir.home}/Applications"],
         must_succeed: false,
       },
       trash:  [
@@ -48,10 +49,15 @@ cask "stew" do
       ]
 
   caveats <<~EOS
+    Stew.app is in ~/Applications and updates itself there.
+
     To ask in stew when Claude Code's auto mode blocks a call, run:
       stew hooks install
 
     `brew uninstall --cask stew` keeps the hooks, the skill and stew's data.
     Run `stew hooks uninstall` first, or uninstall with --zap to remove them too.
+
+    An earlier version of this cask put Stew.app in /Applications. If a copy is still
+    there, stew no longer uses it: drag it to the Trash in Finder.
   EOS
 end

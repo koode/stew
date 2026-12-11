@@ -3,15 +3,22 @@ import StewCore
 
 /// `stew setup`: the per-user part of an install, for a Stew.app that is already in
 /// place, wherever that is. The install script runs it after it puts the app in
-/// `~/Applications`; the Homebrew cask runs it from its postflight for `/Applications`.
+/// `~/Applications`; the Homebrew cask's installer (`stew _cask-install`) runs it after it
+/// put the app in `~/Applications` too.
 /// Safe to run again: each step leaves what is already right as it is.
 ///
 /// When the Homebrew cask installed the app (see `InstallLocation.isHomebrewCask`),
 /// Homebrew links the command and the shell completion scripts itself, so setup adds no
 /// `stew` link and no completion files, and removes the completion files an earlier
-/// install from the script wrote. It touches an agent's hook file (`~/.claude/settings.json`,
-/// `~/.codex/hooks.json`) only with `--with-hooks`, for the agents `--agent` names.
+/// install from the script wrote. It adds hooks to an agent's hook file
+/// (`~/.claude/settings.json`, `~/.codex/hooks.json`) only with `--with-hooks`, for the
+/// agents `--agent` names; without it, it only repoints stew hooks that call a stew which
+/// moved (see `repointHooks`).
 enum Setup {
+    /// Set to 1 by the Homebrew cask's installer (`stew _cask-install`), which runs setup
+    /// before Homebrew links the command, so `isHomebrewCask` cannot see the link yet.
+    static let homebrewCaskEnvironmentKey = "STEW_SETUP_HOMEBREW_CASK"
+
     struct Options {
         var withHooks = false
         /// The agents `withHooks` installs hooks for: Claude Code unless `--agent` says.
@@ -27,9 +34,10 @@ enum Setup {
             return 1
         }
         let tool = InstallLocation.executable(inApp: app)
-        let homebrew = InstallLocation.isHomebrewCask(
+        let environment = ProcessInfo.processInfo.environment
+        let homebrew = environment[homebrewCaskEnvironmentKey] == "1" || InstallLocation.isHomebrewCask(
             app: app,
-            prefixes: InstallLocation.homebrewPrefixes(environment: ProcessInfo.processInfo.environment),
+            prefixes: InstallLocation.homebrewPrefixes(environment: environment),
             directoryExists: directoryExists,
             resolve: resolvedPath
         )
@@ -41,6 +49,7 @@ enum Setup {
         Launchctl.run(["bootout", "\(domain)/\(Paths.launchAgentLabel)"])
 
         linkCommand(tool: tool, binDirectory: options.binDirectory, homebrewProvidesCommand: homebrew, &failures)
+        repointHooks(&failures)
 
         // Before the daemon starts: it opens the setup window when no agent has hooks.
         if options.withHooks {
@@ -121,6 +130,35 @@ enum Setup {
         }
         if let previousApp, homebrewProvidesCommand, fileManager.fileExists(atPath: previousApp) {
             note("The copy at \(previousApp) is no longer used. Remove it with: rm -rf \"\(previousApp)\"")
+        }
+    }
+
+    /// Hooks that call a stew which is gone, or the tool of another copy of Stew.app, call
+    /// this install instead. The Homebrew cask used to put the app in /Applications, and
+    /// hooks installed then call the tool there by its full path; now that the app lives
+    /// in ~/Applications, they would call nothing. Only stew's own hooks change, and only
+    /// their path.
+    private static func repointHooks(_ failures: inout Int) {
+        let executable = Hooks.installedExecutable
+        for agent in CodingAgent.allCases {
+            let path = Hooks.hookFilePath(for: agent)
+            guard let current = FileManager.default.contents(atPath: path) else { continue }
+            let stale = HookFile.staleExecutables(in: current, current: executable, resolve: resolvedPath)
+            guard !stale.isEmpty else { continue }
+            do {
+                var updated = current
+                for oldExecutable in stale {
+                    if let moved = try HookFile.retargeting(from: oldExecutable, to: executable, in: updated) { updated = moved }
+                }
+                try current.write(to: URL(fileURLWithPath: Hooks.backupPath(for: path)))
+                try updated.write(to: URL(fileURLWithPath: path), options: .atomic)
+                step("Pointed the \(agent.productName) hooks in \(path) at \(executable)")
+                for oldExecutable in stale { note("They called \(oldExecutable).") }
+                if agent == .codex { note(Hooks.codexTrustNote) }
+            } catch {
+                print("could not update the \(agent.productName) hooks in \(path): \(error)")
+                failures += 1
+            }
         }
     }
 

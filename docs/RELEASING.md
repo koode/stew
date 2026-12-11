@@ -56,15 +56,17 @@ What the cask does:
 
 | Stanza | What it does |
 |---|---|
-| `app`, `binary`, `*_completion` | Moves Stew.app to `/Applications` (the user's `--appdir`), links `stew` into Homebrew's `bin`, and links the completion scripts the app carries (see below) |
+| `installer script:` | Runs `stew _cask-install` from the app Homebrew unzipped into its Caskroom. It copies that app to `~/Applications/Stew.app` (the folder the install script uses) and swaps it in with two renames, like the updater; removes a copy of stew in `#{appdir}` (`/Applications`), where casks before 0.3.1 put it, or says to drag it to the Trash when it cannot; then runs `stew setup` from the installed app (see below) |
+| `binary`, `*_completion` | Link `stew` into Homebrew's `bin`, and the completion scripts the app carries (see below), from `~/Applications/Stew.app` |
 | `auto_updates true` | stew updates itself, so `brew upgrade` skips it unless `--greedy`, and `brew outdated` still lists it |
 | `depends_on macos: :sonoma` | macOS 14, the same minimum as `LSMinimumSystemVersion` |
-| `preflight` | Runs the new app's `stew completions uninstall`: completion files an earlier install from the script wrote can stand where Homebrew links its own, and Homebrew refuses to overwrite them |
-| `postflight` | Runs `stew setup`: the LaunchAgent, the daemon and the skill. No hooks, no `~/.local/bin` link, no completion files |
-| `uninstall launchctl:` | Stops the daemon and removes the LaunchAgent. Homebrew runs this on `brew upgrade` too; the new version's `postflight` sets it up again |
-| `zap` | Runs `stew uninstall --keep-app` (hooks, skill, stored approvals, iPhone pairings), then trashes `~/.config/stew`, the support folder, the caches and the log |
+| (no `postflight`) | Homebrew has deprecated `postflight` blocks, so the installer runs `stew setup` itself: the LaunchAgent, the daemon and the skill; it removes the completion files an install from the script wrote, which would block the completion links, and points stew hooks that call a copy of stew that moved or is gone (such as `/Applications/Stew.app/Contents/MacOS/stew`) at this one. No hooks of its own, no `~/.local/bin` link, no completion files |
+| `uninstall launchctl:`, `script:` | Stops the daemon and removes the LaunchAgent, then runs `stew _cask-uninstall` from the Caskroom copy, which removes `~/Applications/Stew.app` and the `.Stew.app.*` and `.stew-update` folders next to it. Homebrew runs this on `brew upgrade` too; the new version's installer puts everything back |
+| `zap` | Runs `stew uninstall --keep-app` from the Caskroom copy (hooks, skill, stored approvals, iPhone pairings), then trashes `~/.config/stew`, the support folder, the caches and the log |
 
-`stew setup` knows a cask install by two things together: a `Caskroom/stew` folder under a Homebrew prefix (`HOMEBREW_PREFIX`, `/opt/homebrew`, `/usr/local`), and that prefix's `bin/stew` link leading to the running app's tool. The link is what Homebrew provides in place of `~/.local/bin/stew`, so it is also the reason setup adds no link and no completion files.
+Why not an `app` stanza: Homebrew moves the app into `/Applications` and runs `sudo chgrp -R admin` on it. macOS refuses to change the files of an app that has run once (the cask runs the unzipped app before that) unless the terminal has the App Management permission (System Settings › Privacy & Security › App Management), so the install failed with "Operation not permitted" in a terminal without it. The installer stanza needs no sudo and never changes a file inside an app: a new version is a fresh copy moved into place whole, and an old one is removed whole, which macOS allows without that permission. The scripts run the copy in the Caskroom, which Homebrew keeps until the cask is uninstalled, so they work whatever happened to the app in `~/Applications`.
+
+Homebrew links the command only after the installer, so `stew _cask-install` runs setup with `STEW_SETUP_HOMEBREW_CASK=1`. Run on its own later, `stew setup` knows a cask install by two things together: a `Caskroom/stew` folder under a Homebrew prefix (`HOMEBREW_PREFIX`, `/opt/homebrew`, `/usr/local`), and that prefix's `bin/stew` link leading to the running app's tool. The link is what Homebrew provides in place of `~/.local/bin/stew`, so it is also the reason setup adds no link and no completion files.
 
 ## How updates work
 
@@ -72,7 +74,7 @@ What the cask does:
 - "Check now" in Settings only checks; "Install now" next to the result installs. Only an app signed with the Koode Developer ID installs updates at all; a build from source checks and reports, and Settings tells the user to rebuild.
 - A newer version wins; for the same version, the higher build wins. A release whose `minimumMacOS` is newer than the Mac's is skipped.
 - The zip must match the size and SHA-256 in `latest.json` and carry a valid Ed25519 signature from the release key. The unzipped app must be `nl.koode.stew` with the version and build from the manifest, and pass `codesign --verify --deep --strict` with a Developer ID from team PXD36584ME.
-- The updater replaces the app it runs from: `~/Applications/Stew.app` from the script, `/Applications/Stew.app` from the cask, or wherever the user moved it. It never puts a second copy in `~/Applications`. If this user cannot write to the app's folder, the update is reported as available (exit 10) with what to do instead: `brew upgrade --cask stew` for a cask install, otherwise the folder it cannot write to. Settings shows the same and hides Install now.
+- The updater replaces the app it runs from: `~/Applications/Stew.app` from the script or the cask, `/Applications/Stew.app` from a cask before 0.3.1, or wherever the user moved it. It never puts a second copy in `~/Applications`. If this user cannot write to the app's folder, the update is reported as available (exit 10) with what to do instead: `brew upgrade --cask stew` for a cask install, otherwise the folder it cannot write to. Settings shows the same and hides Install now.
 - The download and unzip happen in `.stew-update` next to the app (`~/Applications/.stew-update` for the script's install). The app is swapped only while no request is open in the panel: the installed app moves to `.stew-update/backup`, the new one moves in, and the backup moves back if that fails. Then `launchctl kickstart -k` restarts the daemon on the new binary, and the new daemon removes `.stew-update`.
 - Every step is logged to `~/Library/Logs/stew.log` with the prefix `update:`.
 
@@ -92,14 +94,13 @@ Version folders never change, so the previous zip is still published. Point `lat
 
 ## Shell completion in a Homebrew cask
 
-A cask never runs `stew`, so it cannot call `stew completions install`. Instead, `scripts/build-app.sh` puts the generated scripts in the app, in `Contents/Resources/completions` (`_stew`, `stew.fish` and `stew` for bash), and the cask links them with its completion stanzas, the way the Docker cask does:
+The cask does not call `stew completions install`, which writes files Homebrew does not know about. Instead, `scripts/build-app.sh` puts the generated scripts in the app, in `Contents/Resources/completions` (`_stew`, `stew.fish` and `stew` for bash), and the cask links them with its completion stanzas, the way the Docker cask does:
 
 ```ruby
-app "Stew.app"
-binary "#{appdir}/Stew.app/Contents/MacOS/stew"
-zsh_completion "#{appdir}/Stew.app/Contents/Resources/completions/_stew"
-fish_completion "#{appdir}/Stew.app/Contents/Resources/completions/stew.fish"
-bash_completion "#{appdir}/Stew.app/Contents/Resources/completions/stew"
+binary "#{Dir.home}/Applications/Stew.app/Contents/MacOS/stew"
+zsh_completion "#{Dir.home}/Applications/Stew.app/Contents/Resources/completions/_stew"
+fish_completion "#{Dir.home}/Applications/Stew.app/Contents/Resources/completions/stew.fish"
+bash_completion "#{Dir.home}/Applications/Stew.app/Contents/Resources/completions/stew"
 ```
 
-Homebrew links them into its `share/zsh/site-functions`, `share/fish/vendor_completions.d` and `etc/bash_completion.d`, which zsh (through `brew shellenv`) and fish load, and removes the links on `brew uninstall`. The links point into the app, so a new version of the app brings its own scripts. Do not run `stew completions install` from a `postflight`: it writes copies into the user's home that `brew uninstall` would leave behind. For the same reason, `stew setup` writes no completion files for a cask install.
+Homebrew links them into its `share/zsh/site-functions`, `share/fish/vendor_completions.d` and `etc/bash_completion.d`, which zsh (through `brew shellenv`) and fish load, and removes the links on `brew uninstall`. The links point into the app, so a new version of the app brings its own scripts. Do not run `stew completions install` from the cask: it writes copies into the user's home that `brew uninstall` would leave behind. For the same reason, `stew setup` writes no completion files for a cask install.

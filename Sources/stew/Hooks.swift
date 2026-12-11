@@ -513,13 +513,20 @@ enum Hooks {
         }
     }
 
-    static func uninstall(agent: CodingAgent = .claudeCode) throws {
+    /// Removes stew's hooks that call `installedExecutable`, and those that call any of
+    /// `alsoCalling`, for an uninstall run by another copy of stew than the hooks call.
+    static func uninstall(agent: CodingAgent = .claudeCode, alsoCalling: [String] = []) throws {
         let path = hookFilePath(for: agent)
         let current = FileManager.default.contents(atPath: path)
         let events = Array(Set(agent.stewHooks(waitTimeout: deniedTimeout).map(\.event)))
-        let removed = agent == .claudeCode
-            ? try ClaudeSettings.removingHooks(executable: installedExecutable, from: current)
-            : try HookFile.removing(events: events, executable: installedExecutable, from: current)
+        var removed: Data?
+        for executable in [installedExecutable] + alsoCalling.filter({ $0 != installedExecutable }) {
+            let from = removed ?? current
+            let next = agent == .claudeCode
+                ? try ClaudeSettings.removingHooks(executable: executable, from: from)
+                : try HookFile.removing(events: events, executable: executable, from: from)
+            if let next { removed = next }
+        }
         guard let updated = removed else {
             print("no stew hooks in \(path)")
             return
