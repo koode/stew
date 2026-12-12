@@ -301,6 +301,8 @@ enum Hooks {
             let hookLimit = Double(deniedTimeout - 20)
             let request: StewRequest
             switch agent {
+            case .claudeCode where call.toolName == "AskUserQuestion":
+                questionBesideTerminal(call: call, session: session, hookLimit: hookLimit)
             case .claudeCode:
                 let permission = PermissionRequest(
                     action: call.blockedAction,
@@ -332,6 +334,38 @@ enum Hooks {
             }
         } catch {
             Log.append("hook permission: \(error)")
+        }
+        exit(0)
+    }
+
+    /// PermissionRequest for AskUserQuestion: Claude Code shows the question in the
+    /// terminal, so stew shows the same question next to it, not the tool's input as a
+    /// permission. An answer in stew goes back as the tool's input; an answer in the
+    /// terminal takes the question off the panel. A timeout or a closed question prints
+    /// nothing, so the terminal keeps asking.
+    static func questionBesideTerminal(call: HookCall, session: SessionInfo, hookLimit: Double) -> Never {
+        let (config, _) = loadConfig()
+        guard QuestionRouting.showsBesideTerminal(mode: config.routeQuestions) else { exit(0) }
+        do {
+            let questionSet = try JSONDecoder().decode(QuestionSet.self, from: Data(call.key.utf8))
+            try questionSet.validate()
+            let request = StewRequest(
+                session: session, prompt: .question(questionSet), maxWait: hookLimit,
+                origin: RequestOrigin(agentID: call.agentID, agentAsksOnTimeout: true)
+            )
+            let response = sendUnlessSettled(request, call: call)
+            switch response.status {
+            case .answered:
+                if let output = HookOutput.permissionRequestAnsweringQuestions(inputJSON: call.key, answers: response.answers ?? [:]) {
+                    print(output)
+                }
+            case .error:
+                Log.append("hook permission: \(response.error ?? "error"); the question stays in the terminal")
+            default:
+                break
+            }
+        } catch {
+            Log.append("hook permission: AskUserQuestion input: \(error)")
         }
         exit(0)
     }

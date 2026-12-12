@@ -1120,6 +1120,39 @@ claude_transcript tool_result toolu_perm2 "$RMDIR"
 wait $hook
 expect "claude permission: an answer in the terminal leaves no output" "[$(cat "$WORK/out")]" "[]"
 expect "claude permission: an answer in the terminal closes the panel" "$(control state)" "items=0 "
+# AskUserQuestion in the terminal reaches PermissionRequest too: stew shows the question
+# itself, not the tool input as a permission, and the first answer counts.
+claude_question_permission() {
+  python3 -c 'import json,sys;print(json.dumps({"session_id":"claude-perm","transcript_path":sys.argv[1],"cwd":sys.argv[2],"permission_mode":"default","hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which color?","header":"Color","multiSelect":False,"options":[{"label":"Red","description":""},{"label":"Blue","description":""}]}]},"permission_suggestions":[]}))' "$CLAUDE_TRANSCRIPT" "$PROJ" \
+    | "$STEW" hook permission
+}
+claude_question_transcript() { # tool_use|tool_result, id
+  python3 -c '
+import json,sys
+kind,id=sys.argv[1:3]
+part={"type":"tool_use","id":id,"name":"AskUserQuestion","input":{"questions":[{"question":"Which color?","header":"Color","multiSelect":False,"options":[{"label":"Red","description":""},{"label":"Blue","description":""}]}]}} if kind=="tool_use" else {"type":"tool_result","tool_use_id":id,"content":"User has answered your questions."}
+print(json.dumps({"type":"assistant" if kind=="tool_use" else "user","message":{"content":[part]}}))' "$1" "$2" >> "$CLAUDE_TRANSCRIPT"
+}
+claude_question_transcript tool_use toolu_question1
+claude_question_permission > "$WORK/out" & hook=$!
+wait_items 1
+expect "claude question prompt: shows as a question" "$(control state)" "kind=question"
+control choose 2 > /dev/null
+wait $hook
+expect "claude question prompt: the answer allows the call" "$(cat "$WORK/out")" '"decision":{"behavior":"allow","updatedInput":{'
+expect "claude question prompt: the answer goes back as updatedInput" "$(cat "$WORK/out")" '"answers":{"Which color?":"Blue"}'
+claude_question_transcript tool_result toolu_question1
+claude_question_transcript tool_use toolu_question2
+claude_question_permission > "$WORK/out" & hook=$!
+wait_items 1
+claude_question_transcript tool_result toolu_question2
+wait $hook
+expect "claude question prompt: an answer in the terminal leaves no output" "[$(cat "$WORK/out")]" "[]"
+expect "claude question prompt: an answer in the terminal closes the panel" "$(control state)" "items=0 "
+set_config ',"routeQuestions":"never","responseTimeout":600'
+expect "claude question prompt: never keeps stew out of it" "[$(claude_question_permission)]" "[]"
+expect "claude question prompt: nothing shown with never" "$(control state)" "items=0 "
+set_config ',"responseTimeout":600'
 claude_permission "rm -rf build" default > "$WORK/out" & hook=$!
 wait_items 1
 clock=$(clock_seconds)

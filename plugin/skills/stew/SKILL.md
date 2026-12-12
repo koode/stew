@@ -11,7 +11,7 @@ The user answers with Command shortcuts (⌘↩ approve, ⌘D deny, ⌘1-⌘4 op
 
 ## When to use it
 
-- A decision blocks you: in Claude Code, ask with the normal AskUserQuestion tool. With stew's hooks installed, it shows in stew whenever nobody is at the terminal (background and remote sessions), and the answer comes back as usual. Use `stew ask` when AskUserQuestion is not available to you, as in Codex.
+- A decision blocks you: in Claude Code, ask with the normal AskUserQuestion tool. With stew's hooks installed, it shows in stew too (only in stew when nobody is at the terminal, as in background and remote sessions), and the answer comes back as usual. Use `stew ask` when AskUserQuestion is not available to you, as in Codex.
 - You need permission for something outside your tools' own prompts: `stew permit`.
 - You need one free-text value from the user that you cannot choose from a list: a domain, a name, a verification code, a password or token: `stew input`. See below. Use `ask` when the answer is one of a few choices, and `needs` when the user must do something (log in, buy, approve) rather than tell you something.
 - Long work finished, failed or needs attention: `stew notify`.

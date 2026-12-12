@@ -371,19 +371,46 @@ public enum QuestionRouting {
         default: return false
         }
     }
+
+    /// A question that stays in the terminal (an attended session, or a hook that could
+    /// not reach stew) reaches Claude Code's PermissionRequest hook too. stew then shows it
+    /// next to the terminal's own prompt, and the first answer counts, unless the user
+    /// keeps every question in the terminal.
+    public static func showsBesideTerminal(mode: String) -> Bool {
+        mode == unattended || mode == always
+    }
 }
 
 /// JSON a hook prints on stdout.
 public enum HookOutput {
-    /// Answers AskUserQuestion: the original input with an `answers` object added.
+    /// Answers AskUserQuestion from PreToolUse: the original input with an `answers`
+    /// object added.
     public static func answeringQuestions(inputJSON: String, answers: [String: String]) -> String? {
-        guard var input = try? JSONSerialization.jsonObject(with: Data(inputJSON.utf8)) as? [String: Any] else { return nil }
-        input["answers"] = answers
-        let output: [String: Any] = ["hookSpecificOutput": [
+        guard let input = answeredInput(inputJSON: inputJSON, answers: answers) else { return nil }
+        return encode(["hookSpecificOutput": [
             "hookEventName": "PreToolUse",
             "permissionDecision": "allow",
             "updatedInput": input,
-        ]]
+        ]])
+    }
+
+    /// Answers AskUserQuestion from Claude Code's PermissionRequest hook, the same way.
+    /// Claude Code only: Codex fails closed on `updatedInput`.
+    public static func permissionRequestAnsweringQuestions(inputJSON: String, answers: [String: String]) -> String? {
+        guard let input = answeredInput(inputJSON: inputJSON, answers: answers) else { return nil }
+        return encode(["hookSpecificOutput": [
+            "hookEventName": "PermissionRequest",
+            "decision": ["behavior": "allow", "updatedInput": input],
+        ]])
+    }
+
+    private static func answeredInput(inputJSON: String, answers: [String: String]) -> [String: Any]? {
+        guard var input = try? JSONSerialization.jsonObject(with: Data(inputJSON.utf8)) as? [String: Any] else { return nil }
+        input["answers"] = answers
+        return input
+    }
+
+    private static func encode(_ output: [String: Any]) -> String? {
         guard let data = try? JSONSerialization.data(withJSONObject: output, options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
         return String(decoding: data, as: UTF8.self)
     }

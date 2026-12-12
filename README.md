@@ -173,9 +173,9 @@ When Codex runs `stew` from its sandbox, the sandbox may keep it from reaching s
 
 ### Questions in stew
 
-Claude Code's own question tool (AskUserQuestion) can show in stew too, through a third hook. By default this happens only in **unattended** sessions: background jobs and remote sessions, where nobody is at the terminal to answer. A session you are typing in keeps asking in the terminal. Change it in `stew settings` → Agents → Questions, or with `"routeQuestions"` in the config: `"unattended"`, `"always"` or `"never"`.
+Claude Code's own question tool (AskUserQuestion) shows in stew too, with its options. By default, **unattended** sessions (background jobs and remote sessions, where nobody is at the terminal) ask only in stew. A session you are typing in asks in the terminal and shows the same question in stew; the first answer counts, as for a permission prompt. Change it in `stew settings` → Agents → Questions, or with `"routeQuestions"` in the config: `"unattended"`, `"always"` (only in stew, also for a session you type in) or `"never"` (only in the terminal).
 
-The answer goes back to Claude as if you had answered in the terminal. If the time to answer runs out, or you close the question, Claude is told so and continues with a safe choice. If stew is not running, the terminal asks as usual.
+The answer goes back to Claude as if you had answered in the terminal. If the time to answer runs out, or you close the question, Claude is told so and continues with a safe choice; when the terminal shows the question too, it keeps asking there instead. If stew is not running, the terminal asks as usual.
 
 ### Needs you: things only you can do
 

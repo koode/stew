@@ -845,7 +845,7 @@ struct AgentsSettingsTab: View {
                     FormRow(label: "Hooks", hint: "Blocked calls, terminal prompts, questions and needs come to stew; an approved blocked call is retried once. Changes ~/.claude/settings.json, after a backup.") {
                         hookControls(.claudeCode, state: model.hookState)
                     }
-                    FormRow(label: "Questions", hint: "Where AskUserQuestion questions appear. Unattended means background and remote sessions; a session you type in asks in the terminal.") {
+                    FormRow(label: "Questions", hint: "Where AskUserQuestion questions appear. Unattended means background and remote sessions ask only in stew; a session you type in asks in the terminal and in stew, and the first answer counts.") {
                         routingPicker("Questions", Binding(
                             get: { model.config.routeQuestions },
                             set: { value in model.update { $0.routeQuestions = value } }

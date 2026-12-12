@@ -808,6 +808,26 @@ private func sampleQuestions(multiSecond: Bool = false) -> [Question] {
         #expect((updated["questions"] as? [[String: Any]])?.count == 1)
     }
 
+    @Test func permissionRequestAnswerEchoesInputAndAddsAnswers() throws {
+        let input = #"{"questions":[{"header":"Color","multiSelect":false,"options":[{"description":"","label":"Red"},{"description":"","label":"Blue"}],"question":"Which color?"}]}"#
+        let output = try #require(HookOutput.permissionRequestAnsweringQuestions(inputJSON: input, answers: ["Which color?": "Red"]))
+        let object = try JSONSerialization.jsonObject(with: Data(output.utf8)) as! [String: Any]
+        let specific = object["hookSpecificOutput"] as! [String: Any]
+        #expect(specific["hookEventName"] as? String == "PermissionRequest")
+        let decision = specific["decision"] as! [String: Any]
+        #expect(decision["behavior"] as? String == "allow")
+        let updated = decision["updatedInput"] as! [String: Any]
+        #expect(updated["answers"] as? [String: String] == ["Which color?": "Red"])
+        #expect((updated["questions"] as? [[String: Any]])?.count == 1)
+    }
+
+    @Test func questionsShowBesideTheTerminalUnlessKeptThere() {
+        #expect(QuestionRouting.showsBesideTerminal(mode: QuestionRouting.unattended))
+        #expect(QuestionRouting.showsBesideTerminal(mode: QuestionRouting.always))
+        #expect(!QuestionRouting.showsBesideTerminal(mode: QuestionRouting.never))
+        #expect(!QuestionRouting.showsBesideTerminal(mode: "something else"))
+    }
+
     @Test func installAddsQuestionHookWithLongTimeout() throws {
         let installed = try ClaudeSettings.installingHooks(executable: "/u/stew", deniedTimeout: 1800, into: nil)
         let hooks = (try JSONSerialization.jsonObject(with: installed) as! [String: Any])["hooks"] as! [String: Any]
