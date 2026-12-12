@@ -160,6 +160,8 @@ mkdir -p "$build_dir" "$dist_dir"
 scripts/build-app.sh --binary "$binary" --out "$build_dir" --version "$version" --build "$build_number" > /dev/null
 app="$build_dir/Stew.app"
 stew="$app/Contents/MacOS/stew"
+# Without Xcode's actool, macOS 26 and later would crop the older icon.
+[[ -f "$app/Contents/Resources/Assets.car" ]] || fail "Stew.app has no Assets.car icon: install Xcode, so build-app.sh finds actool"
 
 if [[ "$mode" == "release" ]]; then
   step "Signing with \"$sign_identity\" (hardened runtime, timestamp)"

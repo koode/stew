@@ -44,6 +44,22 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/stew"
 chmod 755 "$app/Contents/MacOS/stew"
 cp "$project_root/Resources/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
+# macOS 26 and later crop an .icns-only icon into their own rounded shape, which cuts
+# the tile's dark edge and shadow. With Xcode's actool, the app also gets the icon in
+# the current format (Assets.car), which those versions use as is; older versions keep
+# the .icns above.
+icon_name=""
+if actool="$(xcrun --find actool 2>/dev/null)"; then
+  icon_build="$(mktemp -d)"
+  "$actool" "$project_root/Resources/AppIcon.icon" --compile "$icon_build" --app-icon AppIcon \
+    --platform macosx --minimum-deployment-target 14.0 \
+    --output-partial-info-plist "$icon_build/partial.plist" > /dev/null || fail "actool could not compile Resources/AppIcon.icon"
+  cp "$icon_build/Assets.car" "$app/Contents/Resources/Assets.car"
+  rm -rf "$icon_build"
+  icon_name="<key>CFBundleIconName</key><string>AppIcon</string>"
+else
+  echo "build-app: no actool (Xcode); macOS 26 and later show the older icon" >&2
+fi
 # The heading font of stewcli.com, with its license (SIL Open Font License).
 mkdir -p "$app/Contents/Resources/Fonts"
 cp "$project_root/Resources/Fonts/BricolageGrotesque.ttf" "$project_root/Resources/Fonts/OFL.txt" "$app/Contents/Resources/Fonts/"
@@ -72,6 +88,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleExecutable</key><string>stew</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  $icon_name
   <key>CFBundleIdentifier</key><string>nl.koode.stew</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>Stew</string>

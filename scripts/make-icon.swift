@@ -1,17 +1,21 @@
 // Draws the stew app icon (the steaming pot from stewcli.com on a paprika tile) and
-// writes it as an .icns file for the Mac app or as a 1024 px PNG for the iPhone app.
+// writes it as an .icns file or an Icon Composer .icon for the Mac app, or as a 1024 px
+// PNG for the iPhone app.
 //
 //   swift scripts/make-icon.swift Resources/AppIcon.icns
+//   swift scripts/make-icon.swift Resources/AppIcon.icon   (scripts/build-app.sh compiles it)
 //   swift scripts/make-icon.swift AppIcon.png   (into the iPhone app's AppIcon.appiconset)
 //
-// The Mac icon is a tile on the macOS icon grid with the site's dark edge and hard
-// shadow. The iPhone icon fills the whole square, because iOS rounds the corners.
+// The .icns is a tile on the macOS icon grid with the site's dark edge and hard shadow,
+// for macOS 15 and earlier. macOS 26 and later round icons themselves and crop an .icns
+// into that shape, so the .icon holds only the pot on a paprika fill. The iPhone icon
+// fills the whole square, because iOS rounds the corners.
 // Rerun it after changing the drawing; commit the files it writes.
 import AppKit
 
 let arguments = CommandLine.arguments
-guard arguments.count == 2, ["icns", "png"].contains(URL(fileURLWithPath: arguments[1]).pathExtension) else {
-    FileHandle.standardError.write(Data("usage: swift scripts/make-icon.swift OUTPUT.icns|OUTPUT.png\n".utf8))
+guard arguments.count == 2, ["icns", "icon", "png"].contains(URL(fileURLWithPath: arguments[1]).pathExtension) else {
+    FileHandle.standardError.write(Data("usage: swift scripts/make-icon.swift OUTPUT.icns|OUTPUT.icon|OUTPUT.png\n".utf8))
     exit(64)
 }
 let output = URL(fileURLWithPath: arguments[1])
@@ -100,6 +104,54 @@ func render(pixels: Int, opaque: Bool, draw: () -> Void) -> NSBitmapImageRep {
     draw()
     NSGraphicsContext.restoreGraphicsState()
     return NSBitmapImageRep(cgImage: context.makeImage()!)
+}
+
+/// The pot alone on a clear 1024 px canvas: the one layer of the macOS 26 icon, which the
+/// system puts on the paprika fill and rounds itself.
+func drawPotLayer() {
+    let potSide: CGFloat = 700
+    drawPot(in: NSRect(x: 512 - potSide / 2, y: 512 - potSide / 2, width: potSide, height: potSide))
+}
+
+if output.pathExtension == "icon" {
+    let assets = output.appendingPathComponent("Assets")
+    try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+    try render(pixels: 1024, opaque: false, draw: drawPotLayer).representation(using: .png, properties: [:])!
+        .write(to: assets.appendingPathComponent("pot.png"))
+    let manifest = """
+    {
+      "fill" : {
+        "solid" : "srgb:0.89412,0.34118,0.18039,1.00000"
+      },
+      "groups" : [
+        {
+          "layers" : [
+            {
+              "image-name" : "pot.png",
+              "name" : "pot"
+            }
+          ],
+          "shadow" : {
+            "kind" : "neutral",
+            "opacity" : 0.5
+          },
+          "translucency" : {
+            "enabled" : false,
+            "value" : 0.5
+          }
+        }
+      ],
+      "supported-platforms" : {
+        "squares" : [
+          "macOS"
+        ]
+      }
+    }
+
+    """
+    try Data(manifest.utf8).write(to: output.appendingPathComponent("icon.json"))
+    print("wrote \(output.path)")
+    exit(0)
 }
 
 if output.pathExtension == "png" {
