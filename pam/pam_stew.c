@@ -1,0 +1,297 @@
+// pam_stew.so: approve a sudo command in stew's panel with Touch ID or the password.
+//
+// sudo loads this module as root, first in /etc/pam.d/sudo_local:
+//
+//     auth       sufficient     /usr/local/lib/pam/pam_stew.so
+//
+// It takes no arguments and reads no environment variable: everything it trusts is a fixed
+// path owned by root, or comes from the kernel.
+//
+// For each authentication it reads sudo's own argv from the kernel, builds a challenge with a
+// fresh random nonce (stew_sudo.c), and sends it to the user's stew daemon on the user's
+// socket, connecting as the user. stew shows the command and signs the exact challenge with
+// its Secure Enclave key after a Touch ID or password match. The module then checks the nonce
+// and the signature against /etc/stew/sudo-devices/USER.
+//
+// Results:
+//   valid signature by a device the trust file allows      PAM_SUCCESS
+//   no trust file, stew not running, no answer, dismissed  PAM_IGNORE: the next lines run
+//   denied in stew                                         PAM_AUTH_ERR
+//   anything malformed or a signature that does not check  PAM_AUTH_ERR, never success
+//
+// It logs no command text and no signature: stew's own log has the command.
+
+#include "stew_sudo.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <libproc.h>
+#include <limits.h>
+#include <pwd.h>
+#include <security/pam_appl.h>
+#include <security/pam_modules.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/sysctl.h>
+#include <sys/un.h>
+#include <syslog.h>
+#include <time.h>
+#include <unistd.h>
+
+// How long sudo waits for an answer in stew. stew times the request out a little sooner, so
+// the user sees it end there.
+#define STEW_WAIT_SECONDS 180
+#define STEW_DAEMON_MAX_WAIT 170
+
+static const char trust_root[] = "/etc/stew";
+static const char socket_suffix[] = "/Library/Application Support/stew/stew.sock";
+
+static void note(const char *message) {
+    syslog(LOG_AUTHPRIV | LOG_NOTICE, "pam_stew: %s", message);
+}
+
+// Opens /etc/stew/sudo-devices/USER without following links, checking that every folder on the
+// way and the file itself belong to root and only root may write them. 1 with the file read
+// into buffer, 0 when there is no trust file for the user, -1 when one is there but not
+// acceptable.
+static int read_trust_file(const char *user, char *buffer, size_t cap, size_t *length) {
+    int root_fd = open(trust_root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (root_fd < 0) return errno == ENOENT ? 0 : -1;
+    struct stat status;
+    if (fstat(root_fd, &status) != 0 || stew_check_trust_dir_stat(&status) != 0) {
+        close(root_fd);
+        return -1;
+    }
+    int devices_fd = openat(root_fd, "sudo-devices", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    close(root_fd);
+    if (devices_fd < 0) return errno == ENOENT ? 0 : -1;
+    if (fstat(devices_fd, &status) != 0 || stew_check_trust_dir_stat(&status) != 0) {
+        close(devices_fd);
+        return -1;
+    }
+    int file_fd = openat(devices_fd, user, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    close(devices_fd);
+    if (file_fd < 0) return errno == ENOENT ? 0 : -1;
+    if (fstat(file_fd, &status) != 0 || stew_check_trust_file_stat(&status) != 0 || (size_t)status.st_size > cap) {
+        close(file_fd);
+        return -1;
+    }
+    size_t total = 0;
+    while (total < (size_t)status.st_size) {
+        ssize_t count = read(file_fd, buffer + total, (size_t)status.st_size - total);
+        if (count <= 0) {
+            close(file_fd);
+            return -1;
+        }
+        total += (size_t)count;
+    }
+    close(file_fd);
+    *length = total;
+    return 1;
+}
+
+// sudo's own argv, from the kernel. The buffer is allocated; the caller frees it.
+static int read_own_argv(uint8_t **buffer, const char **argv, size_t *argc) {
+    int argmax_mib[2] = {CTL_KERN, KERN_ARGMAX};
+    int argmax = 0;
+    size_t size = sizeof(argmax);
+    if (sysctl(argmax_mib, 2, &argmax, &size, NULL, 0) != 0 || argmax <= 0 || argmax > 4 * 1024 * 1024) return -1;
+    uint8_t *arguments = malloc((size_t)argmax);
+    if (arguments == NULL) return -1;
+    int mib[3] = {CTL_KERN, KERN_PROCARGS2, getpid()};
+    size = (size_t)argmax;
+    if (sysctl(mib, 3, arguments, &size, NULL, 0) != 0 || stew_parse_procargs(arguments, size, argv, STEW_MAX_ARGS, argc) != 0) {
+        free(arguments);
+        return -1;
+    }
+    *buffer = arguments;
+    return 0;
+}
+
+// The processes above sudo, nearest first, up to STEW_MAX_PARENTS, stopping before launchd.
+static size_t read_parents(stew_parent *parents, char names[][STEW_PARENT_NAME_MAX + 1]) {
+    size_t count = 0;
+    pid_t pid = getppid();
+    while (pid > 1 && count < STEW_MAX_PARENTS) {
+        struct kinfo_proc info;
+        size_t size = sizeof(info);
+        int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+        if (sysctl(mib, 4, &info, &size, NULL, 0) != 0 || size != sizeof(info)) break;
+        char path[PROC_PIDPATHINFO_MAXSIZE];
+        const char *name = info.kp_proc.p_comm;
+        if (proc_pidpath(pid, path, sizeof(path)) > 0) {
+            const char *slash = strrchr(path, '/');
+            name = slash != NULL ? slash + 1 : path;
+        }
+        size_t length = strnlen(name, STEW_PARENT_NAME_MAX);
+        // A name that is not valid UTF-8 shows as its pid only.
+        if (!stew_utf8_valid((const uint8_t *)name, length)) {
+            name = "?";
+            length = 1;
+        }
+        memcpy(names[count], name, length);
+        names[count][length] = '\0';
+        parents[count].pid = pid;
+        parents[count].name = names[count];
+        count++;
+        pid = info.kp_eproc.e_ppid;
+    }
+    return count;
+}
+
+// Connects to the user's stew socket with the user's effective ids, so no path in the user's
+// home is ever resolved as root, and checks the daemon on the other end runs as the user.
+static int connect_as_user(const struct passwd *account) {
+    char path[sizeof(((struct sockaddr_un *)0)->sun_path)];
+    int written = snprintf(path, sizeof(path), "%s%s", account->pw_dir, socket_suffix);
+    if (written < 0 || (size_t)written >= sizeof(path) || account->pw_dir[0] != '/') return -1;
+    uid_t saved_uid = geteuid();
+    gid_t saved_gid = getegid();
+    if (setegid(account->pw_gid) != 0) return -1;
+    if (seteuid(account->pw_uid) != 0) {
+        if (setegid(saved_gid) != 0) abort();
+        return -1;
+    }
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    int connected = -1;
+    if (fd >= 0) {
+        fcntl(fd, F_SETFD, FD_CLOEXEC);
+        struct sockaddr_un address;
+        memset(&address, 0, sizeof(address));
+        address.sun_family = AF_UNIX;
+        memcpy(address.sun_path, path, (size_t)written + 1);
+        connected = connect(fd, (struct sockaddr *)&address, sizeof(address));
+    }
+    // Back to root before anything else. sudo cannot go on with the wrong ids, so a failure
+    // here ends the process rather than returning.
+    if (seteuid(saved_uid) != 0 || setegid(saved_gid) != 0) abort();
+    if (fd < 0) return -1;
+    uid_t peer_uid;
+    gid_t peer_gid;
+    if (connected != 0 || getpeereid(fd, &peer_uid, &peer_gid) != 0 || peer_uid != account->pw_uid) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static void tell_user(pam_handle_t *handle) {
+    static char text[] = "Approve this command in stew.";
+    const struct pam_conv *conversation = NULL;
+    if (pam_get_item(handle, PAM_CONV, (const void **)&conversation) != PAM_SUCCESS || conversation == NULL || conversation->conv == NULL) return;
+    struct pam_message message = {.msg_style = PAM_TEXT_INFO, .msg = text};
+    const struct pam_message *messages[1] = {&message};
+    struct pam_response *responses = NULL;
+    if (conversation->conv(1, messages, &responses, conversation->appdata_ptr) == PAM_SUCCESS && responses != NULL) {
+        free(responses[0].resp);
+        free(responses);
+    }
+}
+
+static int authenticate(pam_handle_t *handle, int flags) {
+    const char *user = NULL;
+    if (pam_get_item(handle, PAM_USER, (const void **)&user) != PAM_SUCCESS || !stew_valid_user(user)) return PAM_IGNORE;
+    struct passwd account_storage;
+    struct passwd *account = NULL;
+    char account_buffer[4096];
+    if (getpwnam_r(user, &account_storage, account_buffer, sizeof(account_buffer), &account) != 0 || account == NULL) return PAM_IGNORE;
+    // Only for the user who runs sudo, never for root, and never to approve for someone else.
+    if (account->pw_uid == 0 || getuid() != account->pw_uid) return PAM_IGNORE;
+
+    static char trust_text[STEW_TRUST_MAX];
+    size_t trust_length = 0;
+    int found = read_trust_file(user, trust_text, sizeof(trust_text), &trust_length);
+    if (found == 0) return PAM_IGNORE;
+    static stew_trust trust;
+    if (found < 0 || stew_parse_trust(trust_text, trust_length, &trust) != 0) {
+        note("the trust file is not acceptable");
+        return PAM_AUTH_ERR;
+    }
+
+    uint8_t *arguments = NULL;
+    const char *argv[STEW_MAX_ARGS];
+    size_t argc = 0;
+    // A command the module cannot read whole goes to the next method.
+    if (read_own_argv(&arguments, argv, &argc) != 0) return PAM_IGNORE;
+
+    const char *service = NULL;
+    const char *tty = NULL;
+    if (pam_get_item(handle, PAM_SERVICE, (const void **)&service) != PAM_SUCCESS || service == NULL) service = "";
+    if (pam_get_item(handle, PAM_TTY, (const void **)&tty) != PAM_SUCCESS || tty == NULL) tty = "";
+    char host[256] = "";
+    if (gethostname(host, sizeof(host)) != 0) host[0] = '\0';
+    host[sizeof(host) - 1] = '\0';
+    char cwd[PATH_MAX] = "";
+    if (getcwd(cwd, sizeof(cwd)) == NULL) cwd[0] = '\0';
+    stew_parent parents[STEW_MAX_PARENTS];
+    static char parent_names[STEW_MAX_PARENTS][STEW_PARENT_NAME_MAX + 1];
+    size_t parent_count = read_parents(parents, parent_names);
+
+    uint8_t nonce[STEW_NONCE_LEN];
+    arc4random_buf(nonce, sizeof(nonce));
+    stew_challenge_input input = {
+        .nonce = nonce,
+        .issued_at = (uint64_t)time(NULL),
+        .user = user,
+        .host = host,
+        .service = service,
+        .tty = tty,
+        .cwd = cwd,
+        .argv = argv,
+        .argc = argc,
+        .parents = parents,
+        .parent_count = parent_count,
+    };
+    static uint8_t challenge[STEW_CHALLENGE_MAX];
+    size_t challenge_len = 0;
+    int built = stew_build_challenge(&input, challenge, sizeof(challenge), &challenge_len);
+    free(arguments);
+    // Too long, or text that is not valid UTF-8: stew could not show it in full.
+    if (built != 0) return PAM_IGNORE;
+
+    static char request[STEW_CHALLENGE_MAX * 4 / 3 + 256];
+    long request_len = stew_request_line(challenge, challenge_len, STEW_DAEMON_MAX_WAIT, request, sizeof(request));
+    if (request_len < 0) return PAM_IGNORE;
+
+    int fd = connect_as_user(account);
+    if (fd < 0) return PAM_IGNORE;
+    if ((flags & PAM_SILENT) == 0) tell_user(handle);
+    char reply_text[STEW_REPLY_MAX + 1];
+    long reply_len = stew_exchange(fd, request, (size_t)request_len, reply_text, STEW_REPLY_MAX, STEW_WAIT_SECONDS);
+    close(fd);
+    if (reply_len <= 0) return PAM_IGNORE;
+
+    stew_reply reply;
+    switch (stew_parse_reply(reply_text, (size_t)reply_len, &reply)) {
+    case STEW_REPLY_APPROVED:
+        if (stew_check_approval(&trust, &reply, nonce, challenge, challenge_len) == 0) return PAM_SUCCESS;
+        note("an approval did not verify");
+        return PAM_AUTH_ERR;
+    case STEW_REPLY_DENIED:
+        return PAM_AUTH_ERR;
+    case STEW_REPLY_DISMISSED:
+    case STEW_REPLY_TIMEOUT:
+        return PAM_IGNORE;
+    case STEW_REPLY_MALFORMED:
+        note("stew's reply is malformed");
+        return PAM_AUTH_ERR;
+    }
+    return PAM_AUTH_ERR;
+}
+
+// The only two symbols the module exports; everything else is hidden.
+__attribute__((visibility("default"))) int pam_sm_authenticate(pam_handle_t *handle, int flags, int argc, const char **argv) {
+    (void)argc;
+    (void)argv;
+    return authenticate(handle, flags);
+}
+
+__attribute__((visibility("default"))) int pam_sm_setcred(pam_handle_t *handle, int flags, int argc, const char **argv) {
+    (void)handle;
+    (void)flags;
+    (void)argc;
+    (void)argv;
+    return PAM_IGNORE;
+}

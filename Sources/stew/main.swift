@@ -77,6 +77,17 @@ USAGE
       after you trust them in its /hooks view.
   stew hook denied|pre|question|permission|stop|prompt [--agent claude|codex]
       The hook commands Claude Code and Codex run. Not for direct use.
+  stew sudo status
+      Show whether sudo asks stew. With it on, you approve each sudo command in
+      the stew panel with Touch ID or your password, also when an agent runs
+      sudo without a terminal.
+  stew sudo enable [--dry-run] [--module PATH]
+      Install pam_stew.so as the first method in /etc/pam.d/sudo_local, trust
+      this Mac's stew key, and make sudo ask for every command. It prints each
+      step, then runs them with one sudo. --dry-run prints the steps only.
+      --module installs another pam_stew.so.
+  stew sudo disable [--dry-run]
+      Take out what enable added, after printing each step.
   stew stop          Stop the daemon.
   stew daemon        Run the daemon (the LaunchAgent does this).
   stew version       Print the version and build (also --version).
@@ -142,6 +153,7 @@ struct Arguments {
         case "setup": booleanFlags.union(["with-hooks", "no-skill", "no-completions"])
         case "uninstall": booleanFlags.union(["keep-app"])
         case "pause": booleanFlags.union(["until-back"])
+        case "sudo": booleanFlags.union(["dry-run"])
         default: booleanFlags
         }
     }
@@ -509,6 +521,9 @@ func runCommand(_ command: String, _ arguments: Arguments) throws {
         } else {
             print(Client.sendControl(missedOnly ? "history missed" : "history", startDaemon: true) ?? "could not reach the daemon")
         }
+
+    case "sudo":
+        try SudoCommands.run(arguments)
 
     case "stop":
         print(Client.sendControl("stop") ?? "daemon not running")

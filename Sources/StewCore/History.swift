@@ -177,6 +177,11 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
             detail = input.historyDetail
             secret = input.secret ? true : nil
             text = input.secret ? nil : response?.text
+        case .sudo(let sudo):
+            let permission = sudo.parsed?.asPermission
+            summary = permission?.action ?? "sudo"
+            command = permission?.command.map { CommandText.masked($0) }
+            detail = permission?.reason
         }
         return HistoryEntry(
             id: id, received: received, ended: ended, session: request.session.name, cwd: request.session.cwd,

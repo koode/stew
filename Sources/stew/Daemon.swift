@@ -143,6 +143,7 @@ enum Daemon {
         if !Paths.headless {
             let panel = PanelController(coordinator: coordinator)
             coordinator.onChange = { panel.update() }
+            coordinator.onTouchIDStarted = { panel.takeKeyForTouchID() }
             let confetti = ConfettiController()
             coordinator.onCelebrate = {
                 if let frame = panel.visibleFrame { confetti.burst(around: frame) }

@@ -149,7 +149,7 @@ public struct PauseState: Codable, Equatable, Sendable {
     /// nobody would answer them in time. Notifications and needs items can wait.
     public static func timesOut(_ prompt: Prompt) -> Bool {
         switch prompt {
-        case .permission, .question, .input: true
+        case .permission, .question, .input, .sudo: true
         case .notify, .needs: false
         }
     }
@@ -358,7 +358,7 @@ extension StewRequest {
             ? " If they answer later, stew passes their answer on to you as a late answer, which replaces this timeout."
             : ""
         switch prompt {
-        case .permission, .notify, .needs:
+        case .permission, .notify, .needs, .sudo:
             return "The user paused stew and is away, so nobody saw this request. Treat it as denied and continue another way, or ask again after stew resumes \(resumes).\(late)"
         case .question, .input:
             return "The user paused stew and is away, so nobody saw this request. Continue with a safe choice that does not need this answer, or ask again after stew resumes \(resumes).\(late)"

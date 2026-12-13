@@ -19,6 +19,10 @@ final class SettingsModel: ObservableObject {
     /// `[features] hooks = false` in Codex's config.toml: Codex runs no hooks at all.
     @Published private(set) var codexHooksDisabled = false
     @Published var tab: SettingsTab = .general
+    /// Whether sudo asks stew, read from the system's files.
+    @Published private(set) var sudoStatus = SudoStatus(
+        moduleInstalled: false, moduleCurrent: nil, pamLineInstalled: false, trusted: false, sudoersInstalled: false, keyExists: false
+    )
     /// Missed requests the user has not seen yet, as the menu bar badge counts them: the
     /// sidebar's History row gets a dot.
     @Published var unseenMissed = false
@@ -37,6 +41,12 @@ final class SettingsModel: ObservableObject {
         hookState = Hooks.hookState(for: .claudeCode)
         codexHookState = Hooks.hookState(for: .codex)
         codexHooksDisabled = CodexConfig.hooksDisabled(toml: (try? String(contentsOfFile: Hooks.codexConfigPath, encoding: .utf8)) ?? "")
+        sudoStatus = SudoCommands.status()
+    }
+
+    /// Shows this sudo state without reading the system's files, for `stew snapshot`.
+    func showSudoSample(_ status: SudoStatus) {
+        sudoStatus = status
     }
 
     /// Shows these hook states without reading the agents' files, for `stew snapshot`.
@@ -871,6 +881,7 @@ struct AgentsSettingsTab: View {
                         ), last: "Never")
                     }
                 }
+                SudoSettingsGroup(status: model.sudoStatus)
                 FormGroup(title: "Risk check") {
                     FormRow(label: "Risk check", hint: "Checks stew permit calls and Codex approvals against your Claude Code auto mode rules, or stew's own without Claude Code. Runs on your Claude or ChatGPT plan, never on API billing.") {
                         Toggle("Risk check", isOn: Binding(
@@ -939,5 +950,44 @@ extension NSWindow {
     func moveToPointerDisplay() {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) else { return }
         setFrame(WindowPlacement.frame(frame, opening: screen.visibleFrame), display: false)
+    }
+}
+
+/// sudo approval: whether sudo asks stew, and the command that turns it on or off. Settings
+/// does not change it itself: the command needs sudo, and prints each step first.
+struct SudoSettingsGroup: View {
+    let status: SudoStatus
+
+    var body: some View {
+        FormGroup(title: "sudo") {
+            FormRow(
+                label: "Approve sudo in stew",
+                hint: "sudo shows the command here, and you approve it with Touch ID or your password. Each command asks again. Agents can run sudo without a terminal."
+            ) {
+                switch status.summary {
+                case .on: StatusPill(text: "On", tone: .green)
+                case .outdated: StatusPill(text: "Needs an update", tone: .orange)
+                case .partly: StatusPill(text: "Partly set up", tone: .orange)
+                case .off: StatusPill(text: "Off", tone: nil)
+                }
+            }
+            FormRow(label: status.summary == .on ? "Turn off" : "Turn on", hint: hint) {
+                HStack(spacing: 6) {
+                    Text(verbatim: command)
+                        .font(TypeScale.mono)
+                        .foregroundStyle(Palette.text)
+                        .textSelection(.enabled)
+                    CopyButton(text: command)
+                }
+            }
+        }
+    }
+
+    private var command: String { status.summary == .on ? "stew sudo disable" : "stew sudo enable" }
+
+    private var hint: String {
+        status.summary == .on
+            ? "Run it in Terminal. It takes out what stew sudo enable added, after asking for sudo once."
+            : "Run it in Terminal. It prints each step, then asks for sudo once to install them."
     }
 }

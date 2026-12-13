@@ -57,6 +57,27 @@ print(json.dumps({"id":"00000000-0000-0000-0000-%012d"%int(float(sys.argv[2])),"
 # these keep it, and every hooks test below, off the real ones.
 export STEW_CLAUDE_USER_SETTINGS="$WORK/claude-settings.json" STEW_CODEX_HOME="$WORK/codex"
 
+# sudo approval: the headless daemon signs with a throwaway software key made here, in
+# place of the Secure Enclave key. A SEC1 P-256 key holds the private value at bytes 7..39
+# and the public point in its last 65 bytes.
+SUDO="$WORK/sudo"
+mkdir -p "$SUDO"
+openssl ecparam -name prime256v1 -genkey -noout -outform DER -out "$SUDO/key.der" 2> /dev/null
+openssl ecparam -name prime256v1 -genkey -noout -outform DER -out "$SUDO/other.der" 2> /dev/null
+export STEW_SUDO_TEST_KEY="$(python3 -c 'import base64,sys;print(base64.b64encode(open(sys.argv[1],"rb").read()[7:39]).decode())' "$SUDO/key.der")"
+trust_file() { # key file, output, allowRemote, kind, allowed
+  python3 -c 'import base64,hashlib,json,sys
+public=open(sys.argv[1],"rb").read()[-65:]
+device={"id":hashlib.sha256(public).digest()[:16].hex(),"name":"e2e","kind":sys.argv[4],"publicKey":base64.b64encode(public).decode(),"allowed":sys.argv[5]=="true"}
+json.dump({"version":1,"allowRemote":sys.argv[3]=="true","devices":[device]},open(sys.argv[2],"w"))' "$@"
+}
+trust_file "$SUDO/key.der" "$SUDO/trusted.json" false this-mac true
+trust_file "$SUDO/other.der" "$SUDO/other.json" false this-mac true
+trust_file "$SUDO/key.der" "$SUDO/disallowed.json" false this-mac false
+trust_file "$SUDO/key.der" "$SUDO/remote.json" false iphone true
+xcrun clang -std=c11 -Wall -Werror -I "$ROOT/pam/include" -o "$SUDO/client" \
+  "$ROOT/Tests/e2e/sudo-client.c" "$ROOT/pam/stew_sudo.c" "$ROOT/pam/stew_sudo_socket.c" -framework Security -framework CoreFoundation
+
 "$STEW" daemon 2> "$WORK/daemon.log" &
 DAEMON=$!
 stop_all() {
@@ -1705,6 +1726,36 @@ control press deny > /dev/null; wait $client
 expect "risk: Check with Codex checks a Claude Code request with Codex" "$(cat "$WORK/out")" '"summary":"Codex stub verdict."'
 grep -qxF "gpt-6.1-terra" "$STEW_CODEX_STUB_LOG" && pass "risk: classifier.codexModel picks the model" || fail "risk: classifier.codexModel picks the model" "$(cat "$STEW_CODEX_STUB_LOG")"
 echo '{"classifier":{"enabled":false},"sound":""}' > "$STEW_CONFIG"
+
+# sudo approval, with a stand-in for pam_stew.so built from the module's own code.
+sudo_ask() { # trust file, argv...: the client's verdict lands in $WORK/sudo-out
+  "$SUDO/client" "$STEW_SOCKET" "$@" > "$WORK/sudo-out"
+}
+sudo_ask "$SUDO/trusted.json" sudo -u postgres dropdb billing_staging & client=$!
+wait_items 1
+state=$(control state)
+expect "sudo: the panel shows a sudo request" "$state" "kind=sudo"
+expect "sudo: deny and more time only, no approve key" "$state" "keys=⌘. ⌘D ⌘E"
+control press approve > /dev/null
+sleep 0.3
+expect "sudo: the approve key does not approve" "$(control state)" "items=1 "
+control touchid > /dev/null; wait $client
+expect "sudo: Touch ID signs a reply the module accepts" "$(cat "$WORK/sudo-out")" "valid"
+expect "sudo: the command is in stew's log" "$(cat "$WORK/daemon.log")" "dropdb billing_staging"
+
+for case in "other.json:a key the trust file does not list" "disallowed.json:a device that is not allowed" "remote.json:a remote device without allowRemote"; do
+  sudo_ask "$SUDO/${case%%:*}" sudo ls & client=$!
+  wait_items 1; control touchid > /dev/null; wait $client
+  expect "sudo: the module refuses ${case#*:}" "$(cat "$WORK/sudo-out")" "invalid"
+done
+
+sudo_ask "$SUDO/trusted.json" sudo -s & client=$!
+wait_items 1; control press deny > /dev/null; wait $client
+expect "sudo: deny reaches the module as denied" "$(cat "$WORK/sudo-out")" "denied"
+sudo_ask "$SUDO/trusted.json" sudo ls & client=$!
+wait_items 1; control press dismiss > /dev/null; wait $client
+expect "sudo: dismiss reaches the module as dismissed" "$(cat "$WORK/sudo-out")" "dismissed"
+expect "sudo: History keeps sudo requests" "$("$STEW" history --json 2>/dev/null | tail -3)" '"kind":"sudo"'
 
 if [[ "${RISK_CHECK:-0}" == "1" ]]; then
   echo '{"classifier":{"enabled":true,"model":"haiku"},"sound":""}' > "$STEW_CONFIG"

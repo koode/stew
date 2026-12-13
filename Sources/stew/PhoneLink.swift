@@ -1090,7 +1090,8 @@ final class PhoneLink: ObservableObject {
         // request later under its push rules finds them there.
         let allTargets = macTargets.union(phoneTargets)
         var presence: MacPresence?
-        for item in coordinator.items where !item.isNeeds {
+        // A sudo request is approved on this Mac only: never to a phone or a paired Mac.
+        for item in coordinator.items where !item.isNeeds && !item.isSudo {
             // The phone should see the risk verdict, and a hard deny must never be offered
             // as approvable, so a request waits while its check runs.
             if case .checking = item.risk { continue }

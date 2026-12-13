@@ -163,13 +163,21 @@ stew="$app/Contents/MacOS/stew"
 # Without Xcode's actool, macOS 26 and later would crop the older icon.
 [[ -f "$app/Contents/Resources/Assets.car" ]] || fail "Stew.app has no Assets.car icon: install Xcode, so build-app.sh finds actool"
 
+# The PAM module is signed first, as nested code the app's signature then seals.
+pam_module="$app/Contents/Resources/pam/pam_stew.so"
+[[ -f "$pam_module" ]] || fail "Stew.app has no pam_stew.so"
+pam_archs="$(lipo -archs "$pam_module")"
+[[ "$pam_archs" == *arm64* && "$pam_archs" == *x86_64* ]] || fail "$pam_module is not universal (it has: $pam_archs)"
 if [[ "$mode" == "release" ]]; then
   step "Signing with \"$sign_identity\" (hardened runtime, timestamp)"
+  codesign --force --options runtime --timestamp --identifier nl.koode.stew.pam --sign "$sign_identity" "$pam_module"
   codesign --force --options runtime --timestamp --identifier nl.koode.stew --sign "$sign_identity" "$app"
 else
   step "Signing ad hoc (dry run)"
+  codesign --force --options runtime --timestamp=none --identifier nl.koode.stew.pam --sign - "$pam_module"
   codesign --force --options runtime --timestamp=none --identifier nl.koode.stew --sign - "$app"
 fi
+codesign --verify --strict --verbose=2 "$pam_module"
 codesign --verify --deep --strict --verbose=2 "$app"
 if [[ "$mode" == "release" ]]; then
   team="$(codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"

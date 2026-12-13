@@ -127,7 +127,7 @@ public struct LateMailbox: Codable, Equatable, Sendable {
         guard let id = request.session.id, !id.isEmpty, request.origin?.agentAsksOnTimeout != true else { return false }
         switch request.prompt {
         case .permission, .question, .input: return true
-        case .notify, .needs: return false
+        case .notify, .needs, .sudo: return false
         }
     }
 

@@ -428,6 +428,7 @@ private struct PanelItemRow: View {
         case .question(let set): set.questions.first?.question ?? ""
         case .needs(let needs): needs.title
         case .input(let input): CommandText.masked(input.question)
+        case .sudo(let sudo): sudo.parsed?.invocation.title ?? "sudo"
         }
     }
 }

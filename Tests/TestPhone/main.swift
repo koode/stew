@@ -451,7 +451,7 @@ func samplePush(_ values: [String: String]) throws {
         case .needs:
             hasNoTimeLimit = true
             requestId = LinkPresentation.needsRequestId("sample\(index)")
-        case .permission, .question, .input:
+        case .permission, .question, .input, .sudo:
             hasNoTimeLimit = false
             requestId = "sample\(index)"
         }
