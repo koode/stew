@@ -560,7 +560,8 @@ final class Coordinator: ObservableObject {
             }
             prompt.onTouchIDStarted = { [weak self] in self?.onTouchIDStarted?() }
             item.sudoPrompt = prompt
-            Log.write("sudo: \(challenge.user) asks to run \(challenge.invocation.displayCommand)")
+            Log.write("sudo: \(challenge.user) asks to run \(challenge.panelCommand)")
+            for warning in challenge.warnings { Log.write("sudo: shown with: \(warning)") }
         }
         if case .permission(let permission) = request.prompt, let blocked = permission.blocked {
             item.risk = .blocked(blocked)
@@ -1826,7 +1827,7 @@ final class Coordinator: ObservableObject {
         guard items.contains(where: { $0.id == item.id }), let (challenge, bytes) = item.sudoChallenge else { return false }
         do {
             let approval = try SudoSigner.approval(for: challenge, bytes: bytes, context: context)
-            Log.write("sudo: approved \(challenge.invocation.displayCommand)")
+            Log.write("sudo: approved \(challenge.panelCommand)")
             respond(item, StewResponse(status: .approved, risk: item.risk.assessment, sudo: approval))
             return true
         } catch {

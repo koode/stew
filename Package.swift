@@ -23,7 +23,7 @@ let package = Package(
             name: "StewSudoModule",
             path: "pam",
             exclude: ["pam_stew.c"],
-            sources: ["stew_sudo.c", "stew_sudo_socket.c"],
+            sources: ["stew_sudo.c", "stew_sudo_socket.c", "stew_sudo_peer.c"],
             publicHeadersPath: "include",
             linkerSettings: [.linkedFramework("Security"), .linkedFramework("CoreFoundation")]
         ),

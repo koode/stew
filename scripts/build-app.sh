@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Assembles Stew.app around a built stew binary. It compiles only the PAM module for sudo
-# approval (scripts/build-pam.sh), and signs nothing.
+# approval (scripts/build-pam.sh, which signs it ad hoc), and signs nothing else.
 #
 #   scripts/build-app.sh --binary PATH --out DIR [--version X.Y.Z] [--build N] [--source-build]
 #

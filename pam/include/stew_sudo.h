@@ -4,16 +4,21 @@
 //
 // Formats (the Swift side is Sources/StewCore/SudoChallenge.swift and SudoSetup.swift):
 //
-// Challenge: "STEWSUDO", version byte 1, then fields as tag (1 byte), length (4 bytes, big
+// Challenge: "STEWSUDO", version byte 2, then fields as tag (1 byte), length (4 bytes, big
 // endian) and value, in this order: nonce (32 bytes), issued-at (8 bytes, big endian
-// seconds), user, host, service, tty, cwd, one field per argument, one per parent process
-// ("PID NAME").
+// seconds), user, host, service, tty, cwd, secure path (the search path sudo uses for the
+// command), command index (4 bytes, big endian: the argv index of the command's first word,
+// or 0xFFFFFFFF when the module did not find one), command path (the absolute path sudo
+// runs, empty when the module did not resolve one), shell (the shell `sudo -s` runs, empty
+// otherwise), one field per argument, one per parent process ("PID NAME").
 //
 // Reply, one line: "stew-sudo-reply 1 approved DEVICE-ID NONCE-HEX SIGNATURE-BASE64", or
 // "stew-sudo-reply 1 denied|dismissed|timeout".
 //
-// Trust file: {"version":1,"allowRemote":false,"devices":[{"id","name","kind","publicKey",
-// "allowed"}]}, any key order and whitespace, nothing else.
+// Trust file: {"version":2,"allowRemote":false,"peerRequirement":"...","devices":[{"id","name",
+// "kind","publicKey","allowed"}]}, any key order and whitespace, nothing else.
+// peerRequirement is the code requirement the process on the other end of the socket must
+// meet before it gets a challenge (stew_check_peer).
 
 #ifndef STEW_SUDO_H
 #define STEW_SUDO_H
@@ -37,6 +42,12 @@
 #define STEW_SIGNATURE_MAX 72
 #define STEW_REPLY_MAX 1024
 #define STEW_USER_MAX 64
+#define STEW_REQUIREMENT_MAX 1024
+#define STEW_COMMAND_NONE 0xFFFFFFFFu
+
+// The search path the sudoers file of `stew sudo enable` sets for the user, so the module
+// resolves a command the way sudo does. Sources/StewCore/SudoSetup.swift writes the same.
+#define STEW_SECURE_PATH "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin"
 
 typedef struct {
     int32_t pid;
@@ -51,6 +62,10 @@ typedef struct {
     const char *service;
     const char *tty;
     const char *cwd;
+    const char *secure_path;
+    uint32_t command_index;
+    const char *command_path;
+    const char *shell;
     const char *const *argv;
     size_t argc;
     const stew_parent *parents;
@@ -61,10 +76,54 @@ typedef struct {
 // UTF-8 or the whole would not fit in cap (at most STEW_CHALLENGE_MAX).
 int stew_build_challenge(const stew_challenge_input *input, uint8_t *out, size_t cap, size_t *out_len);
 
-// Reads argv from a KERN_PROCARGS2 buffer: argc, the executable path, padding, then argc
-// NUL-terminated strings. Fills argv with pointers into buffer. Returns 0, or -1 for a
-// buffer that does not hold argc whole strings, or more than max of them.
-int stew_parse_procargs(const uint8_t *buffer, size_t length, const char **argv, size_t max, size_t *argc);
+// Reads argv from a KERN_PROCARGS2 buffer. The kernel lays it out as argc (4 bytes), the
+// executable path with its NUL, NUL padding up to the next multiple of 8 counted from the
+// path's start, then argc NUL-terminated strings, then the environment. argv[0] starts at
+// exactly 4 + roundup(strlen(path) + 1, 8); only NULs may sit between the path and it.
+// Fills argv with pointers into buffer and env_offset with where the environment starts.
+// Returns 0, or -1 when: argc is not expected_argc (what the process itself was started
+// with), the padding holds anything but NUL, the buffer does not hold argc whole strings or
+// more than max of them, an argument is empty, or argv[0]'s last path part is not "sudo" or
+// "sudoedit". An empty argument would let a caller shift words between argv and the
+// environment, so the challenge would show words sudo does not run.
+int stew_parse_procargs(const uint8_t *buffer, size_t length, int expected_argc, const char **argv, size_t max, size_t *argc,
+                        size_t *env_offset);
+
+// The value of NAME in the environment strings of a KERN_PROCARGS2 buffer, from env_offset
+// up to the first empty string. Points into buffer, or NULL when NAME is not set there.
+const char *stew_procargs_env(const uint8_t *buffer, size_t length, size_t env_offset, const char *name);
+
+typedef enum {
+    STEW_SUDO_RUN = 0,
+    STEW_SUDO_EDIT,
+    STEW_SUDO_LIST,
+    STEW_SUDO_OTHER,
+} stew_sudo_mode;
+
+typedef struct {
+    stew_sudo_mode mode;
+    int shell;
+    int login_shell;
+    // -D or -R: sudo looks a relative command up somewhere other than the current folder.
+    int moves_folder;
+    // The argv index of the command's first word; argc when there is none.
+    size_t command_index;
+} stew_sudo_args;
+
+// Reads sudo's argv the way sudo 1.9.17's parse_args does with macOS's getopt_long: short
+// options from "+Aa:BbC:c:D:Eeg:Hh::iKklNnPp:R:r:SsT:t:U:u:Vv" (fewer as sudoedit), long
+// options by unique prefix, NAME=value words between options, "--". 0 with out filled, or
+// -1 for anything it does not read the way sudo would: then the module names no command.
+int stew_parse_sudo_args(const char *const *argv, size_t argc, stew_sudo_args *out);
+
+// The absolute path sudo runs for word: word itself when it starts with '/', cwd joined with
+// it when it has a '/' elsewhere, else the first regular, executable file in a folder of
+// secure_path. Writes it to out and returns 0, or -1 when there is none or it does not fit.
+int stew_resolve_command(const char *word, const char *cwd, const char *secure_path, char *out, size_t cap);
+
+// 1 when the sudoers file `stew sudo enable` writes holds both of its lines for user: the
+// per-command asking (timestamp_timeout=0) and STEW_SECURE_PATH. Else 0.
+int stew_sudoers_has_user(const char *text, size_t length, const char *user);
 
 // 1 when the bytes are valid UTF-8 without NUL, else 0.
 int stew_utf8_valid(const uint8_t *bytes, size_t length);
@@ -108,13 +167,14 @@ typedef struct {
 
 typedef struct {
     int allow_remote;
+    char peer_requirement[STEW_REQUIREMENT_MAX + 1];
     size_t device_count;
     stew_device devices[STEW_MAX_DEVICES];
 } stew_trust;
 
 // Reads a trust file's bytes. Returns 0, or -1 for anything but the format above: an unknown
-// or repeated key, a wrong type, a version other than 1, a bad id, kind or key, too many
-// devices, or trailing bytes.
+// or repeated key, a wrong type, a version other than 2, a bad id, kind or key, a peer
+// requirement that is empty or not printable ASCII, too many devices, or trailing bytes.
 int stew_parse_trust(const char *json, size_t length, stew_trust *out);
 
 // 0 when the trust file's stat is a regular file owned by root, not writable by group or
@@ -151,8 +211,20 @@ long stew_base64_encode(const uint8_t *bytes, size_t length, char *out, size_t c
 // Returns its length, newline included, or -1 when it would not fit in cap.
 long stew_request_line(const uint8_t *challenge, size_t challenge_len, int max_wait_seconds, char *out, size_t cap);
 
+// The audit token of the process on the other end of a connected Unix socket. 0, or -1.
+int stew_peer_audit_token(int fd, uint8_t token[32]);
+
+// Checks the running process behind an audit token as root, with Security.framework: its
+// code signature is valid, meets requirement (the trust file's peerRequirement), and, when
+// require_hardened is set, has the hardened runtime and none of the entitlements that let
+// another program load code into it or debug it. Without those, a same-user program could
+// start the real stew and inject its own code, and the signature check would still pass.
+// 0 when all hold; else -1 with the reason in why.
+int stew_check_peer(const uint8_t token[32], const char *requirement, int require_hardened, char *why, size_t why_cap);
+
 // Sends request_line on the connected socket fd and reads one reply line into reply (at most
-// STEW_REPLY_MAX bytes), waiting at most timeout_seconds in all. Returns the reply's length,
+// STEW_REPLY_MAX bytes), waiting at most timeout_seconds in all: the writes too, so a peer
+// that never reads cannot hold sudo. Returns the reply's length,
 // 0 when the daemon closed the connection without one, -2 on timeout, -1 on another error.
 long stew_exchange(int fd, const char *request_line, size_t request_len, char *reply, size_t reply_cap, int timeout_seconds);
 

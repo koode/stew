@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import LocalAuthentication
 import Security
@@ -15,45 +16,69 @@ import StewCore
 enum SudoKey {
     static var path: String { Paths.supportDirectory + "/sudo-key" }
 
-    /// The key's access: usable only for signing, after the device owner authenticated.
+    /// The key's access: usable only for signing, after a match of a finger enrolled now, or
+    /// the Mac's password. Nothing else: `.userPresence` would also take an Apple Watch, and
+    /// `.biometryCurrentSet` stops a finger enrolled later from signing.
     static func accessControl() throws -> SecAccessControl {
+        try makeAccessControl([.privateKeyUsage, .biometryCurrentSet, .or, .devicePasscode])
+    }
+
+    /// What the password button evaluates: the password alone.
+    static func passwordOnlyAccessControl() throws -> SecAccessControl {
+        try makeAccessControl([.privateKeyUsage, .devicePasscode])
+    }
+
+    private static func makeAccessControl(_ flags: SecAccessControlCreateFlags) throws -> SecAccessControl {
         var error: Unmanaged<CFError>?
-        guard let access = SecAccessControlCreateWithFlags(
-            nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], &error
-        ) else {
+        guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, flags, &error) else {
             throw KeyError("could not make the key's access control: \(error.map { "\($0.takeRetainedValue())" } ?? "unknown")")
         }
         return access
     }
 
+    /// The key `stew sudo enable` just made, until the root steps have trusted it.
+    static var pendingPath: String { path + ".new" }
+
     static var exists: Bool { FileManager.default.fileExists(atPath: path) }
 
     /// The public key in X9.63 form, without asking the user: reading the public half needs
     /// no match.
-    static func publicKey() throws -> Data {
-        guard let blob = FileManager.default.contents(atPath: path) else { throw KeyError("no sudo key yet; run `stew sudo enable`") }
+    static func publicKey(at keyPath: String = path) throws -> Data {
+        guard let blob = FileManager.default.contents(atPath: keyPath) else { throw KeyError("no sudo key yet; run `stew sudo enable`") }
         return try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob).publicKey.x963Representation
     }
 
-    /// The key, made the first time. Making it asks nothing; only signing does.
-    static func loadOrCreate() throws -> Data {
-        if exists { return try publicKey() }
+    /// A new key, every time `enable` runs: a blob that was in the folder before may not be
+    /// one stew made, so it is never trusted again. It waits at `pendingPath` until the root
+    /// steps succeed. Making it asks nothing; only signing does.
+    static func createPending() throws -> Data {
         guard SecureEnclave.isAvailable else { throw KeyError("this Mac has no Secure Enclave") }
         let key = try SecureEnclave.P256.Signing.PrivateKey(compactRepresentable: false, accessControl: try accessControl())
-        let url = URL(fileURLWithPath: path)
-        try key.dataRepresentation.write(to: url, options: [.atomic, .withoutOverwriting])
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        try? FileManager.default.removeItem(atPath: pendingPath)
+        let descriptor = open(pendingPath, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw KeyError("could not write \(pendingPath)") }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        try handle.write(contentsOf: key.dataRepresentation)
+        try handle.synchronize()
         return key.publicKey.x963Representation
+    }
+
+    /// The pending key becomes the key.
+    static func commitPending() throws {
+        guard rename(pendingPath, path) == 0 else { throw KeyError("could not move the new key into \(path)") }
+    }
+
+    static func discardPending() {
+        try? FileManager.default.removeItem(atPath: pendingPath)
     }
 
     static var deviceID: String? {
         (try? publicKey()).map { SudoDeviceID.forPublicKey(x963: $0) }
     }
 
-    /// This Mac's entry in the trust file.
-    static func device() throws -> SudoTrustFile.Device {
-        let publicKey = try loadOrCreate()
-        return SudoTrustFile.Device(
+    /// The trust file entry for a public key.
+    static func device(publicKey: Data) -> SudoTrustFile.Device {
+        SudoTrustFile.Device(
             id: SudoDeviceID.forPublicKey(x963: publicKey), name: Coordinator.macName, kind: .thisMac,
             publicKey: publicKey.base64EncodedString()
         )

@@ -786,13 +786,17 @@ struct PermissionBody: View {
             }
             if let sudo {
                 let invocation = sudo.invocation
-                let command = invocation.displayCommand
+                let command = sudo.panelCommand
+                // Never masked: what sudo runs shows in full, secrets included, since the
+                // approval signs exactly that.
                 CommandBox(
-                    command: command, label: invocation.opensShell ? "Root shell" : "Command",
+                    command: command, label: invocation.opensShell ? "Root shell" : invocation.isUnparsed ? "Whole command line" : "Command",
                     highlight: RiskCheck.partToPoint(item.risk.riskyPart, in: command),
                     highlightTint: highlightTint,
-                    shell: !invocation.opensShell
+                    shell: !invocation.opensShell,
+                    masksSecrets: false
                 )
+                SudoWarnings(lines: sudo.warnings)
             } else if let command = permission.command, !command.isEmpty {
                 CommandBox(
                     command: command, label: permission.commandLabel,

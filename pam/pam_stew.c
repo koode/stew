@@ -7,22 +7,31 @@
 // It takes no arguments and reads no environment variable: everything it trusts is a fixed
 // path owned by root, or comes from the kernel.
 //
-// For each authentication it reads sudo's own argv from the kernel, builds a challenge with a
-// fresh random nonce (stew_sudo.c), and sends it to the user's stew daemon on the user's
-// socket, connecting as the user. stew shows the command and signs the exact challenge with
-// its Secure Enclave key after a Touch ID or password match. The module then checks the nonce
-// and the signature against /etc/stew/sudo-devices/USER.
+// For each authentication it reads sudo's own argv from the kernel, works out the program
+// sudo runs with the search path stew's sudoers file sets, builds a challenge with a fresh
+// random nonce (stew_sudo.c), and sends it to the user's stew daemon on the user's socket,
+// connecting as the user. Before it sends anything it checks the process on the other end:
+// it runs as the user, and its code signature meets the trust file's peerRequirement
+// (stew_sudo_peer.c), so only the real stew ever gets a challenge to sign. stew shows the
+// command and signs the exact challenge with its Secure Enclave key after a Touch ID or
+// password match. The module then checks the nonce and the signature against
+// /etc/stew/sudo-devices/USER.
 //
-// Results:
-//   valid signature by a device the trust file allows      PAM_SUCCESS
-//   no trust file, stew not running, no answer, dismissed  PAM_IGNORE: the next lines run
-//   denied in stew                                         PAM_AUTH_ERR
+// Results. sudo_local lists this module as "sufficient": in OpenPAM a sufficient module that
+// fails does not end the chain, so after PAM_AUTH_ERR sudo still tries the lines below it
+// (Touch ID, then the password). Deny in stew does not refuse the command on its own.
+//   valid signature by a device the trust file allows      PAM_SUCCESS: sudo runs the command
+//   no trust file or sudoers file, stew not running, a     PAM_IGNORE: the next lines run
+//   peer that is not the signed stew, an argv the module
+//   cannot read whole, no answer, dismissed
+//   denied in stew                                         PAM_AUTH_ERR: the next lines run
 //   anything malformed or a signature that does not check  PAM_AUTH_ERR, never success
 //
 // It logs no command text and no signature: stew's own log has the command.
 
 #include "stew_sudo.h"
 
+#include <crt_externs.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <libproc.h>
@@ -46,32 +55,37 @@
 #define STEW_DAEMON_MAX_WAIT 170
 
 static const char trust_root[] = "/etc/stew";
+static const char sudoers_folder[] = "/etc/sudoers.d";
+static const char sudoers_name[] = "zz-stew";
 static const char socket_suffix[] = "/Library/Application Support/stew/stew.sock";
 
 static void note(const char *message) {
     syslog(LOG_AUTHPRIV | LOG_NOTICE, "pam_stew: %s", message);
 }
 
-// Opens /etc/stew/sudo-devices/USER without following links, checking that every folder on the
-// way and the file itself belong to root and only root may write them. 1 with the file read
-// into buffer, 0 when there is no trust file for the user, -1 when one is there but not
+// Opens FOLDER/SUBFOLDER/NAME (SUBFOLDER may be NULL) without following links, checking that
+// every folder on the way and the file itself belong to root and only root may write them.
+// 1 with the file read into buffer, 0 when the file is not there, -1 when it is there but not
 // acceptable.
-static int read_trust_file(const char *user, char *buffer, size_t cap, size_t *length) {
-    int root_fd = open(trust_root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+static int read_root_file(const char *folder, const char *subfolder, const char *name, char *buffer, size_t cap, size_t *length) {
+    int root_fd = open(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (root_fd < 0) return errno == ENOENT ? 0 : -1;
     struct stat status;
     if (fstat(root_fd, &status) != 0 || stew_check_trust_dir_stat(&status) != 0) {
         close(root_fd);
         return -1;
     }
-    int devices_fd = openat(root_fd, "sudo-devices", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    close(root_fd);
-    if (devices_fd < 0) return errno == ENOENT ? 0 : -1;
-    if (fstat(devices_fd, &status) != 0 || stew_check_trust_dir_stat(&status) != 0) {
-        close(devices_fd);
-        return -1;
+    int devices_fd = root_fd;
+    if (subfolder != NULL) {
+        devices_fd = openat(root_fd, subfolder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        close(root_fd);
+        if (devices_fd < 0) return errno == ENOENT ? 0 : -1;
+        if (fstat(devices_fd, &status) != 0 || stew_check_trust_dir_stat(&status) != 0) {
+            close(devices_fd);
+            return -1;
+        }
     }
-    int file_fd = openat(devices_fd, user, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    int file_fd = openat(devices_fd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
     close(devices_fd);
     if (file_fd < 0) return errno == ENOENT ? 0 : -1;
     if (fstat(file_fd, &status) != 0 || stew_check_trust_file_stat(&status) != 0 || (size_t)status.st_size > cap) {
@@ -92,8 +106,9 @@ static int read_trust_file(const char *user, char *buffer, size_t cap, size_t *l
     return 1;
 }
 
-// sudo's own argv, from the kernel. The buffer is allocated; the caller frees it.
-static int read_own_argv(uint8_t **buffer, const char **argv, size_t *argc) {
+// sudo's own argv, from the kernel, with the offset of its environment there. argc has to be
+// the one this process started with. The buffer is allocated; the caller frees it.
+static int read_own_argv(uint8_t **buffer, size_t *buffer_length, const char **argv, size_t *argc, size_t *env_offset) {
     int argmax_mib[2] = {CTL_KERN, KERN_ARGMAX};
     int argmax = 0;
     size_t size = sizeof(argmax);
@@ -102,11 +117,13 @@ static int read_own_argv(uint8_t **buffer, const char **argv, size_t *argc) {
     if (arguments == NULL) return -1;
     int mib[3] = {CTL_KERN, KERN_PROCARGS2, getpid()};
     size = (size_t)argmax;
-    if (sysctl(mib, 3, arguments, &size, NULL, 0) != 0 || stew_parse_procargs(arguments, size, argv, STEW_MAX_ARGS, argc) != 0) {
+    if (sysctl(mib, 3, arguments, &size, NULL, 0) != 0 ||
+        stew_parse_procargs(arguments, size, *_NSGetArgc(), argv, STEW_MAX_ARGS, argc, env_offset) != 0) {
         free(arguments);
         return -1;
     }
     *buffer = arguments;
+    *buffer_length = size;
     return 0;
 }
 
@@ -177,6 +194,25 @@ static int connect_as_user(const struct passwd *account) {
     return fd;
 }
 
+// Checks the process that holds the other end of fd is the signed stew the trust file names.
+// It runs before the challenge goes out: a process that is not stew never sees a nonce, so it
+// cannot get the Secure Enclave key to sign one behind a panel of its own.
+static int peer_is_stew(int fd, const stew_trust *trust) {
+    uint8_t token[32];
+    char why[160];
+    if (stew_peer_audit_token(fd, token) != 0) {
+        note("refused the peer: no audit token");
+        return 0;
+    }
+    if (stew_check_peer(token, trust->peer_requirement, 1, why, sizeof(why)) != 0) {
+        char line[200];
+        snprintf(line, sizeof(line), "refused the peer: %s", why);
+        note(line);
+        return 0;
+    }
+    return 1;
+}
+
 static void tell_user(pam_handle_t *handle) {
     static char text[] = "Approve this command in stew.";
     const struct pam_conv *conversation = NULL;
@@ -202,19 +238,33 @@ static int authenticate(pam_handle_t *handle, int flags) {
 
     static char trust_text[STEW_TRUST_MAX];
     size_t trust_length = 0;
-    int found = read_trust_file(user, trust_text, sizeof(trust_text), &trust_length);
+    int found = read_root_file(trust_root, "sudo-devices", user, trust_text, sizeof(trust_text), &trust_length);
     if (found == 0) return PAM_IGNORE;
     static stew_trust trust;
     if (found < 0 || stew_parse_trust(trust_text, trust_length, &trust) != 0) {
         note("the trust file is not acceptable");
         return PAM_AUTH_ERR;
     }
+    // sudo asks stew only while it asks for every command and searches the path the module
+    // resolves commands with: both come from stew's sudoers file.
+    static char sudoers_text[STEW_TRUST_MAX];
+    size_t sudoers_length = 0;
+    if (read_root_file(sudoers_folder, NULL, sudoers_name, sudoers_text, sizeof(sudoers_text), &sudoers_length) != 1 ||
+        !stew_sudoers_has_user(sudoers_text, sudoers_length, user)) {
+        note("no stew sudoers lines for the user");
+        return PAM_IGNORE;
+    }
 
     uint8_t *arguments = NULL;
+    size_t arguments_length = 0;
+    size_t env_offset = 0;
     const char *argv[STEW_MAX_ARGS];
     size_t argc = 0;
     // A command the module cannot read whole goes to the next method.
-    if (read_own_argv(&arguments, argv, &argc) != 0) return PAM_IGNORE;
+    if (read_own_argv(&arguments, &arguments_length, argv, &argc, &env_offset) != 0) {
+        note("sudo's argv does not read as one");
+        return PAM_IGNORE;
+    }
 
     const char *service = NULL;
     const char *tty = NULL;
@@ -229,6 +279,34 @@ static int authenticate(pam_handle_t *handle, int flags) {
     static char parent_names[STEW_MAX_PARENTS][STEW_PARENT_NAME_MAX + 1];
     size_t parent_count = read_parents(parents, parent_names);
 
+    // What sudo runs: the command's first word looked up the way sudo does, and for -s the
+    // shell sudo starts, which comes from the environment the caller chose.
+    uint32_t command_index = STEW_COMMAND_NONE;
+    static char command_path[PATH_MAX];
+    command_path[0] = '\0';
+    const char *shell = "";
+    stew_sudo_args parsed;
+    int understood = stew_parse_sudo_args(argv, argc, &parsed) == 0;
+    if (understood && parsed.command_index < argc) {
+        command_index = (uint32_t)parsed.command_index;
+        if (parsed.mode == STEW_SUDO_RUN && !parsed.shell && !parsed.login_shell && !parsed.moves_folder) {
+            if (stew_resolve_command(argv[parsed.command_index], cwd, STEW_SECURE_PATH, command_path, sizeof(command_path)) != 0) {
+                command_path[0] = '\0';
+            }
+        }
+    }
+    if (understood && parsed.mode == STEW_SUDO_RUN && parsed.shell && !parsed.login_shell) {
+        const char *listed = stew_procargs_env(arguments, arguments_length, env_offset, "SHELL");
+        const char *seen = getenv("SHELL");
+        // sudo reads SHELL with getenv; the environment the kernel kept has to say the same.
+        if ((listed == NULL) != (seen == NULL) || (listed != NULL && strcmp(listed, seen) != 0)) {
+            free(arguments);
+            note("SHELL differs between the kernel's copy and the process");
+            return PAM_IGNORE;
+        }
+        shell = seen != NULL && seen[0] != '\0' ? seen : (account->pw_shell != NULL && account->pw_shell[0] != '\0' ? account->pw_shell : "/bin/sh");
+    }
+
     uint8_t nonce[STEW_NONCE_LEN];
     arc4random_buf(nonce, sizeof(nonce));
     stew_challenge_input input = {
@@ -239,6 +317,10 @@ static int authenticate(pam_handle_t *handle, int flags) {
         .service = service,
         .tty = tty,
         .cwd = cwd,
+        .secure_path = STEW_SECURE_PATH,
+        .command_index = command_index,
+        .command_path = command_path,
+        .shell = shell,
         .argv = argv,
         .argc = argc,
         .parents = parents,
@@ -257,6 +339,10 @@ static int authenticate(pam_handle_t *handle, int flags) {
 
     int fd = connect_as_user(account);
     if (fd < 0) return PAM_IGNORE;
+    if (!peer_is_stew(fd, &trust)) {
+        close(fd);
+        return PAM_IGNORE;
+    }
     if ((flags & PAM_SILENT) == 0) tell_user(handle);
     char reply_text[STEW_REPLY_MAX + 1];
     long reply_len = stew_exchange(fd, request, (size_t)request_len, reply_text, STEW_REPLY_MAX, STEW_WAIT_SECONDS);

@@ -971,6 +971,17 @@ struct SudoSettingsGroup: View {
                 case .off: StatusPill(text: "Off", tone: nil)
                 }
             }
+            if status.summary != .off, let fingerprint = status.fingerprint {
+                FormRow(
+                    label: "Key fingerprint",
+                    hint: "The same as stew sudo enable printed when it made this Mac's sudo key." + (status.sourceBuild ? " " + SudoStatus.sourceBuildNote : "")
+                ) {
+                    Text(verbatim: fingerprint)
+                        .font(TypeScale.mono)
+                        .foregroundStyle(Palette.text)
+                        .textSelection(.enabled)
+                }
+            }
             FormRow(label: status.summary == .on ? "Turn off" : "Turn on", hint: hint) {
                 HStack(spacing: 6) {
                     Text(verbatim: command)

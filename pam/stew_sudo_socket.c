@@ -3,6 +3,8 @@
 
 #include "stew_sudo.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -21,13 +23,27 @@ long stew_exchange(int fd, const char *request_line, size_t request_len, char *r
     if (fd < 0 || request_line == NULL || reply == NULL || reply_cap == 0 || timeout_seconds <= 0) return -1;
     int no_sigpipe = 1;
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &no_sigpipe, sizeof(no_sigpipe));
+    // Non-blocking, so a write to a peer that does not read waits in poll, under the same
+    // deadline as the reply, and never in write.
+    int status_flags = fcntl(fd, F_GETFL);
+    if (status_flags < 0 || fcntl(fd, F_SETFL, status_flags | O_NONBLOCK) != 0) return -1;
     struct timespec deadline;
     clock_gettime(CLOCK_MONOTONIC, &deadline);
     deadline.tv_sec += timeout_seconds;
     size_t sent = 0;
     while (sent < request_len) {
+        int wait = remaining_ms(&deadline);
+        if (wait == 0) return -2;
+        struct pollfd poller = {.fd = fd, .events = POLLOUT};
+        int ready = poll(&poller, 1, wait);
+        if (ready < 0) return -1;
+        if (ready == 0) continue;
+        if ((poller.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0 && (poller.revents & POLLOUT) == 0) return -1;
         ssize_t count = write(fd, request_line + sent, request_len - sent);
-        if (count < 0) return -1;
+        if (count < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) continue;
+            return -1;
+        }
         sent += (size_t)count;
     }
     size_t received = 0;
@@ -41,7 +57,10 @@ long stew_exchange(int fd, const char *request_line, size_t request_len, char *r
         if (ready == 0) continue;
         if (received >= reply_cap) return -1;
         ssize_t count = read(fd, reply + received, reply_cap - received);
-        if (count < 0) return -1;
+        if (count < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) continue;
+            return -1;
+        }
         if (count == 0) return received == 0 ? 0 : -1;
         char *newline = memchr(reply + received, '\n', (size_t)count);
         received += (size_t)count;

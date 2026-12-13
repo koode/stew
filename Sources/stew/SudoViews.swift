@@ -60,6 +60,24 @@ final class SudoAuthPrompt: ObservableObject {
         }
     }
 
+    /// The Mac's password, and nothing else: `.deviceOwnerAuthentication` would also take an
+    /// Apple Watch, which the sudo key does not allow. Evaluating an access control that
+    /// asks only for the password gives the context the credential the key's
+    /// "biometry or password" access control takes.
+    private func evaluatePassword(_ context: LAContext, attempt: Int) {
+        guard let access = try? SudoKey.passwordOnlyAccessControl() else {
+            run(machine.evaluationFinished(.failed, attempt: attempt, touchIDAvailable: touchIDAvailable))
+            return
+        }
+        context.evaluateAccessControl(access, operation: .useKeySign, localizedReason: Self.reason) { [weak self] matched, error in
+            let result = matched ? SudoAuthResult.matched : Self.result(for: error)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.run(self.machine.evaluationFinished(result, attempt: attempt, touchIDAvailable: self.touchIDAvailable))
+            }
+        }
+    }
+
     private func run(_ effects: [SudoAuthEffect]) {
         for effect in effects {
             switch effect {
@@ -74,7 +92,7 @@ final class SudoAuthPrompt: ObservableObject {
                 context = nil
                 passwordContextHeld = passwordContext
                 contextAttempt = attempt
-                evaluate(passwordContext, policy: .deviceOwnerAuthentication, attempt: attempt)
+                evaluatePassword(passwordContext, attempt: attempt)
             case .cancel(let attempt):
                 guard attempt == contextAttempt else { continue }
                 context?.invalidate()
@@ -124,20 +142,53 @@ struct SudoRows: View {
 
     var body: some View {
         let invocation = challenge.invocation
-        if !invocation.options.isEmpty {
+        if !invocation.options.isEmpty || !invocation.environment.isEmpty {
             InspectorRow(label: "sudo options") {
-                Text(verbatim: ShellQuote.join(invocation.options)).font(TypeScale.mono).fixedSize(horizontal: false, vertical: true).lineLimit(3)
+                Text(verbatim: ShellQuote.collapsingSpaces(ShellQuote.join(invocation.options + invocation.environment)))
+                    .font(TypeScale.mono).fixedSize(horizontal: false, vertical: true).lineLimit(3)
             }
         }
-        InspectorRow(label: "Runs as") { Text(verbatim: invocation.target + (invocation.group.map { ", group \($0)" } ?? "")) }
+        if !invocation.isUnparsed {
+            InspectorRow(label: "Runs as") { Text(verbatim: invocation.target + (invocation.group.map { ", group \($0)" } ?? "")) }
+        }
         InspectorRow(label: "Asked by") {
-            Text(verbatim: challenge.parents.isEmpty ? challenge.user : "\(challenge.user), from \(challenge.parentLine)")
-                .fixedSize(horizontal: false, vertical: true)
-                .lineLimit(3)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: challenge.parents.isEmpty ? challenge.user : "\(challenge.user), from \(challenge.parentLine)")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(3)
+                // Any program can give itself any name, so these say who asked only if
+                // nothing on this Mac is pretending.
+                if !challenge.parents.isEmpty {
+                    Text("Process names, as each process named itself. Not verified.")
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
         InspectorRow(label: "Terminal") {
             Text(verbatim: challenge.tty.isEmpty ? "None: no one types a password here" : challenge.tty)
                 .foregroundStyle(challenge.tty.isEmpty ? Palette.secondary : Palette.text)
+        }
+    }
+}
+
+/// What changes what a sudo command runs beyond its words: -E, NAME=value, -s and its shell,
+/// -D, a program sudo will not find, options stew cannot read. Each shows as a warning line
+/// under the command.
+struct SudoWarnings: View {
+    let lines: [String]
+
+    var body: some View {
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Label { Text(verbatim: line) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Tone.orange.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 }

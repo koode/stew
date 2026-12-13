@@ -10,7 +10,7 @@ import Foundation
 /// repeat their tag; every other field comes exactly once.
 public struct SudoChallenge: Equatable, Sendable {
     public static let magic = Data("STEWSUDO".utf8)
-    public static let version: UInt8 = 1
+    public static let version: UInt8 = 2
     public static let nonceLength = 32
     /// The module never builds more; anything larger is not one of its challenges.
     public static let maxSize = 65_536
@@ -19,8 +19,11 @@ public struct SudoChallenge: Equatable, Sendable {
     public static let maxFieldLength = 32_768
 
     public enum Tag: UInt8, Sendable {
-        case nonce = 1, issuedAt, user, host, service, tty, cwd, argument, parent
+        case nonce = 1, issuedAt, user, host, service, tty, cwd, argument, parent, securePath, commandIndex, commandPath, shell
     }
+
+    /// The module found no command word in argv.
+    public static let noCommand = UInt32.max
 
     /// One process above sudo, nearest first. For display only: the module reads it, it
     /// proves nothing.
@@ -44,12 +47,24 @@ public struct SudoChallenge: Equatable, Sendable {
     /// The terminal sudo runs in, empty without one (an agent's shell).
     public var tty: String
     public var cwd: String
+    /// The search path sudo looks the command up in: the one stew's sudoers file sets.
+    public var securePath: String
+    /// The argv index of the command's first word, as the module read argv; nil when it found
+    /// none or could not read the options.
+    public var commandIndex: Int?
+    /// The absolute path sudo runs, as the module resolved it as root; empty when it did not
+    /// resolve one (a shell, an edit, a program not on the search path).
+    public var commandPath: String
+    /// The shell `sudo -s` starts: SHELL from sudo's environment, else the user's login shell.
+    /// Empty without `-s`.
+    public var shell: String
     /// sudo's own argv, from its first word.
     public var arguments: [String]
     public var parents: [Parent]
 
     public init(
         nonce: Data, issuedAt: UInt64, user: String, host: String, service: String, tty: String, cwd: String,
+        securePath: String = "", commandIndex: Int? = nil, commandPath: String = "", shell: String = "",
         arguments: [String], parents: [Parent]
     ) {
         self.nonce = nonce
@@ -59,6 +74,10 @@ public struct SudoChallenge: Equatable, Sendable {
         self.service = service
         self.tty = tty
         self.cwd = cwd
+        self.securePath = securePath
+        self.commandIndex = commandIndex
+        self.commandPath = commandPath
+        self.shell = shell
         self.arguments = arguments
         self.parents = parents
     }
@@ -89,6 +108,11 @@ public struct SudoChallenge: Equatable, Sendable {
         field(.service, Data(service.utf8))
         field(.tty, Data(tty.utf8))
         field(.cwd, Data(cwd.utf8))
+        field(.securePath, Data(securePath.utf8))
+        var index = (commandIndex.map { UInt32($0) } ?? Self.noCommand).bigEndian
+        field(.commandIndex, Data(bytes: &index, count: 4))
+        field(.commandPath, Data(commandPath.utf8))
+        field(.shell, Data(shell.utf8))
         for argument in arguments { field(.argument, Data(argument.utf8)) }
         for parent in parents { field(.parent, Data("\(parent.pid) \(parent.name)".utf8)) }
         return data
@@ -115,7 +139,7 @@ public struct SudoChallenge: Equatable, Sendable {
             fields.append((tag, data[(data.startIndex + offset)..<(data.startIndex + offset + Int(length))]))
             offset += Int(length)
         }
-        let single: [Tag] = [.nonce, .issuedAt, .user, .host, .service, .tty, .cwd]
+        let single: [Tag] = [.nonce, .issuedAt, .user, .host, .service, .tty, .cwd, .securePath, .commandIndex, .commandPath, .shell]
         guard fields.count > single.count, zip(fields, single).allSatisfy({ $0.0.0 == $0.1 }) else {
             throw FormatError("fields out of order")
         }
@@ -135,6 +159,11 @@ public struct SudoChallenge: Equatable, Sendable {
         }
         let user = try text(fields[2].1, "user")
         guard !user.isEmpty else { throw FormatError("user is empty") }
+        let indexBytes = fields[8].1
+        guard indexBytes.count == 4 else { throw FormatError("command index is not 4 bytes") }
+        let rawIndex = indexBytes.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        let commandIndex: Int? = rawIndex == noCommand ? nil : Int(rawIndex)
+        if let commandIndex, commandIndex >= arguments.count { throw FormatError("command index past the arguments") }
         let parsedParents = try parents.map { _, value -> Parent in
             let line = try text(value, "parent")
             guard let space = line.firstIndex(of: " "), let pid = Int32(line[..<space]), pid > 0 else { throw FormatError("parent is not \"PID NAME\"") }
@@ -144,6 +173,8 @@ public struct SudoChallenge: Equatable, Sendable {
             nonce: nonce, issuedAt: issuedAt, user: user,
             host: try text(fields[3].1, "host"), service: try text(fields[4].1, "service"),
             tty: try text(fields[5].1, "tty"), cwd: try text(fields[6].1, "cwd"),
+            securePath: try text(fields[7].1, "secure path"), commandIndex: commandIndex,
+            commandPath: try text(fields[9].1, "command path"), shell: try text(fields[10].1, "shell"),
             arguments: try arguments.map { try text($0.1, "argument") }, parents: parsedParents
         )
     }

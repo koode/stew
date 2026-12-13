@@ -7,6 +7,7 @@
 #include <Security/Security.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 
 static const char challenge_magic[8] = {'S', 'T', 'E', 'W', 'S', 'U', 'D', 'O'};
 static const char reply_prefix[] = "stew-sudo-reply 1 ";
@@ -21,6 +22,10 @@ enum {
     TAG_CWD,
     TAG_ARGUMENT,
     TAG_PARENT,
+    TAG_SECURE_PATH,
+    TAG_COMMAND_INDEX,
+    TAG_COMMAND_PATH,
+    TAG_SHELL,
 };
 
 int stew_utf8_valid(const uint8_t *bytes, size_t length) {
@@ -104,7 +109,7 @@ int stew_build_challenge(const stew_challenge_input *input, uint8_t *out, size_t
     size_t offset = 0;
     memcpy(out, challenge_magic, sizeof(challenge_magic));
     offset += sizeof(challenge_magic);
-    out[offset++] = 1;
+    out[offset++] = 2;
     uint8_t issued[8];
     for (int index = 0; index < 8; index++) issued[index] = (uint8_t)(input->issued_at >> (56 - 8 * index));
     if (put_field(out, cap, &offset, TAG_NONCE, input->nonce, STEW_NONCE_LEN) != 0) return -1;
@@ -115,6 +120,15 @@ int stew_build_challenge(const stew_challenge_input *input, uint8_t *out, size_t
     if (put_text(out, cap, &offset, TAG_SERVICE, input->service) != 0) return -1;
     if (put_text(out, cap, &offset, TAG_TTY, input->tty) != 0) return -1;
     if (put_text(out, cap, &offset, TAG_CWD, input->cwd) != 0) return -1;
+    if (put_text(out, cap, &offset, TAG_SECURE_PATH, input->secure_path) != 0) return -1;
+    if (input->command_index != STEW_COMMAND_NONE && input->command_index >= input->argc) return -1;
+    uint8_t command_index[4] = {
+        (uint8_t)(input->command_index >> 24), (uint8_t)(input->command_index >> 16), (uint8_t)(input->command_index >> 8),
+        (uint8_t)input->command_index,
+    };
+    if (put_field(out, cap, &offset, TAG_COMMAND_INDEX, command_index, sizeof(command_index)) != 0) return -1;
+    if (put_text(out, cap, &offset, TAG_COMMAND_PATH, input->command_path) != 0) return -1;
+    if (put_text(out, cap, &offset, TAG_SHELL, input->shell) != 0) return -1;
     for (size_t index = 0; index < input->argc; index++) {
         if (put_text(out, cap, &offset, TAG_ARGUMENT, input->argv[index]) != 0) return -1;
     }
@@ -132,25 +146,279 @@ int stew_build_challenge(const stew_challenge_input *input, uint8_t *out, size_t
     return 0;
 }
 
-int stew_parse_procargs(const uint8_t *buffer, size_t length, const char **argv, size_t max, size_t *argc) {
-    if (buffer == NULL || argv == NULL || argc == NULL || length < sizeof(int32_t)) return -1;
+int stew_parse_procargs(const uint8_t *buffer, size_t length, int expected_argc, const char **argv, size_t max, size_t *argc,
+                        size_t *env_offset) {
+    if (buffer == NULL || argv == NULL || argc == NULL || env_offset == NULL || length < sizeof(int32_t)) return -1;
     int32_t count;
     memcpy(&count, buffer, sizeof(count));
-    if (count <= 0 || (size_t)count > max) return -1;
-    size_t offset = sizeof(count);
-    // The executable path, then the NUL padding before argv[0].
-    while (offset < length && buffer[offset] != 0) offset++;
-    while (offset < length && buffer[offset] == 0) offset++;
+    if (count <= 0 || (size_t)count > max || count != expected_argc) return -1;
+    size_t path_start = sizeof(count);
+    const uint8_t *path_end = memchr(buffer + path_start, 0, length - path_start);
+    if (path_end == NULL) return -1;
+    size_t path_size = (size_t)(path_end - (buffer + path_start)) + 1;
+    // The kernel pads the path with NULs to a multiple of 8. Nothing else is skipped: an
+    // empty argv[0] is an argument, not padding.
+    size_t padded = (path_size + 7) & ~(size_t)7;
+    if (padded < path_size || length - path_start < padded) return -1;
+    for (size_t index = path_start + path_size; index < path_start + padded; index++) {
+        if (buffer[index] != 0) return -1;
+    }
+    size_t offset = path_start + padded;
     for (int32_t index = 0; index < count; index++) {
         if (offset >= length) return -1;
         const uint8_t *start = buffer + offset;
         const uint8_t *end = memchr(start, 0, length - offset);
-        if (end == NULL) return -1;
+        if (end == NULL || end == start) return -1;
         argv[index] = (const char *)start;
         offset += (size_t)(end - start) + 1;
     }
+    const char *slash = strrchr(argv[0], '/');
+    const char *program = slash != NULL ? slash + 1 : argv[0];
+    if (strcmp(program, "sudo") != 0 && strcmp(program, "sudoedit") != 0) return -1;
     *argc = (size_t)count;
+    *env_offset = offset;
     return 0;
+}
+
+const char *stew_procargs_env(const uint8_t *buffer, size_t length, size_t env_offset, const char *name) {
+    if (buffer == NULL || name == NULL) return NULL;
+    size_t name_length = strlen(name);
+    size_t offset = env_offset;
+    while (offset < length) {
+        const uint8_t *start = buffer + offset;
+        const uint8_t *end = memchr(start, 0, length - offset);
+        if (end == NULL || end == start) return NULL;
+        size_t entry_length = (size_t)(end - start);
+        if (entry_length > name_length && memcmp(start, name, name_length) == 0 && start[name_length] == '=') {
+            return (const char *)start + name_length + 1;
+        }
+        offset += entry_length + 1;
+    }
+    return NULL;
+}
+
+typedef enum { ARG_NONE = 0, ARG_REQUIRED, ARG_OPTIONAL } arg_kind;
+
+typedef struct {
+    const char *name;
+    arg_kind kind;
+    int letter;
+} long_option;
+
+// Option number of --host, as in sudo: -h is help, or a host only with a value.
+#define OPTION_HOST 256
+
+// sudo 1.9.17's table, in its order. As sudoedit, sudo uses only the common options from
+// "askpass" on.
+static const long_option sudo_long_options[] = {
+    {"background", ARG_NONE, 'b'},        {"preserve-env", ARG_OPTIONAL, 'E'},    {"edit", ARG_NONE, 'e'},
+    {"set-home", ARG_NONE, 'H'},          {"login", ARG_NONE, 'i'},               {"remove-timestamp", ARG_NONE, 'K'},
+    {"list", ARG_NONE, 'l'},              {"preserve-groups", ARG_NONE, 'P'},     {"shell", ARG_NONE, 's'},
+    {"other-user", ARG_REQUIRED, 'U'},    {"validate", ARG_NONE, 'v'},            {"askpass", ARG_NONE, 'A'},
+    {"auth-type", ARG_REQUIRED, 'a'},     {"bell", ARG_NONE, 'B'},                {"close-from", ARG_REQUIRED, 'C'},
+    {"login-class", ARG_REQUIRED, 'c'},   {"chdir", ARG_REQUIRED, 'D'},           {"group", ARG_REQUIRED, 'g'},
+    {"help", ARG_NONE, 'h'},              {"host", ARG_REQUIRED, OPTION_HOST},    {"reset-timestamp", ARG_NONE, 'k'},
+    {"no-update", ARG_NONE, 'N'},         {"non-interactive", ARG_NONE, 'n'},     {"prompt", ARG_REQUIRED, 'p'},
+    {"chroot", ARG_REQUIRED, 'R'},        {"role", ARG_REQUIRED, 'r'},            {"stdin", ARG_NONE, 'S'},
+    {"command-timeout", ARG_REQUIRED, 'T'}, {"type", ARG_REQUIRED, 't'},          {"user", ARG_REQUIRED, 'u'},
+    {"version", ARG_NONE, 'V'},
+};
+#define SUDO_LONG_COUNT (sizeof(sudo_long_options) / sizeof(sudo_long_options[0]))
+#define EDIT_LONG_FIRST 11
+
+static const char sudo_short_options[] = "Aa:BbC:c:D:Eeg:Hh::iKklNnPp:R:r:SsT:t:U:u:Vv";
+static const char edit_short_options[] = "Aa:BC:c:D:g:h::KkNnp:R:r:ST:t:u:V";
+
+static arg_kind short_kind(const char *options, char letter, int *known) {
+    *known = 0;
+    if (letter == ':' || letter == '\0') return ARG_NONE;
+    const char *found = strchr(options, letter);
+    if (found == NULL) return ARG_NONE;
+    *known = 1;
+    if (found[1] != ':') return ARG_NONE;
+    return found[2] == ':' ? ARG_OPTIONAL : ARG_REQUIRED;
+}
+
+// A NAME=value word sudo takes as an environment variable: not starting with '/' or '='.
+static int is_assignment(const char *word) {
+    return word[0] != '/' && word[0] != '=' && strchr(word, '=') != NULL;
+}
+
+int stew_parse_sudo_args(const char *const *argv, size_t argc, stew_sudo_args *out) {
+    if (argv == NULL || out == NULL || argc == 0 || argv[0] == NULL) return -1;
+    memset(out, 0, sizeof(*out));
+    const char *slash = strrchr(argv[0], '/');
+    int as_edit = strcmp(slash != NULL ? slash + 1 : argv[0], "sudoedit") == 0;
+    const char *options = as_edit ? edit_short_options : sudo_short_options;
+    size_t long_first = as_edit ? EDIT_LONG_FIRST : 0;
+    int edit = as_edit, list = 0, other = 0;
+    size_t index = 1;
+    for (;;) {
+        if (index >= argc) break;
+        const char *word = argv[index];
+        if (word[0] != '-' || word[1] == '\0') {
+            // Not an option: an assignment, unless the word before ended the options.
+            int after_end = index > 1 && strcmp(argv[index - 1], "--") == 0;
+            if (!after_end && is_assignment(word)) {
+                index++;
+                continue;
+            }
+            break;
+        }
+        if (word[1] == '-' && word[2] == '\0') {
+            index++;
+            break;
+        }
+        int letter;
+        const char *value = NULL;
+        if (word[1] == '-') {
+            const char *name = word + 2;
+            const char *equals = strchr(name, '=');
+            size_t name_length = equals != NULL ? (size_t)(equals - name) : strlen(name);
+            const long_option *match = NULL;
+            int matches = 0;
+            for (size_t option = long_first; option < SUDO_LONG_COUNT; option++) {
+                if (strncmp(sudo_long_options[option].name, name, name_length) != 0) continue;
+                if (strlen(sudo_long_options[option].name) == name_length) {
+                    match = &sudo_long_options[option];
+                    matches = 1;
+                    break;
+                }
+                if (match == NULL) match = &sudo_long_options[option];
+                matches++;
+            }
+            if (match == NULL || matches != 1) return -1;
+            index++;
+            if (match->kind == ARG_NONE && equals != NULL) return -1;
+            if (match->kind == ARG_REQUIRED) {
+                if (equals != NULL) {
+                    value = equals + 1;
+                } else {
+                    if (index >= argc) return -1;
+                    value = argv[index++];
+                }
+            } else if (match->kind == ARG_OPTIONAL && equals != NULL) {
+                value = equals + 1;
+            }
+            letter = match->letter;
+        } else {
+            // A cluster of short options: every letter but the last takes no value, unless it
+            // takes the rest of the word.
+            const char *place = word + 1;
+            index++;
+            for (;;) {
+                char current = *place++;
+                if (current == '-') return -1;
+                int known;
+                arg_kind kind = short_kind(options, current, &known);
+                if (!known) return -1;
+                if (kind == ARG_REQUIRED) {
+                    if (*place != '\0') {
+                        value = place;
+                    } else {
+                        if (index >= argc) return -1;
+                        value = argv[index++];
+                    }
+                } else if (kind == ARG_OPTIONAL && *place != '\0') {
+                    value = place;
+                }
+                letter = current;
+                if (kind != ARG_NONE || *place == '\0') break;
+                // A letter inside the cluster.
+                if (letter == 's') out->shell = 1;
+                if (letter == 'i') out->login_shell = 1;
+                if (letter == 'e') edit = 1;
+                if (letter == 'l') list = 1;
+                if (letter == 'v' || letter == 'K' || letter == 'V') other = 1;
+            }
+        }
+        switch (letter) {
+        case 's': out->shell = 1; break;
+        case 'i': out->login_shell = 1; break;
+        case 'e': edit = 1; break;
+        case 'l': list = 1; break;
+        case 'v':
+        case 'K':
+        case 'V': other = 1; break;
+        case 'D':
+        case 'R': out->moves_folder = 1; break;
+        case 'h':
+            if (value != NULL) break;
+            // "-h" alone before a word that is not an option or an assignment names a host.
+            if (strcmp(argv[index - 1], "-h") == 0 && index < argc && argv[index][0] != '-' && !is_assignment(argv[index])) {
+                index++;
+                break;
+            }
+            other = 1;
+            break;
+        default: break;
+        }
+    }
+    out->command_index = index;
+    if (edit) {
+        out->mode = STEW_SUDO_EDIT;
+    } else if (list) {
+        out->mode = STEW_SUDO_LIST;
+    } else if (other) {
+        out->mode = STEW_SUDO_OTHER;
+    } else {
+        out->mode = STEW_SUDO_RUN;
+    }
+    return 0;
+}
+
+int stew_resolve_command(const char *word, const char *cwd, const char *secure_path, char *out, size_t cap) {
+    if (word == NULL || cwd == NULL || secure_path == NULL || out == NULL || cap == 0 || word[0] == '\0') return -1;
+    if (word[0] == '/') {
+        if (strlen(word) >= cap) return -1;
+        memcpy(out, word, strlen(word) + 1);
+        return 0;
+    }
+    if (strchr(word, '/') != NULL) {
+        if (cwd[0] != '/') return -1;
+        int written = snprintf(out, cap, "%s/%s", strcmp(cwd, "/") == 0 ? "" : cwd, word);
+        return written < 0 || (size_t)written >= cap ? -1 : 0;
+    }
+    const char *folder = secure_path;
+    while (*folder != '\0') {
+        const char *end = strchr(folder, ':');
+        size_t folder_length = end != NULL ? (size_t)(end - folder) : strlen(folder);
+        // Only absolute folders: sudo skips "." and empty parts of secure_path anyway.
+        if (folder_length > 0 && folder[0] == '/') {
+            int written = snprintf(out, cap, "%.*s/%s", (int)folder_length, folder, word);
+            struct stat status;
+            if (written > 0 && (size_t)written < cap && stat(out, &status) == 0 && S_ISREG(status.st_mode) &&
+                (status.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0) {
+                return 0;
+            }
+        }
+        if (end == NULL) break;
+        folder = end + 1;
+    }
+    out[0] = '\0';
+    return -1;
+}
+
+static int has_line(const char *text, size_t length, const char *line) {
+    size_t line_length = strlen(line);
+    size_t offset = 0;
+    while (offset < length) {
+        const char *start = text + offset;
+        const char *end = memchr(start, '\n', length - offset);
+        size_t current = end != NULL ? (size_t)(end - start) : length - offset;
+        if (current == line_length && memcmp(start, line, line_length) == 0) return 1;
+        offset += current + 1;
+    }
+    return 0;
+}
+
+int stew_sudoers_has_user(const char *text, size_t length, const char *user) {
+    if (text == NULL || !stew_valid_user(user)) return 0;
+    char timestamp[STEW_USER_MAX + 64];
+    char search[STEW_USER_MAX + sizeof(STEW_SECURE_PATH) + 64];
+    snprintf(timestamp, sizeof(timestamp), "Defaults:%s timestamp_timeout=0", user);
+    snprintf(search, sizeof(search), "Defaults:%s secure_path=\"%s\"", user, STEW_SECURE_PATH);
+    return has_line(text, length, timestamp) && has_line(text, length, search);
 }
 
 static int base64_value(char letter) {
@@ -490,7 +758,16 @@ static int read_trust_member(json_cursor *cursor, const char *key, void *context
     stew_trust *trust = context;
     if (strcmp(key, "version") == 0) {
         int version;
-        return read_small_int(cursor, &version) == 0 && version == 1 ? 0 : -1;
+        return read_small_int(cursor, &version) == 0 && version == 2 ? 0 : -1;
+    }
+    if (strcmp(key, "peerRequirement") == 0) {
+        size_t length;
+        if (read_string(cursor, trust->peer_requirement, sizeof(trust->peer_requirement), &length) != 0 || length == 0) return -1;
+        // Printable ASCII only: the requirement goes to Security.framework as is.
+        for (size_t index = 0; index < length; index++) {
+            if (trust->peer_requirement[index] < 0x20 || trust->peer_requirement[index] > 0x7E) return -1;
+        }
+        return 3;
     }
     if (strcmp(key, "allowRemote") == 0) {
         return read_bool(cursor, &trust->allow_remote) == 0 ? 1 : -1;
@@ -506,7 +783,7 @@ int stew_parse_trust(const char *json, size_t length, stew_trust *out) {
     if (memchr(json, '\0', length) != NULL) return -1;
     memset(out, 0, sizeof(*out));
     json_cursor cursor = {json, json + length};
-    if (read_object(&cursor, read_trust_member, out, 0x7) != 0) {
+    if (read_object(&cursor, read_trust_member, out, 0xF) != 0) {
         memset(out, 0, sizeof(*out));
         return -1;
     }

@@ -29,9 +29,9 @@ enum SudoCommands {
 
     /// pam_stew.so in the Stew.app this stew runs from.
     static var bundledModule: String? {
-        let executable = URL(fileURLWithPath: Paths.executable)
-        let resources = executable.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/pam/pam_stew.so")
-        return FileManager.default.fileExists(atPath: resources.path) ? resources.path : nil
+        guard let app = SudoCodeIdentity.appPath else { return nil }
+        let module = app + "/Contents/Resources/pam/pam_stew.so"
+        return FileManager.default.fileExists(atPath: module) ? module : nil
     }
 
     static func status() -> SudoStatus {
@@ -40,11 +40,19 @@ enum SudoCommands {
         let bundled = bundledModule.flatMap(fileManager.contents(atPath:))
         let current: Bool? = installed.flatMap { installed in bundled.map { SHA256.hash(data: $0) == SHA256.hash(data: installed) } }
         let pamLocal = (try? String(contentsOfFile: paths.pamLocal, encoding: .utf8)) ?? ""
-        let publicKey = (try? SudoKey.publicKey())?.base64EncodedString()
-        let trusted = readTrustFile(user: user)?.devices.contains { $0.kind == .thisMac && $0.allowed && $0.publicKey == publicKey } ?? false
+        let publicKey = try? SudoKey.publicKey()
+        let trust = readTrustFile(user: user)
+        let trusted = trust?.devices.contains { $0.kind == .thisMac && $0.allowed && $0.publicKey == publicKey?.base64EncodedString() } ?? false
+        let app = SudoCodeIdentity.appPath
+        var peerCurrent: Bool?
+        if let trust, let app, let module = bundledModule, let identity = try? SudoCodeIdentity.identity(app: app, module: module) {
+            peerCurrent = identity.peerRequirement == trust.peerRequirement
+        }
         return SudoStatus(
             moduleInstalled: installed != nil, moduleCurrent: current, pamLineInstalled: SudoPAMConfig.isEnabled(pamLocal),
-            trusted: trusted, sudoersInstalled: fileManager.fileExists(atPath: paths.sudoers), keyExists: SudoKey.exists
+            trusted: trusted, sudoersInstalled: fileManager.fileExists(atPath: paths.sudoers), keyExists: SudoKey.exists,
+            peerCurrent: peerCurrent, sourceBuild: app.map(SudoCodeIdentity.isSourceBuild(app:)) ?? false,
+            fingerprint: publicKey.map { SudoKeyFingerprint.of(x963: $0) }
         )
     }
 
@@ -72,69 +80,80 @@ enum SudoCommands {
     static func enable(dryRun: Bool, module: String?) throws {
         try refuseRoot()
         let user = user
-        guard let moduleSource = module ?? bundledModule else {
-            throw UsageError("this stew is not in a Stew.app with pam_stew.so; pass --module PATH (scripts/build-pam.sh builds one)")
+        guard let app = SudoCodeIdentity.appPath, let bundled = bundledModule else {
+            throw UsageError("run the stew inside Stew.app: sudo approval trusts that app's signature")
         }
-        guard FileManager.default.isReadableFile(atPath: moduleSource) else { throw UsageError("cannot read \(moduleSource)") }
+        let sourceBuild = SudoCodeIdentity.isSourceBuild(app: app)
+        // A release installs only the module its own signed bundle carries.
+        if module != nil && !sourceBuild { throw UsageError("--module is for a Stew.app built from source; a release installs its own module") }
+        let moduleSource = module.map { URL(fileURLWithPath: $0).standardizedFileURL.path } ?? bundled
+        guard let moduleData = FileManager.default.contents(atPath: moduleSource) else { throw UsageError("cannot read \(moduleSource)") }
+        let identity: SudoCodeIdentity.Identity
+        do {
+            identity = try SudoCodeIdentity.identity(app: app, module: moduleSource)
+            try SudoCodeIdentity.checkModule(moduleSource, requirement: identity.moduleRequirement)
+        } catch {
+            throw UsageError("\(error)")
+        }
+
         let device: SudoTrustFile.Device
-        if SudoKey.exists || !dryRun {
-            if !SudoKey.exists { print("Creating this Mac's sudo key in the Secure Enclave (\(SudoKey.path)).") }
-            device = try SudoKey.device()
-        } else {
-            print("- Create this Mac's sudo key in the Secure Enclave (\(SudoKey.path)), as you")
+        if dryRun {
+            print("- Make a new sudo key for this Mac in the Secure Enclave (\(SudoKey.path)), as you")
             device = SudoTrustFile.Device(id: "new-key", name: Coordinator.macName, kind: .thisMac, publicKey: "the new key's public key")
+        } else {
+            let publicKey = try SudoKey.createPending()
+            device = SudoKey.device(publicKey: publicKey)
+            print("Made a new sudo key for this Mac in the Secure Enclave. Its fingerprint: \(SudoKeyFingerprint.of(x963: publicKey))")
+            print("Settings > Agents shows the same fingerprint while sudo approval is on.")
         }
-        let staging = try makeStaging()
-        defer { try? FileManager.default.removeItem(atPath: staging) }
+        var committed = false
+        defer { if !committed { SudoKey.discardPending() } }
         let plan = try SudoInstallPlan.enable(
-            user: user, device: device, state: currentState(user: user), paths: paths, staging: staging,
-            moduleSource: staging + "/pam_stew.so", stamp: stamp
+            user: user, device: device, peerRequirement: identity.peerRequirement,
+            module: SudoInstallPlan.Module(source: moduleSource, sha256: SudoInstallPlan.sha256(moduleData), requirement: identity.moduleRequirement),
+            state: currentState(user: user), paths: paths, stamp: stamp
         )
-        try stage(plan, in: staging, module: moduleSource)
-        try execute(plan, staging: staging, dryRun: dryRun, intro: "stew sudo enable runs these steps as root:")
+        try checkSudoers(plan)
+        try execute(plan, dryRun: dryRun, intro: "stew sudo enable runs these steps as root:")
         guard !dryRun else { return }
+        try SudoKey.commitPending()
+        committed = true
+        print(status().lines.joined(separator: "\n"))
         print("")
         print("sudo now asks stew first. Approve each command in the stew panel with Touch ID or your password.")
         print("If stew is not running, sudo asks as before. `stew sudo disable` takes this out again.")
+        if identity.sourceBuild { print(SudoStatus.sourceBuildNote) }
     }
 
     static func disable(dryRun: Bool) throws {
         try refuseRoot()
-        let staging = try makeStaging()
-        defer { try? FileManager.default.removeItem(atPath: staging) }
-        let plan = try SudoInstallPlan.disable(user: user, state: currentState(user: user), paths: paths, staging: staging, stamp: stamp)
-        try stage(plan, in: staging, module: nil)
-        try execute(plan, staging: staging, dryRun: dryRun, intro: "stew sudo disable runs these steps as root:")
+        let plan = try SudoInstallPlan.disable(user: user, state: currentState(user: user), paths: paths, stamp: stamp)
+        try checkSudoers(plan)
+        try execute(plan, dryRun: dryRun, intro: "stew sudo disable runs these steps as root:")
         guard !dryRun else { return }
+        print(status().lines.joined(separator: "\n"))
         print("")
-        print("sudo no longer asks stew. This Mac's sudo key stays in \(SudoKey.path) for a later `stew sudo enable`.")
+        print("sudo no longer asks stew. This Mac's sudo key stays in \(SudoKey.path); `stew sudo enable` makes a new one.")
     }
 
     private static func refuseRoot() throws {
         guard getuid() != 0 else { throw UsageError("run `stew sudo` as yourself, not with sudo: it asks for sudo itself") }
     }
 
-    /// A folder only the user can read, for the files the root steps install.
-    private static func makeStaging() throws -> String {
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent("stew-sudo-\(UUID().uuidString)").path
-        try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        return path
-    }
-
-    private static func stage(_ plan: SudoInstallPlan, in staging: String, module: String?) throws {
-        for (name, data) in plan.stagedFiles {
-            try data.write(to: URL(fileURLWithPath: staging + "/" + name))
-        }
-        if let module {
-            try FileManager.default.copyItem(atPath: module, toPath: staging + "/pam_stew.so")
-        }
-        // The sudoers file is checked as the user too, before sudo is asked for anything.
-        if plan.stagedFiles["sudoers"] != nil, Client.run("/usr/sbin/visudo", ["-cf", staging + "/sudoers"]) != 0 {
+    /// The sudoers file is checked as the user too, before sudo is asked for anything. The
+    /// root steps check their own copy again.
+    private static func checkSudoers(_ plan: SudoInstallPlan) throws {
+        guard let sudoers = plan.files["sudoers"] else { return }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stew-sudoers-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        try sudoers.write(to: URL(fileURLWithPath: folder + "/sudoers"))
+        if Client.run("/usr/sbin/visudo", ["-cf", folder + "/sudoers"]) != 0 {
             throw UsageError("visudo does not accept the sudoers file stew wrote; nothing was changed")
         }
     }
 
-    private static func execute(_ plan: SudoInstallPlan, staging: String, dryRun: Bool, intro: String) throws {
+    private static func execute(_ plan: SudoInstallPlan, dryRun: Bool, intro: String) throws {
         print(intro)
         print(plan.printed)
         if dryRun {
@@ -145,12 +164,11 @@ enum SudoCommands {
         print("")
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
-        process.arguments = ["/bin/sh", "-c", plan.script]
+        process.arguments = ["/bin/sh", "-c", plan.script()]
         try process.run()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
             throw UsageError("a step failed (exit \(process.terminationStatus)); run `stew sudo status` to see what is in place")
         }
-        print(status().lines.joined(separator: "\n"))
     }
 }
