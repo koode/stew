@@ -348,19 +348,31 @@ stew sudo status
 stew sudo disable            # take out what enable added
 ```
 
-`stew sudo enable` makes this Mac's sudo key in the Secure Enclave and then, as root:
+`stew sudo enable` makes a new sudo key for this Mac in the Secure Enclave and prints its fingerprint. Settings → Agents shows the same fingerprint, so you can tell it is the key you made. Then, as root, it:
 
+- checks that `/usr/local`, `/usr/local/lib`, `/usr/local/lib/pam`, `/etc/stew`, `/etc/sudoers.d` and `/etc/pam.d` are owned by root and that no group or other user can write them, and makes the missing ones (root:wheel, mode 0755);
+- writes its files into a new root-owned folder, checks their SHA-256 hashes and the module's code signature there, and installs only from that folder;
 - installs `pam_stew.so` from Stew.app to `/usr/local/lib/pam/pam_stew.so`;
-- writes `/etc/stew/sudo-devices/<you>`, which lists the public key of this Mac (root-owned, mode 0644);
-- writes `/etc/sudoers.d/stew` with `Defaults:<you> timestamp_timeout=0`, checked with `visudo -c`, so sudo asks again for every command;
+- writes `/etc/stew/sudo-devices/<you>`, which lists the public key of this Mac and the code requirement of Stew.app (root-owned, mode 0644);
+- writes `/etc/sudoers.d/zz-stew`, checked with `visudo -c`, and takes out the `/etc/sudoers.d/stew` an earlier version wrote;
 - keeps a backup of `/etc/pam.d/sudo_local` and puts `auth sufficient /usr/local/lib/pam/pam_stew.so` above its other lines. Touch ID and other methods below it stay.
+
+The sudoers file has two lines for you, and both change how sudo behaves:
+
+- `Defaults:<you> timestamp_timeout=0`: sudo asks again for every command.
+- `Defaults:<you> secure_path="/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin"`: sudo looks up the command on this path, not on your `PATH`. The module looks it up the same way, and the panel shows the full path of the program that runs. Homebrew's `/opt/homebrew/bin` is not on it, because any process running as you can write there. Run Homebrew programs with their full path.
+
+stew only asks for sudo while this file is in place. Without it, `stew sudo status` does not say on.
 
 How it works:
 
-- sudo runs `pam_stew.so`. The module builds a challenge from the exact command, your user, the terminal, the folder, the processes above sudo and a random nonce, and sends it to the stew daemon on your socket.
-- The panel shows that challenge. Approve with the Touch ID box, or **Use password**. Each command gets its own check: no approval is reused.
+- sudo runs `pam_stew.so`. The module builds a challenge from the exact command, the program sudo will run, your user, the terminal, the folder, the processes above sudo and a random nonce.
+- It connects to the stew socket and checks the code signature of the process on the other end against the requirement in `/etc/stew/sudo-devices/<you>`. A process that only took over the socket never sees the challenge, and sudo asks the way it did before. The requirement comes from Stew.app's own signature. For a release it names the developer, so updates keep working. A build from source has no developer certificate, so the requirement names that exact build: run `stew sudo enable` again after each rebuild.
+- The panel shows that challenge. Options that change what runs are flagged: `-E` and other kept environment variables, `NAME=value` words, `-s` and `-i` with the shell they start, `-D` and `-R`. When stew cannot read sudo's options the way sudo does, it shows the whole command line with a warning. The processes listed under "Asked by" named themselves, so they are not proof of who asked.
+- Approve with the Touch ID box, or **Use password**. Each command gets its own check: no approval is reused. Apple Watch does not approve sudo.
 - stew signs the challenge with the Secure Enclave key, which only works right after you authenticated. The module checks the signature and the nonce against the key in `/etc/stew/sudo-devices`, and only then lets sudo through.
-- If stew is not running, you close the panel or it runs out of time, sudo asks the way it did before. **Deny** (⌘D) fails stew's method, and sudo then also moves on to the methods below it.
+- If stew is not running, you close the panel or it runs out of time, sudo asks the way it did before.
+- **Deny** (⌘D) does not refuse the command on its own. macOS's PAM moves on from a failed `sufficient` method, so sudo then asks with the methods below stew's, such as Touch ID or your password. Deny means "not through stew".
 - ⌘↩ never approves sudo, and sudo requests never go to your iPhone or a paired Mac.
 - Agents run plain `sudo`. `sudo -n` skips every method that asks, so it fails without asking stew.
 

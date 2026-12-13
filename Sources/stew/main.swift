@@ -82,10 +82,12 @@ USAGE
       the stew panel with Touch ID or your password, also when an agent runs
       sudo without a terminal.
   stew sudo enable [--dry-run] [--module PATH]
-      Install pam_stew.so as the first method in /etc/pam.d/sudo_local, trust
-      this Mac's stew key, and make sudo ask for every command. It prints each
-      step, then runs them with one sudo. --dry-run prints the steps only.
-      --module installs another pam_stew.so.
+      Install pam_stew.so as the first method in /etc/pam.d/sudo_local, make a
+      new stew key for this Mac and trust it and this Stew.app, and make sudo
+      ask for every command and look commands up on a fixed path. It prints
+      each step, then runs them with one sudo. --dry-run prints the steps only.
+      --module installs another pam_stew.so (builds from source only). A build
+      from source needs enable again after each rebuild.
   stew sudo disable [--dry-run]
       Take out what enable added, after printing each step.
   stew stop          Stop the daemon.
