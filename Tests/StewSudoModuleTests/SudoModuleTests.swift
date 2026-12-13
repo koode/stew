@@ -22,19 +22,20 @@ private func challengeBytes(arguments: [String] = ["sudo", "rm", "-rf", "/tmp/bu
         "abby".withCString { user in "studio".withCString { host in "sudo".withCString { service in
             "/dev/ttys003".withCString { tty in "/Users/abby/code".withCString { cwd in
                 STEW_SECURE_PATH.withCString { securePath in "/bin/rm".withCString { commandPath in "".withCString { shell in
+                "/usr/bin/vim".withCString { editor in
                 argv.map { UnsafePointer($0) }.withUnsafeBufferPointer { argvPointer in
                     var parents = [stew_parent(pid: 812, name: UnsafePointer(parentName))]
                     return parents.withUnsafeMutableBufferPointer { parentPointer in
                         var input = stew_challenge_input(
                             nonce: nonce.bindMemory(to: UInt8.self).baseAddress, issued_at: 1_800_000_000, user: user, host: host,
                             service: service, tty: tty, cwd: cwd, secure_path: securePath, command_index: 1, command_path: commandPath,
-                            shell: shell, argv: argvPointer.baseAddress, argc: argv.count,
+                            shell: shell, editor: editor, argv: argvPointer.baseAddress, argc: argv.count,
                             parents: UnsafePointer(parentPointer.baseAddress), parent_count: 1
                         )
                         return stew_build_challenge(&input, &out, out.count, &length)
                     }
                 }
-                } } }
+                } } } }
             } }
         } } }
     }
@@ -104,8 +105,18 @@ private func check(_ trustFile: stew_trust, _ line: String, bytes: Data) -> Bool
         #expect(challenge.commandIndex == 1)
         #expect(challenge.commandPath == "/bin/rm")
         #expect(challenge.shell == "")
+        #expect(challenge.editor == "/usr/bin/vim")
         #expect(challenge.parents == [SudoChallenge.Parent(pid: 812, name: "zsh")])
         // The Swift encoder writes the same bytes, so the format has one definition in effect.
+        #expect(challenge.encoded() == bytes)
+    }
+
+    @Test func carriesEmptyArguments() throws {
+        // `sudo sed -i '' file`: the empty argument is a field of length 0, and stew reads it
+        // back in its place.
+        let bytes = try challengeBytes(arguments: ["sudo", "sed", "-i", "", "/etc/hosts"])
+        let challenge = try SudoChallenge.parse(bytes)
+        #expect(challenge.arguments == ["sudo", "sed", "-i", "", "/etc/hosts"])
         #expect(challenge.encoded() == bytes)
     }
 
@@ -163,13 +174,29 @@ private func check(_ trustFile: stew_trust, _ line: String, bytes: Data) -> Bool
     @Test func refusesAnArgvThatShiftsWordsIntoTheEnvironment() {
         // execve("/usr/bin/sudo", {"", "/tmp/evil"}, {"ls"}): a reader that skipped every NUL
         // after the path would read argv as "/tmp/evil ls". The kernel's layout says argv[0]
-        // is empty, and an empty argument is refused.
+        // is empty, and an empty argv[0] is refused.
         let shifted = Self.procargs(argv: ["", "/tmp/evil"], env: ["ls"])
         #expect(Self.readArgv(shifted, expected: 2).result == -1)
         let shell = Self.procargs(argv: ["", "sudo", "-s"], env: [])
         #expect(Self.readArgv(shell, expected: 3).result == -1)
-        // An empty argument anywhere else, too.
-        #expect(Self.readArgv(Self.procargs(argv: ["sudo", "", "ls"], env: []), expected: 3).result == -1)
+    }
+
+    @Test func readsEmptyArgumentsAfterArgvZero() {
+        // `sudo sed -i '' file`: an empty argument is one NUL at its own offset.
+        let sed = Self.procargs(argv: ["sudo", "sed", "-i", "", "/etc/hosts"], env: ["SHELL=/bin/zsh"])
+        let read = Self.readArgv(sed, expected: 5)
+        #expect(read.result == 0)
+        #expect(read.argv == ["sudo", "sed", "-i", "", "/etc/hosts"])
+        let shell = sed.withUnsafeBufferPointer { stew_procargs_env($0.baseAddress, $0.count, read.envOffset, "SHELL") }
+        #expect(shell.map { String(cString: $0) } == "/bin/zsh")
+        // An empty last argument: the environment still starts right after its NUL.
+        let trailing = Self.procargs(argv: ["sudo", "echo", ""], env: ["ls"])
+        let last = Self.readArgv(trailing, expected: 3)
+        #expect(last.argv == ["sudo", "echo", ""])
+        let entry = trailing.withUnsafeBufferPointer { String(cString: UnsafeRawPointer($0.baseAddress! + last.envOffset).assumingMemoryBound(to: CChar.self)) }
+        #expect(entry == "ls")
+        // The count is still exact: an environment word never reads as an argument.
+        #expect(Self.readArgv(trailing, expected: 4).result == -1)
     }
 
     @Test func refusesAnArgvThatIsNotSudosOwn() {

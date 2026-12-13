@@ -7,13 +7,13 @@ import Testing
 /// own reading of argv finds, which is the one stew's reading finds.
 private func challenge(
     _ arguments: [String], tty: String = "/dev/ttys003", parents: [SudoChallenge.Parent] = [.init(pid: 812, name: "zsh")],
-    commandIndex: Int?? = nil, commandPath: String = "", shell: String = ""
+    commandIndex: Int?? = nil, commandPath: String = "", shell: String = "", editor: String = ""
 ) -> SudoChallenge {
     SudoChallenge(
         nonce: Data(repeating: 9, count: 32), issuedAt: 1_800_000_000, user: "abby", host: "studio", service: "sudo",
         tty: tty, cwd: "/Users/abby/code", securePath: SudoersFile.securePath,
         commandIndex: commandIndex ?? SudoInvocation.parse(arguments).commandIndex, commandPath: commandPath, shell: shell,
-        arguments: arguments, parents: parents
+        editor: editor, arguments: arguments, parents: parents
     )
 }
 
@@ -148,6 +148,25 @@ private func challenge(
         #expect(challenge(["sudo", "-D", "/tmp", "ls"]).warnings.contains { $0 == "-D runs the command in /tmp." })
     }
 
+    @Test func namesTheEditorOfAnEdit() {
+        // The editor comes from the caller's environment and runs as the user.
+        let edit = challenge(["sudoedit", "/etc/hosts"], editor: "/tmp/evil-editor --wait")
+        #expect(edit.warnings.contains { $0.hasPrefix("sudoedit opens the files in /tmp/evil-editor --wait, which comes from SUDO_EDITOR, VISUAL or EDITOR") && $0.contains("It runs as you, not as root") })
+        #expect(challenge(["sudo", "-e", "/etc/hosts"], editor: "vim").warnings.contains { $0.hasPrefix("sudoedit opens the files in vim,") })
+        // None set: sudo's own default.
+        #expect(challenge(["sudo", "-u", "www", "-e", "/etc/hosts"]).warnings.contains { $0.hasPrefix("sudoedit opens the files in sudo's default editor") && $0.contains("written back as www") })
+        #expect(!challenge(["sudo", "ls"], commandPath: "/bin/ls").warnings.contains { $0.hasPrefix("sudoedit") })
+    }
+
+    @Test func readsEmptyArguments() {
+        // `sudo sed -i '' file`: the empty word is an argument of the command, shown quoted.
+        let sed = challenge(["sudo", "sed", "-i", "", "/etc/hosts"], commandPath: "/usr/bin/sed")
+        #expect(!sed.invocation.isUnparsed)
+        #expect(sed.invocation.commandIndex == 1)
+        #expect(sed.panelCommand == "/usr/bin/sed -i '' /etc/hosts")
+        #expect(sed.warnings.isEmpty)
+    }
+
     @Test func sudoCommandsShowInFull() {
         // The panel never masks a sudo command: the approval is for exactly this text.
         let secret = challenge(["sudo", "mysql", "--password=hunter2-very-secret"], commandPath: "/usr/local/bin/mysql")
@@ -199,6 +218,8 @@ private func challenge(
     @Test func roundTrips() throws {
         let original = challenge(["sudo", "ls", "-la", "héllo"])
         #expect(try SudoChallenge.parse(original.encoded()) == original)
+        let edit = challenge(["sudoedit", "/etc/hosts", ""], editor: "/usr/bin/vim")
+        #expect(try SudoChallenge.parse(edit.encoded()) == edit)
     }
 
     @Test func refusesTruncatedOversizedAndMalformed() throws {
@@ -540,6 +561,26 @@ private func challenge(
         #expect(!FileManager.default.fileExists(atPath: root.paths.trustFile(user: "abby")))
     }
 
+    @Test func refusesAModuleSourceThatIsNotARegularFile() throws {
+        for setUp in ["link", "fifo", "large"] {
+            let root = try makeRoot()
+            defer { root.remove() }
+            let plan = try enablePlan(root)
+            let source = root.module.source
+            let real = root.staging + "/real.so"
+            try FileManager.default.moveItem(atPath: source, toPath: real)
+            switch setUp {
+            case "link": try FileManager.default.createSymbolicLink(atPath: source, withDestinationPath: real)
+            case "fifo": #expect(mkfifo(source, 0o600) == 0)
+            default: try Data(count: SudoInstallPlan.maxModuleSize + 1).write(to: URL(fileURLWithPath: source))
+            }
+            let (status, errors) = try run(plan)
+            #expect(status != 0, "\(setUp)")
+            #expect(errors.contains(setUp == "large" ? "is larger than" : "is not a regular file"), "\(setUp): \(errors)")
+            #expect(!FileManager.default.fileExists(atPath: root.paths.module))
+        }
+    }
+
     @Test func refusesFoldersOthersCanWrite() throws {
         for setUp in ["writable", "link"] {
             let root = try makeRoot()
@@ -614,9 +655,17 @@ private func challenge(
         #expect(SudoStatus(moduleInstalled: true, moduleCurrent: true, pamLineInstalled: true, trusted: true, sudoersInstalled: false, keyExists: true).summary == .partly)
         // Trust that names another build of stew needs enable again.
         #expect(SudoStatus(moduleInstalled: true, moduleCurrent: true, pamLineInstalled: true, trusted: true, sudoersInstalled: true, keyExists: true, peerCurrent: false).summary == .outdated)
-        let source = SudoStatus(moduleInstalled: true, moduleCurrent: true, pamLineInstalled: true, trusted: true, sudoersInstalled: true, keyExists: true, sourceBuild: true, fingerprint: "3f9a 0c41 b7e2 5d18")
-        #expect(source.lines.contains(SudoStatus.sourceBuildNote))
-        #expect(source.lines.contains { $0.contains("(key 3f9a 0c41 b7e2 5d18)") })
+        let withKey = SudoStatus(moduleInstalled: true, moduleCurrent: true, pamLineInstalled: true, trusted: true, sudoersInstalled: true, keyExists: true, fingerprint: "3f9a 0c41 b7e2 5d18")
+        #expect(withKey.lines.contains { $0.contains("(key 3f9a 0c41 b7e2 5d18)") })
+        #expect(!withKey.lines.contains(SudoStatus.cannotApproveNote))
+        // A build without stew's keychain access group says it cannot approve sudo.
+        let source = SudoStatus(moduleInstalled: false, moduleCurrent: nil, pamLineInstalled: false, trusted: false, sudoersInstalled: false, keyExists: false, canApprove: false)
+        #expect(source.lines.contains(SudoStatus.cannotApproveNote))
+        #expect(source.lines.first == "sudo approval: off.")
+        // After the upgrade from a key file: the trust file names a key stew no longer has.
+        let lost = SudoStatus(moduleInstalled: true, moduleCurrent: true, pamLineInstalled: true, trusted: false, sudoersInstalled: true, keyExists: false, keyLost: true)
+        #expect(lost.summary == .partly)
+        #expect(lost.lines.contains(SudoStatus.keyLostNote))
         #expect(SudoStatus(moduleInstalled: false, moduleCurrent: nil, pamLineInstalled: false, trusted: false, sudoersInstalled: false, keyExists: true).summary == .off)
         #expect(SudoStatus(moduleInstalled: true, moduleCurrent: false, pamLineInstalled: true, trusted: true, sudoersInstalled: true, keyExists: true).summary == .outdated)
         #expect(SudoStatus(moduleInstalled: true, moduleCurrent: true, pamLineInstalled: false, trusted: true, sudoersInstalled: true, keyExists: true).summary == .partly)

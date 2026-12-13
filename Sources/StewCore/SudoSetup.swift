@@ -39,8 +39,7 @@ public struct SudoTrustFile: Codable, Equatable, Sendable {
     /// Whether a device other than this Mac may approve. Off: only `this-mac` counts.
     public var allowRemote: Bool
     /// The code requirement the process on the other end of stew's socket must meet before
-    /// the module sends it a challenge: the signed stew's designated requirement, or for a
-    /// source build its cdhash.
+    /// the module sends it a challenge: Apple's anchor, stew's identifier and stew's team.
     public var peerRequirement: String
     public var devices: [Device]
 
@@ -243,8 +242,8 @@ public struct SudoInstallPlan: Equatable, Sendable {
         public var source: String
         /// SHA-256 of the file, lowercase hex.
         public var sha256: String
-        /// The code requirement its signature must meet: the app's team and the module's
-        /// identifier, or for a source build its cdhash.
+        /// The code requirement its signature must meet: Apple's anchor, the module's
+        /// identifier and stew's team.
         public var requirement: String
 
         public init(source: String, sha256: String, requirement: String) {
@@ -274,7 +273,9 @@ public struct SudoInstallPlan: Equatable, Sendable {
             "sudoers": Data((SudoersFile.content(users: state.otherUsers + [user]) ?? "").utf8),
         ]
         var steps = [
-            SudoInstallStep("Copy the PAM module into the work folder and check it", ["/bin/cp", module.source, "$work/pam_stew.so"]),
+            SudoInstallStep("Copy the PAM module into the work folder and check it", ["/bin/sh", "-c", checkRegular, "check", module.source, String(maxModuleSize)]),
+            SudoInstallStep("", ["/bin/sh", "-c", boundedCopy, "copy", module.source, "$work/pam_stew.so", String(maxModuleSize)]),
+            SudoInstallStep("", ["/bin/sh", "-c", checkRegular, "check", "$work/pam_stew.so", String(maxModuleSize)]),
             SudoInstallStep("", ["/bin/sh", "-c", checkHash, "check", "$work/pam_stew.so", module.sha256]),
             SudoInstallStep("", ["/usr/bin/codesign", "--verify", "--strict", "-R", "=" + module.requirement, "$work/pam_stew.so"]),
             SudoInstallStep("Install the PAM module at \(paths.module)", ["/usr/bin/install"] + owner + ["-m", "0444", "$work/pam_stew.so", paths.module]),
@@ -339,6 +340,18 @@ public struct SudoInstallPlan: Equatable, Sendable {
             steps: steps, files: files, folders: paths.guardedFolders, workParent: paths.workParent, ownerUID: ownerUID, makesFolders: false
         )
     }
+
+    /// The largest module the root steps copy. The real one is a few hundred kilobytes.
+    public static let maxModuleSize = 4 * 1024 * 1024
+
+    /// `check FILE MAX`: stops the script unless FILE is a regular file, not a symbolic link,
+    /// of at most MAX bytes. A FIFO or a device in its place would make the copy read
+    /// without end.
+    static let checkRegular = #"if [ -L "$1" ] || [ ! -f "$1" ]; then echo "stew: $1 is not a regular file" >&2; exit 1; fi; [ "$(/usr/bin/stat -f %z "$1")" -le "$2" ] || { echo "stew: $1 is larger than $2 bytes" >&2; exit 1; }"#
+
+    /// `copy FROM TO MAX`: copies at most MAX + 1 bytes, so a file swapped in after the check
+    /// cannot fill the disk, and the check of the copy then refuses one that was too large.
+    static let boundedCopy = #"/usr/bin/head -c "$(( $3 + 1 ))" "$1" > "$2""#
 
     /// `check FILE SHA256`: stops the script unless the file's SHA-256 is SHA256.
     static let checkHash = #"[ "$(/usr/bin/shasum -a 256 "$1" | /usr/bin/cut -c1-64)" = "$2" ] || { echo "stew: $1 is not the file stew checked" >&2; exit 1; }"#
@@ -423,14 +436,18 @@ public struct SudoStatus: Equatable, Sendable {
     /// The trust file's peer requirement is the one this Stew.app meets; nil when there is
     /// none to compare.
     public var peerCurrent: Bool?
-    /// This Stew.app is built from source: its trust pins this build's cdhash.
-    public var sourceBuild: Bool
+    /// This Stew.app may keep the sudo key: its signature carries stew's keychain access
+    /// group. A build from source does not, and cannot approve sudo.
+    public var canApprove: Bool
+    /// The trust file lists a key for this Mac, but stew has none: an earlier build kept it
+    /// in a file, which is gone now.
+    public var keyLost: Bool
     /// The short fingerprint of this Mac's sudo key, when there is one.
     public var fingerprint: String?
 
     public init(
         moduleInstalled: Bool, moduleCurrent: Bool?, pamLineInstalled: Bool, trusted: Bool, sudoersInstalled: Bool, keyExists: Bool,
-        peerCurrent: Bool? = nil, sourceBuild: Bool = false, fingerprint: String? = nil
+        peerCurrent: Bool? = nil, canApprove: Bool = true, keyLost: Bool = false, fingerprint: String? = nil
     ) {
         self.moduleInstalled = moduleInstalled
         self.moduleCurrent = moduleCurrent
@@ -439,7 +456,8 @@ public struct SudoStatus: Equatable, Sendable {
         self.sudoersInstalled = sudoersInstalled
         self.keyExists = keyExists
         self.peerCurrent = peerCurrent
-        self.sourceBuild = sourceBuild
+        self.canApprove = canApprove
+        self.keyLost = keyLost
         self.fingerprint = fingerprint
     }
 
@@ -457,8 +475,11 @@ public struct SudoStatus: Equatable, Sendable {
         return .partly
     }
 
-    /// For a source build: the trust names this build's cdhash, so a rebuild needs enable again.
-    public static let sourceBuildNote = "Built from source: sudo approval trusts this exact build. Run stew sudo enable again after each rebuild."
+    /// For a build without stew's keychain access group, such as one built from source.
+    public static let cannotApproveNote = "This Stew.app cannot approve sudo: only a release is signed with stew's keychain access group, which keeps the sudo key away from other programs. Install a release to approve sudo in stew."
+
+    /// After an upgrade from a build that kept the key in a file.
+    public static let keyLostNote = "stew now keeps the sudo key in the keychain, where only Stew.app can use it, and deleted the old key file. Run `stew sudo enable` again."
 
     public var lines: [String] {
         func mark(_ done: Bool) -> String { done ? "yes" : "no" }
@@ -471,11 +492,12 @@ public struct SudoStatus: Equatable, Sendable {
         ]
         switch summary {
         case .on: lines.insert("sudo approval: on", at: 0)
-        case .off: lines.insert("sudo approval: off. Run `stew sudo enable` to turn it on.", at: 0)
+        case .off: lines.insert(canApprove ? "sudo approval: off. Run `stew sudo enable` to turn it on." : "sudo approval: off.", at: 0)
         case .partly: lines.insert("sudo approval: partly set up. Run `stew sudo enable` again, or `stew sudo disable`.", at: 0)
         case .outdated: lines.insert("sudo approval: on, for an older module or another Stew.app. Run `stew sudo enable` to update it.", at: 0)
         }
-        if sourceBuild { lines.append(Self.sourceBuildNote) }
+        if !canApprove { lines.append(Self.cannotApproveNote) }
+        if keyLost && canApprove { lines.append(Self.keyLostNote) }
         return lines
     }
 }

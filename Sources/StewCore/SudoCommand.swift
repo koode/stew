@@ -504,6 +504,13 @@ extension SudoChallenge {
                 lines.append("-s starts \(shellName) as \(invocation.target)" + (command.isEmpty ? ": a root shell that runs whatever is typed in it." : ", which runs the command.") + " It comes from SHELL in the caller's environment.")
             }
         }
+        if case .edit = invocation.mode {
+            // sudoedit copies the files, opens the copies in the editor as the user, then
+            // writes them back as root: the editor runs as the user, but it decides what the
+            // files end up holding.
+            let editorName = editor.isEmpty ? "sudo's default editor" : ShellQuote.collapsingSpaces(editor)
+            lines.append("sudoedit opens the files in \(editorName), which comes from SUDO_EDITOR, VISUAL or EDITOR in the caller's environment. It runs as you, not as \(invocation.target), and what it saves is written back as \(invocation.target).")
+        }
         if let folder = invocation.folder { lines.append("-D runs the command in \(ShellQuote.quote(folder)).") }
         if let chroot = invocation.chroot { lines.append("-R runs the command with \(ShellQuote.quote(chroot)) as its root folder.") }
         if case .command = invocation.mode, commandPath.isEmpty, invocation.folder == nil, invocation.chroot == nil {

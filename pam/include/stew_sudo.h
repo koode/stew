@@ -4,13 +4,15 @@
 //
 // Formats (the Swift side is Sources/StewCore/SudoChallenge.swift and SudoSetup.swift):
 //
-// Challenge: "STEWSUDO", version byte 2, then fields as tag (1 byte), length (4 bytes, big
+// Challenge: "STEWSUDO", version byte 3, then fields as tag (1 byte), length (4 bytes, big
 // endian) and value, in this order: nonce (32 bytes), issued-at (8 bytes, big endian
 // seconds), user, host, service, tty, cwd, secure path (the search path sudo uses for the
 // command), command index (4 bytes, big endian: the argv index of the command's first word,
 // or 0xFFFFFFFF when the module did not find one), command path (the absolute path sudo
 // runs, empty when the module did not resolve one), shell (the shell `sudo -s` runs, empty
-// otherwise), one field per argument, one per parent process ("PID NAME").
+// otherwise), editor (for sudoedit and `sudo -e`: the first of SUDO_EDITOR, VISUAL and EDITOR
+// that is set and not empty, which sudo runs as the user; empty otherwise), one field per
+// argument, one per parent process ("PID NAME").
 //
 // Reply, one line: "stew-sudo-reply 1 approved DEVICE-ID NONCE-HEX SIGNATURE-BASE64", or
 // "stew-sudo-reply 1 denied|dismissed|timeout".
@@ -66,6 +68,7 @@ typedef struct {
     uint32_t command_index;
     const char *command_path;
     const char *shell;
+    const char *editor;
     const char *const *argv;
     size_t argc;
     const stew_parent *parents;
@@ -83,9 +86,9 @@ int stew_build_challenge(const stew_challenge_input *input, uint8_t *out, size_t
 // Fills argv with pointers into buffer and env_offset with where the environment starts.
 // Returns 0, or -1 when: argc is not expected_argc (what the process itself was started
 // with), the padding holds anything but NUL, the buffer does not hold argc whole strings or
-// more than max of them, an argument is empty, or argv[0]'s last path part is not "sudo" or
-// "sudoedit". An empty argument would let a caller shift words between argv and the
-// environment, so the challenge would show words sudo does not run.
+// more than max of them, argv[0] is empty, or argv[0]'s last path part is not "sudo" or
+// "sudoedit". Later arguments may be empty: each is one NUL, read at its exact offset, so the
+// fixed count keeps words from moving between argv and the environment.
 int stew_parse_procargs(const uint8_t *buffer, size_t length, int expected_argc, const char **argv, size_t max, size_t *argc,
                         size_t *env_offset);
 

@@ -55,6 +55,7 @@ int main(int argc, char **argv) {
         .command_index = STEW_COMMAND_NONE,
         .command_path = "",
         .shell = "",
+        .editor = "",
         .argv = (const char *const *)(argv + 5),
         .argc = (size_t)(argc - 5),
         .parents = parents,
@@ -72,6 +73,7 @@ int main(int argc, char **argv) {
         }
     }
     if (understood && parsed.shell) input.shell = "/bin/zsh";
+    if (understood && parsed.mode == STEW_SUDO_EDIT) input.editor = "/usr/bin/vim";
     static uint8_t challenge[STEW_CHALLENGE_MAX];
     size_t challenge_len = 0;
     if (stew_build_challenge(&input, challenge, sizeof(challenge), &challenge_len) != 0) return finish("error", 7);

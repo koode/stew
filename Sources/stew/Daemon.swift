@@ -141,6 +141,7 @@ enum Daemon {
         coordinator.onUpdate = { reply in updater.run(install: true, completion: reply) }
         watchUpdates(updater, coordinator: coordinator)
         if !Paths.headless {
+            SudoKey.removeLegacyFiles()
             let panel = PanelController(coordinator: coordinator)
             coordinator.onChange = { panel.update() }
             coordinator.onTouchIDStarted = { panel.takeKeyForTouchID() }

@@ -131,6 +131,14 @@ enum Snapshot {
                 peerCurrent: true, fingerprint: "3f9a 0c41 b7e2 5d18"
             ))
         }
+        // A build from source: it cannot approve sudo, and says why.
+        settings("settings-agents-sudo-source", in: directory, height: 1180) { model, _, _ in
+            model.tab = .agents
+            model.showSudoSample(SudoStatus(
+                moduleInstalled: false, moduleCurrent: nil, pamLineInstalled: false, trusted: false, sudoersInstalled: false, keyExists: false,
+                canApprove: false
+            ))
+        }
         // The risk check set to Codex, scrolled down to it.
         settings("settings-agents-risk-codex", in: directory, height: 1180) { model, _, _ in
             model.tab = .agents
@@ -300,7 +308,7 @@ enum Snapshot {
 
     /// A sudo request as pam_stew.so sends it, with the panel's approval ready.
     private static func sudoItem(
-        _ arguments: [String], program: String = "", shell: String = "", tty: String = "/dev/ttys003",
+        _ arguments: [String], program: String = "", shell: String = "", editor: String = "", tty: String = "/dev/ttys003",
         parents: [SudoChallenge.Parent] = [.init(pid: 4812, name: "zsh"), .init(pid: 4790, name: "Ghostty")],
         risk: RiskState = .off, touchID: Bool = true
     ) -> Item {
@@ -310,7 +318,7 @@ enum Snapshot {
             nonce: Data(repeating: 7, count: 32), issuedAt: 1_800_000_000, user: "abby", host: "studio", service: "sudo",
             tty: tty, cwd: "/Users/abby/code/web-app", securePath: SudoersFile.securePath,
             commandIndex: SudoInvocation.parse(arguments).commandIndex, commandPath: program, shell: shell,
-            arguments: arguments, parents: parents
+            editor: editor, arguments: arguments, parents: parents
         )
         let item = Item(
             request: StewRequest(
@@ -351,6 +359,10 @@ enum Snapshot {
         // sudo -s: a root shell, on a Mac without Touch ID.
         ("sudo-shell", { coordinator in
             coordinator.show(sudoItem(["sudo", "-s"], shell: "/bin/zsh", touchID: false))
+        }),
+        // sudoedit, with the editor from the caller's environment named.
+        ("sudo-edit", { coordinator in
+            coordinator.show(sudoItem(["sudoedit", "/etc/hosts"], editor: "/usr/local/bin/code --wait"))
         }),
         // What changes what runs, flagged: -E, an assignment, and spaces that would push the
         // rest of the command out of view.

@@ -954,7 +954,8 @@ extension NSWindow {
 }
 
 /// sudo approval: whether sudo asks stew, and the command that turns it on or off. Settings
-/// does not change it itself: the command needs sudo, and prints each step first.
+/// does not change it itself: the command needs sudo, and prints each step first. A build
+/// without stew's keychain access group cannot approve sudo, so it shows why and no command.
 struct SudoSettingsGroup: View {
     let status: SudoStatus
 
@@ -962,19 +963,25 @@ struct SudoSettingsGroup: View {
         FormGroup(title: "sudo") {
             FormRow(
                 label: "Approve sudo in stew",
-                hint: "sudo shows the command here, and you approve it with Touch ID or your password. Each command asks again. Agents can run sudo without a terminal."
+                hint: status.canApprove
+                    ? "sudo shows the command here, and you approve it with Touch ID or your password. Each command asks again. Agents can run sudo without a terminal."
+                    : SudoStatus.cannotApproveNote
             ) {
-                switch status.summary {
-                case .on: StatusPill(text: "On", tone: .green)
-                case .outdated: StatusPill(text: "Needs an update", tone: .orange)
-                case .partly: StatusPill(text: "Partly set up", tone: .orange)
-                case .off: StatusPill(text: "Off", tone: nil)
+                if !status.canApprove {
+                    StatusPill(text: "Not in this build", tone: nil)
+                } else {
+                    switch status.summary {
+                    case .on: StatusPill(text: "On", tone: .green)
+                    case .outdated: StatusPill(text: "Needs an update", tone: .orange)
+                    case .partly: StatusPill(text: "Partly set up", tone: .orange)
+                    case .off: StatusPill(text: "Off", tone: nil)
+                    }
                 }
             }
-            if status.summary != .off, let fingerprint = status.fingerprint {
+            if status.canApprove, status.summary != .off, let fingerprint = status.fingerprint {
                 FormRow(
                     label: "Key fingerprint",
-                    hint: "The same as stew sudo enable printed when it made this Mac's sudo key." + (status.sourceBuild ? " " + SudoStatus.sourceBuildNote : "")
+                    hint: "The same as stew sudo enable printed when it made this Mac's sudo key."
                 ) {
                     Text(verbatim: fingerprint)
                         .font(TypeScale.mono)
@@ -982,13 +989,15 @@ struct SudoSettingsGroup: View {
                         .textSelection(.enabled)
                 }
             }
-            FormRow(label: status.summary == .on ? "Turn off" : "Turn on", hint: hint) {
-                HStack(spacing: 6) {
-                    Text(verbatim: command)
-                        .font(TypeScale.mono)
-                        .foregroundStyle(Palette.text)
-                        .textSelection(.enabled)
-                    CopyButton(text: command)
+            if status.canApprove {
+                FormRow(label: status.summary == .on ? "Turn off" : "Turn on", hint: hint) {
+                    HStack(spacing: 6) {
+                        Text(verbatim: command)
+                            .font(TypeScale.mono)
+                            .foregroundStyle(Palette.text)
+                            .textSelection(.enabled)
+                        CopyButton(text: command)
+                    }
                 }
             }
         }
@@ -997,8 +1006,8 @@ struct SudoSettingsGroup: View {
     private var command: String { status.summary == .on ? "stew sudo disable" : "stew sudo enable" }
 
     private var hint: String {
-        status.summary == .on
-            ? "Run it in Terminal. It takes out what stew sudo enable added, after asking for sudo once."
-            : "Run it in Terminal. It prints each step, then asks for sudo once to install them."
+        if status.summary == .on { return "Run it in Terminal. It takes out what stew sudo enable added, after asking for sudo once." }
+        let again = status.keyLost ? " stew now keeps the sudo key in the keychain, so run it once more after this update." : ""
+        return "Run it in Terminal. It prints each step, then asks for sudo once to install them." + again
     }
 }

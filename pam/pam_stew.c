@@ -306,6 +306,25 @@ static int authenticate(pam_handle_t *handle, int flags) {
         }
         shell = seen != NULL && seen[0] != '\0' ? seen : (account->pw_shell != NULL && account->pw_shell[0] != '\0' ? account->pw_shell : "/bin/sh");
     }
+    // sudoedit runs the editor as the user, not root, but it chooses which program opens
+    // the files: sudo takes the first of these that is set and not empty.
+    const char *editor = "";
+    if (understood && parsed.mode == STEW_SUDO_EDIT) {
+        static const char *const editor_variables[] = {"SUDO_EDITOR", "VISUAL", "EDITOR"};
+        for (size_t variable = 0; variable < sizeof(editor_variables) / sizeof(editor_variables[0]); variable++) {
+            const char *listed = stew_procargs_env(arguments, arguments_length, env_offset, editor_variables[variable]);
+            const char *seen = getenv(editor_variables[variable]);
+            if ((listed == NULL) != (seen == NULL) || (listed != NULL && strcmp(listed, seen) != 0)) {
+                free(arguments);
+                note("an editor variable differs between the kernel's copy and the process");
+                return PAM_IGNORE;
+            }
+            if (seen != NULL && seen[0] != '\0') {
+                editor = seen;
+                break;
+            }
+        }
+    }
 
     uint8_t nonce[STEW_NONCE_LEN];
     arc4random_buf(nonce, sizeof(nonce));
@@ -321,6 +340,7 @@ static int authenticate(pam_handle_t *handle, int flags) {
         .command_index = command_index,
         .command_path = command_path,
         .shell = shell,
+        .editor = editor,
         .argv = argv,
         .argc = argc,
         .parents = parents,

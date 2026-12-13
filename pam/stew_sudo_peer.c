@@ -1,9 +1,14 @@
 // The check that the process on the other end of the socket is the signed stew, before the
-// module sends it a challenge. A process running as the user can kill stew and bind its
-// socket, and it can load stew's Secure Enclave key blob and ask for signatures, behind a
-// panel of its own. Both only matter if it gets a challenge to sign: the module sends one
-// only to a process whose code signature meets the trust file's requirement, so the key only
-// ever signs what the real stew panel showed.
+// module sends it a challenge. It is the second layer, not the one that keeps a foreign
+// program out. A process running as the user can kill stew and bind its socket. A plain
+// program that does is refused here. One that binds the socket, keeps the listening socket
+// in a child, and then execs the real signed stew in place in the parent (posix_spawn with
+// POSIX_SPAWN_SETEXEC and START_SUSPENDED) passes it: the kernel names the parent as the
+// peer, and by the time the module asks, the parent runs stew's code while the child
+// answers. That child still gets no signature: the sudo key is a Secure Enclave key in stew's
+// keychain access group, and the keychain gives it only to code signed by stew's team with
+// that group in its entitlements. So the challenge can only be signed by the real stew,
+// after its own panel showed it.
 
 #include "stew_sudo.h"
 

@@ -12,7 +12,7 @@ enum SudoCommands {
         case "status", nil:
             print(status().lines.joined(separator: "\n"))
         case "enable":
-            try enable(dryRun: arguments.flags.contains("dry-run"), module: arguments.options["module"])
+            try enable(dryRun: arguments.flags.contains("dry-run"))
         case "disable":
             try disable(dryRun: arguments.flags.contains("dry-run"))
         case let other?:
@@ -35,6 +35,7 @@ enum SudoCommands {
     }
 
     static func status() -> SudoStatus {
+        SudoKey.removeLegacyFiles()
         let fileManager = FileManager.default
         let installed = fileManager.contents(atPath: paths.module)
         let bundled = bundledModule.flatMap(fileManager.contents(atPath:))
@@ -43,6 +44,7 @@ enum SudoCommands {
         let publicKey = try? SudoKey.publicKey()
         let trust = readTrustFile(user: user)
         let trusted = trust?.devices.contains { $0.kind == .thisMac && $0.allowed && $0.publicKey == publicKey?.base64EncodedString() } ?? false
+        let keychainAvailable = SudoKey.keychainAvailable
         let app = SudoCodeIdentity.appPath
         var peerCurrent: Bool?
         if let trust, let app, let module = bundledModule, let identity = try? SudoCodeIdentity.identity(app: app, module: module) {
@@ -51,7 +53,8 @@ enum SudoCommands {
         return SudoStatus(
             moduleInstalled: installed != nil, moduleCurrent: current, pamLineInstalled: SudoPAMConfig.isEnabled(pamLocal),
             trusted: trusted, sudoersInstalled: fileManager.fileExists(atPath: paths.sudoers), keyExists: SudoKey.exists,
-            peerCurrent: peerCurrent, sourceBuild: app.map(SudoCodeIdentity.isSourceBuild(app:)) ?? false,
+            peerCurrent: peerCurrent, canApprove: keychainAvailable,
+            keyLost: publicKey == nil && trust?.devices.contains { $0.kind == .thisMac } == true,
             fingerprint: publicKey.map { SudoKeyFingerprint.of(x963: $0) }
         )
     }
@@ -77,16 +80,19 @@ enum SudoCommands {
         return formatter.string(from: Date())
     }
 
-    static func enable(dryRun: Bool, module: String?) throws {
+    static func enable(dryRun: Bool) throws {
         try refuseRoot()
+        SudoKey.removeLegacyFiles()
         let user = user
         guard let app = SudoCodeIdentity.appPath, let bundled = bundledModule else {
             throw UsageError("run the stew inside Stew.app: sudo approval trusts that app's signature")
         }
-        let sourceBuild = SudoCodeIdentity.isSourceBuild(app: app)
+        // The key lives in stew's keychain access group, which only a release's signature
+        // carries. Without it the key would sit where any program running as the user can
+        // sign with it, so this build does not make one.
+        guard SudoKey.keychainAvailable else { throw UsageError(SudoKey.unavailableNote) }
         // A release installs only the module its own signed bundle carries.
-        if module != nil && !sourceBuild { throw UsageError("--module is for a Stew.app built from source; a release installs its own module") }
-        let moduleSource = module.map { URL(fileURLWithPath: $0).standardizedFileURL.path } ?? bundled
+        let moduleSource = bundled
         guard let moduleData = FileManager.default.contents(atPath: moduleSource) else { throw UsageError("cannot read \(moduleSource)") }
         let identity: SudoCodeIdentity.Identity
         do {
@@ -98,7 +104,7 @@ enum SudoCommands {
 
         let device: SudoTrustFile.Device
         if dryRun {
-            print("- Make a new sudo key for this Mac in the Secure Enclave (\(SudoKey.path)), as you")
+            print("- Make a new sudo key for this Mac in the Secure Enclave, kept in stew's keychain access group, as you")
             device = SudoTrustFile.Device(id: "new-key", name: Coordinator.macName, kind: .thisMac, publicKey: "the new key's public key")
         } else {
             let publicKey = try SudoKey.createPending()
@@ -122,7 +128,6 @@ enum SudoCommands {
         print("")
         print("sudo now asks stew first. Approve each command in the stew panel with Touch ID or your password.")
         print("If stew is not running, sudo asks as before. `stew sudo disable` takes this out again.")
-        if identity.sourceBuild { print(SudoStatus.sourceBuildNote) }
     }
 
     static func disable(dryRun: Bool) throws {
@@ -133,7 +138,7 @@ enum SudoCommands {
         guard !dryRun else { return }
         print(status().lines.joined(separator: "\n"))
         print("")
-        print("sudo no longer asks stew. This Mac's sudo key stays in \(SudoKey.path); `stew sudo enable` makes a new one.")
+        print("sudo no longer asks stew. This Mac's sudo key stays in the keychain; `stew sudo enable` makes a new one.")
     }
 
     private static func refuseRoot() throws {

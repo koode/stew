@@ -119,7 +119,7 @@ public enum CommandTable {
         ], hidden: true),
         command("sudo", "Approve sudo commands in stew with Touch ID", subcommands: [
             command("status", "Show whether sudo asks stew"),
-            command("enable", "Make sudo ask stew first, for every command", options: [sudoDryRun, sudoModule]),
+            command("enable", "Make sudo ask stew first, for every command", options: [sudoDryRun]),
             command("disable", "Take stew out of sudo again", options: [sudoDryRun]),
         ]),
         command("stop", "Stop the daemon"),
@@ -148,7 +148,6 @@ public enum CommandTable {
     ])
 
     private static let sudoDryRun = flag("dry-run", "Print the steps without running them")
-    private static let sudoModule = option("module", "The pam_stew.so to install, for a build outside Stew.app", value: .file)
     private static let action = option("action", "What you want to do")
     private static let reason = option("reason", "Why you want to do it")
     private static let permitCommand = option("command", "The exact command, or - for stdin")

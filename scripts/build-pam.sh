@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Compiles pam_stew.so, the PAM module for sudo approval, for arm64 and x86_64, and signs it
 # ad hoc. release.sh signs it again with the Developer ID; `stew sudo enable` checks the copy
-# it installs against that signature, or for a source build against this one's cdhash.
+# it installs against stew's team. An ad hoc module is never installed: a build from source
+# cannot approve sudo.
 #
 #   scripts/build-pam.sh --out PATH
 #

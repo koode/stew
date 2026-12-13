@@ -26,6 +26,7 @@ enum {
     TAG_COMMAND_INDEX,
     TAG_COMMAND_PATH,
     TAG_SHELL,
+    TAG_EDITOR,
 };
 
 int stew_utf8_valid(const uint8_t *bytes, size_t length) {
@@ -109,7 +110,7 @@ int stew_build_challenge(const stew_challenge_input *input, uint8_t *out, size_t
     size_t offset = 0;
     memcpy(out, challenge_magic, sizeof(challenge_magic));
     offset += sizeof(challenge_magic);
-    out[offset++] = 2;
+    out[offset++] = 3;
     uint8_t issued[8];
     for (int index = 0; index < 8; index++) issued[index] = (uint8_t)(input->issued_at >> (56 - 8 * index));
     if (put_field(out, cap, &offset, TAG_NONCE, input->nonce, STEW_NONCE_LEN) != 0) return -1;
@@ -129,6 +130,7 @@ int stew_build_challenge(const stew_challenge_input *input, uint8_t *out, size_t
     if (put_field(out, cap, &offset, TAG_COMMAND_INDEX, command_index, sizeof(command_index)) != 0) return -1;
     if (put_text(out, cap, &offset, TAG_COMMAND_PATH, input->command_path) != 0) return -1;
     if (put_text(out, cap, &offset, TAG_SHELL, input->shell) != 0) return -1;
+    if (put_text(out, cap, &offset, TAG_EDITOR, input->editor) != 0) return -1;
     for (size_t index = 0; index < input->argc; index++) {
         if (put_text(out, cap, &offset, TAG_ARGUMENT, input->argv[index]) != 0) return -1;
     }
@@ -163,12 +165,15 @@ int stew_parse_procargs(const uint8_t *buffer, size_t length, int expected_argc,
     for (size_t index = path_start + path_size; index < path_start + padded; index++) {
         if (buffer[index] != 0) return -1;
     }
+    // Exactly count strings from exactly this offset. An empty argument is one NUL and is
+    // legal (`sudo sed -i '' file`): with the offset and the count both fixed, it cannot
+    // shift a word between argv and the environment. Only argv[0] must not be empty.
     size_t offset = path_start + padded;
     for (int32_t index = 0; index < count; index++) {
         if (offset >= length) return -1;
         const uint8_t *start = buffer + offset;
         const uint8_t *end = memchr(start, 0, length - offset);
-        if (end == NULL || end == start) return -1;
+        if (end == NULL || (index == 0 && end == start)) return -1;
         argv[index] = (const char *)start;
         offset += (size_t)(end - start) + 1;
     }

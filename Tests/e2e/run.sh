@@ -1793,6 +1793,16 @@ sudo_ask "$SUDO/trusted.json" sudo --preserve-env --us=postgres id & client=$!
 wait_items 1
 control press deny > /dev/null; wait $client
 expect "sudo: a long option prefix reads as sudo reads it" "$(cat "$WORK/daemon.log")" "asks to run /usr/bin/id"
+# An empty argument is an argument: `sudo sed -i '' file` shows it quoted, in its place.
+sudo_ask "$SUDO/trusted.json" sudo sed -i '' /etc/hosts & client=$!
+wait_items 1
+control press deny > /dev/null; wait $client
+expect "sudo: an empty argument shows in its place" "$(cat "$WORK/daemon.log")" "asks to run /usr/bin/sed -i '' /etc/hosts"
+# sudoedit names the editor from the caller's environment, which runs as the user.
+sudo_ask "$SUDO/trusted.json" sudoedit /etc/hosts & client=$!
+wait_items 1
+control press deny > /dev/null; wait $client
+expect "sudo: sudoedit names the editor" "$(cat "$WORK/daemon.log")" "shown with: sudoedit opens the files in /usr/bin/vim"
 
 if [[ "${RISK_CHECK:-0}" == "1" ]]; then
   echo '{"classifier":{"enabled":true,"model":"haiku"},"sound":""}' > "$STEW_CONFIG"
