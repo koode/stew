@@ -16,6 +16,10 @@
 #   STEW_NOTARY_PROFILE    [stew-notary] a `xcrun notarytool store-credentials` profile
 #   STEW_SIGNING_KEY_REF   [op://Private/stew release signing key/private key]
 #   STEW_SIGNING_VAULT     [Private] the vault keygen writes to
+#   STEW_PROVISIONING_PROFILE  the Developer ID provisioning profile for nl.koode.stew, a
+#                          path outside the repository (never commit it). A release needs it;
+#                          a dry run without it warns and signs without the keychain
+#                          entitlements. docs/RELEASING.md says where it comes from.
 #   STEW_R2_BUCKET         [stew-releases]
 #   CLOUDFLARE_ACCOUNT_ID  the account that holds the stew-releases bucket; needed to upload
 #
@@ -39,6 +43,11 @@ readonly bucket="${STEW_R2_BUCKET:-stew-releases}"
 readonly account_id="${CLOUDFLARE_ACCOUNT_ID:-}"
 readonly team_id="PXD36584ME"
 readonly public_base="https://releases.stewcli.com"
+readonly profile="${STEW_PROVISIONING_PROFILE:-}"
+readonly entitlements="$project_root/packaging/stew.entitlements"
+readonly app_identifier="$team_id.nl.koode.stew"
+# The sudo key's keychain access group, the same as KeychainSudoKeyStore.accessGroup.
+readonly keychain_group="$team_id.nl.koode.stew"
 
 readonly build_dir="$project_root/build/release"
 readonly dist_dir="$project_root/build/dist"
@@ -55,7 +64,7 @@ while [[ $# -gt 0 ]]; do
     --tap-dir)
       [[ $# -ge 2 && -n "$2" ]] || fail "--tap-dir needs a path"
       tap_dir="$2"; shift ;;
-    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "unknown argument: $1 (use --dry-run, keygen, --tap-dir PATH or nothing)" ;;
   esac
   shift
@@ -142,9 +151,48 @@ if [[ "$mode" == "release" ]]; then
   [[ -n "$(embedded_public_key)" ]] || fail "Updater.embeddedPublicKey is empty. Run scripts/release.sh keygen first."
   for tool in xcrun op pnpm; do command -v "$tool" > /dev/null || fail "$tool is not installed"; done
   security find-identity -v -p codesigning | grep -qF "$sign_identity" || fail "no signing identity \"$sign_identity\" in the keychain"
+  [[ -n "$profile" ]] || fail "set STEW_PROVISIONING_PROFILE to the Developer ID provisioning profile for nl.koode.stew (docs/RELEASING.md)"
   step "Checking that $zip_key is not published yet"
   if r2_exists "$zip_key"; then
     fail "$bucket/$zip_key already exists. Published versions never change; bump VERSION."
+  fi
+fi
+
+# The profile allows the restricted entitlements in packaging/stew.entitlements: the
+# application identifier and the keychain access group that bind the sudo key to Stew.app.
+# Without a matching profile macOS kills the app at launch, so a profile that does not fit
+# stops the release here.
+check_profile() {
+  local decoded certificate_hash
+  [[ -f "$profile" && ! -L "$profile" ]] || fail "STEW_PROVISIONING_PROFILE $profile is not a file"
+  case "$(cd "$(dirname "$profile")" && pwd)/" in
+    "$project_root"/*) fail "keep the provisioning profile outside the repository: $profile" ;;
+  esac
+  decoded="$(mktemp)"
+  security cms -D -i "$profile" > "$decoded" 2> /dev/null || { rm -f "$decoded"; fail "$profile is not a signed provisioning profile"; }
+  certificate_hash=""
+  if [[ "$mode" == "release" ]]; then
+    certificate_hash="$(security find-identity -v -p codesigning | grep -F "\"$sign_identity\"" | head -n 1 | awk '{print $2}')"
+  fi
+  local expiry
+  if ! expiry="$(python3 -I "$project_root/scripts/check-profile.py" "$decoded" "$team_id" "$app_identifier" "$keychain_group" $certificate_hash)"; then
+    rm -f "$decoded"
+    fail "the provisioning profile $profile does not fit this release"
+  fi
+  rm -f "$decoded"
+  echo "    profile ok, expires $expiry"
+}
+use_profile="no"
+if [[ -n "$profile" ]]; then
+  step "Checking the provisioning profile"
+  check_profile
+  if [[ "$mode" == "release" ]]; then use_profile="yes"; fi
+fi
+if [[ "$mode" == "dry-run" ]]; then
+  if [[ -z "$profile" ]]; then
+    printf 'release: warning: no STEW_PROVISIONING_PROFILE; the dry run signs without the keychain entitlements, so this app cannot approve sudo\n' >&2
+  else
+    printf 'release: warning: an ad hoc signature cannot use the profile; the dry run signs without the keychain entitlements\n' >&2
   fi
 fi
 
@@ -171,7 +219,9 @@ pam_archs="$(lipo -archs "$pam_module")"
 if [[ "$mode" == "release" ]]; then
   step "Signing with \"$sign_identity\" (hardened runtime, timestamp)"
   codesign --force --options runtime --timestamp --identifier nl.koode.stew.pam --sign "$sign_identity" "$pam_module"
-  codesign --force --options runtime --timestamp --identifier nl.koode.stew --sign "$sign_identity" "$app"
+  # The profile goes in before the app is signed, so the signature seals it.
+  cp "$profile" "$app/Contents/embedded.provisionprofile"
+  codesign --force --options runtime --timestamp --identifier nl.koode.stew --entitlements "$entitlements" --sign "$sign_identity" "$app"
 else
   step "Signing ad hoc (dry run)"
   codesign --force --options runtime --timestamp=none --identifier nl.koode.stew.pam --sign - "$pam_module"
@@ -182,6 +232,9 @@ codesign --verify --deep --strict --verbose=2 "$app"
 if [[ "$mode" == "release" ]]; then
   team="$(codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
   [[ "$team" == "$team_id" ]] || fail "signed by team '$team', expected $team_id"
+  [[ "$use_profile" == "yes" && -f "$app/Contents/embedded.provisionprofile" ]] || fail "Stew.app has no embedded provisioning profile"
+  codesign -d --entitlements - --xml "$app" 2> /dev/null | grep -qF "<string>$keychain_group</string>" \
+    || fail "Stew.app is not signed with the keychain access group $keychain_group"
 
   step "Notarizing with profile \"$notary_profile\" (this can take a few minutes)"
   ditto -c -k --keepParent "$app" "$build_dir/notarize.zip"

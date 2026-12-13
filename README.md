@@ -348,6 +348,8 @@ stew sudo status
 stew sudo disable            # take out what enable added
 ```
 
+Only a release can approve sudo. A build from source (`./install.sh`) is not signed with stew's keychain access group, so `stew sudo enable` refuses there and Settings says so.
+
 `stew sudo enable` makes a new sudo key for this Mac in the Secure Enclave and prints its fingerprint. Settings → Agents shows the same fingerprint, so you can tell it is the key you made. Then, as root, it:
 
 - checks that `/usr/local`, `/usr/local/lib`, `/usr/local/lib/pam`, `/etc/stew`, `/etc/sudoers.d` and `/etc/pam.d` are owned by root and that no group or other user can write them, and makes the missing ones (root:wheel, mode 0755);
@@ -367,8 +369,8 @@ stew only asks for sudo while this file is in place. Without it, `stew sudo stat
 How it works:
 
 - sudo runs `pam_stew.so`. The module builds a challenge from the exact command, the program sudo will run, your user, the terminal, the folder, the processes above sudo and a random nonce.
-- It connects to the stew socket and checks the code signature of the process on the other end against the requirement in `/etc/stew/sudo-devices/<you>`. A process that only took over the socket never sees the challenge, and sudo asks the way it did before. The requirement comes from Stew.app's own signature. For a release it names the developer, so updates keep working. A build from source has no developer certificate, so the requirement names that exact build: run `stew sudo enable` again after each rebuild.
-- The panel shows that challenge. Options that change what runs are flagged: `-E` and other kept environment variables, `NAME=value` words, `-s` and `-i` with the shell they start, `-D` and `-R`. When stew cannot read sudo's options the way sudo does, it shows the whole command line with a warning. The processes listed under "Asked by" named themselves, so they are not proof of who asked.
+- It connects to the stew socket and checks the code signature of the process on the other end against the requirement in `/etc/stew/sudo-devices/<you>`: Apple's anchor, stew's identifier and stew's team, so updates keep working. A plain process that took over the socket never sees the challenge, and sudo asks the way it did before. This check is a second layer: a process can pass it by starting the real Stew.app in its own place while a child of it answers. It still cannot sign, because only Stew.app can use the key (see below).
+- The panel shows that challenge. Options that change what runs are flagged: `-E` and other kept environment variables, `NAME=value` words, `-s` and `-i` with the shell they start, the editor `sudoedit` opens (from `SUDO_EDITOR`, `VISUAL` or `EDITOR`), `-D` and `-R`. When stew cannot read sudo's options the way sudo does, it shows the whole command line with a warning. The processes listed under "Asked by" named themselves, so they are not proof of who asked.
 - Approve with the Touch ID box, or **Use password**. Each command gets its own check: no approval is reused. Apple Watch does not approve sudo.
 - stew signs the challenge with the Secure Enclave key, which only works right after you authenticated. The module checks the signature and the nonce against the key in `/etc/stew/sudo-devices`, and only then lets sudo through.
 - If stew is not running, you close the panel or it runs out of time, sudo asks the way it did before.
@@ -376,7 +378,9 @@ How it works:
 - ⌘↩ never approves sudo, and sudo requests never go to your iPhone or a paired Mac.
 - Agents run plain `sudo`. `sudo -n` skips every method that asks, so it fails without asking stew.
 
-The key is in `~/Library/Application Support/stew/sudo-key`. It only works on this Mac, and only with your fingerprint or password, but any process running as you can ask the Secure Enclave to use it and so make you see a Touch ID prompt for its own challenge. The panel always shows what you approve.
+The key is in the keychain, in stew's own access group. The keychain gives it only to code signed by stew's team with that group, so another program running as you cannot sign with it, not even behind a panel of its own. It only works on this Mac, and only right after your fingerprint or password. Earlier versions kept the key in a file; stew deletes that file, and `stew sudo status` asks you to run `stew sudo enable` again.
+
+What is left: a program running as you can draw a window over the panel's text, as it can over any app on macOS. Deny falls through to sudo's next methods.
 
 ## On your iPhone
 
