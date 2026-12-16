@@ -15,6 +15,12 @@ public enum SeverityRules {
         severity == .critical && config.criticalNeedsStrongApprove
     }
 
+    /// The same for a paired Mac's request. The Mac that asked takes a held button from a
+    /// phone for it, so this panel asks for the stronger shortcut whatever its own setting.
+    public static func needsStrongApprove(peerConfirmation: PhoneConfirmation?) -> Bool {
+        peerConfirmation == .hold
+    }
+
     /// Seconds added to the time to answer: high and critical get time to read first.
     public static func extraTime(_ severity: Severity?, config: StewConfig.ClassifierConfig) -> Double {
         guard let severity, severity >= .high else { return 0 }

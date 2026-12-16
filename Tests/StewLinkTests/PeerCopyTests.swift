@@ -119,3 +119,24 @@ private extension StewRequest {
         return nil
     }
 }
+
+@Test(arguments: [Severity.high, .critical])
+func anApprovalAfterTheRatingIsTaken(severity: Severity) {
+    let config = StewConfig.ClassifierConfig()
+    let asked = SeverityRules.phoneConfirmation(severity, config: config)
+    #expect(asked != nil)
+    #expect(SeverityRules.acceptsPhoneApproval(confirmation: asked, confirmed: PeerCopy.confirmed(.approve, shown: asked)))
+    // Approved before the rating reached this Mac: the user never saw it.
+    #expect(!SeverityRules.acceptsPhoneApproval(confirmation: asked, confirmed: PeerCopy.confirmed(.approve, shown: nil)))
+}
+
+@Test func onlyAnApprovalSaysItWasConfirmed() {
+    #expect(PeerCopy.confirmed(.deny, shown: .confirm) == nil)
+    #expect(PeerCopy.confirmed(.approve, shown: nil) == nil)
+}
+
+@Test func aPairedMacsCriticalRequestNeedsTheStrongerShortcut() {
+    #expect(SeverityRules.needsStrongApprove(peerConfirmation: .hold))
+    #expect(!SeverityRules.needsStrongApprove(peerConfirmation: .confirm))
+    #expect(!SeverityRules.needsStrongApprove(peerConfirmation: nil))
+}

@@ -333,6 +333,16 @@ public enum PeerCopy {
         }
     }
 
+    /// What an approval from this panel says about the extra confirmation the other Mac asks
+    /// for. A paired Mac follows the rules of the Mac that asked, not the phone's: its
+    /// panel shows the severity, and critical needs the stronger approve shortcut. `shown`
+    /// is the confirmation the copy had when the user answered; nil before the rating
+    /// arrived, so the other Mac refuses an approval given without seeing it.
+    public static func confirmed(_ choice: LinkChoice, shown: PhoneConfirmation?) -> Bool? {
+        guard choice == .approve, shown != nil else { return nil }
+        return true
+    }
+
     /// What the other Mac knows of a request's risk, for the copy shown here. The other
     /// Mac runs the check; this Mac shows its result, in the first message and in updates.
     public enum Risk: Equatable, Sendable {

@@ -254,14 +254,14 @@ final class PeerRelay: ObservableObject {
             case .request:
                 let request = try channel.open(frame.envelope, as: LinkRequest.self, replay: &replay)
                 guard request.requestId == frame.envelope.requestId, PeerCopy.shows(request.request) else { return .handled }
-                coordinator.showPeerCopy(request.request, risk: PeerCopy.risk(of: request), from: pairing.macName, linkID: request.requestId) { [weak self] item, response in
+                coordinator.showPeerCopy(request.request, risk: PeerCopy.risk(of: request), confirmation: request.confirmation, from: pairing.macName, linkID: request.requestId) { [weak self] item, response in
                     self?.answer(item, response, over: pairingId)
                 }
             case .update:
                 // The other Mac's risk check ended after it sent the request.
                 let update = try channel.open(frame.envelope, as: LinkRequest.self, replay: &replay)
                 guard update.requestId == frame.envelope.requestId else { return .handled }
-                coordinator.updatePeerCopy(linkID: update.requestId, risk: PeerCopy.risk(of: update))
+                coordinator.updatePeerCopy(linkID: update.requestId, risk: PeerCopy.risk(of: update), confirmation: update.confirmation)
             case .resolved:
                 coordinator.dropPeerCopy(linkID: frame.envelope.requestId)
             case .unpair:
@@ -282,7 +282,10 @@ final class PeerRelay: ObservableObject {
         guard let linkID = item.peerLinkID,
               let choice = PeerCopy.choice(for: response, to: item.request, flow: item.flow) else { return }
         let peerName = item.peer ?? "the other Mac"
-        let answer = LinkAnswer(requestId: linkID, choice: choice, note: response.note, phoneName: phone.macName)
+        let answer = LinkAnswer(
+            requestId: linkID, choice: choice, note: response.note, phoneName: phone.macName,
+            confirmed: PeerCopy.confirmed(choice, shown: item.peerConfirmation)
+        )
         send(answer, over: pairingId) { [weak self] result in
             guard let result, !result.accepted else { return }
             self?.coordinator?.showNotice(NotifyRequest(title: "\(peerName) did not take the answer", body: result.message, level: .warning))

@@ -85,6 +85,9 @@ final class Item: ObservableObject, Identifiable {
     var peer: String?
     /// For a copy from a paired Mac: that Mac's id of the request.
     var peerLinkID: String?
+    /// For a copy from a paired Mac: the extra confirmation that Mac asks for, once its
+    /// risk check rated the request.
+    var peerConfirmation: PhoneConfirmation?
     /// Option under the mouse, so its preview shows.
     @Published var hoveredOption: Int?
     /// For a needs item: its id in needs.json.
@@ -418,7 +421,7 @@ final class Coordinator: ObservableObject {
     /// to the phone and writes grants, so this copy has no risk check, no history and no
     /// phone push. While paused, it is not shown; that Mac keeps waiting.
     @discardableResult
-    func showPeerCopy(_ request: StewRequest, risk: PeerCopy.Risk, from peer: String, linkID: String, onAnswer: @escaping (Item, StewResponse) -> Void) -> Item? {
+    func showPeerCopy(_ request: StewRequest, risk: PeerCopy.Risk, confirmation: PhoneConfirmation?, from peer: String, linkID: String, onAnswer: @escaping (Item, StewResponse) -> Void) -> Item? {
         reloadConfigIfChanged()
         guard activePause == nil, !items.contains(where: { $0.peerLinkID == linkID }) else { return nil }
         var shown = request
@@ -432,7 +435,7 @@ final class Coordinator: ObservableObject {
             onAnswer(item, response)
         }
         item.timeLimit = shown.timeLimit(defaultTimeout: config.responseTimeout)
-        Self.apply(risk, to: item)
+        Self.apply(risk, confirmation: confirmation, to: item)
         let wasEmpty = items.isEmpty
         items.append(item)
         arrangeQueue()
@@ -444,14 +447,15 @@ final class Coordinator: ObservableObject {
     }
 
     /// The paired Mac sent news of its request, such as the risk check's result.
-    func updatePeerCopy(linkID: String, risk: PeerCopy.Risk) {
+    func updatePeerCopy(linkID: String, risk: PeerCopy.Risk, confirmation: PhoneConfirmation?) {
         guard let item = items.first(where: { $0.peerLinkID == linkID }) else { return }
-        Self.apply(risk, to: item)
+        Self.apply(risk, confirmation: confirmation, to: item)
         changed()
     }
 
     /// The other Mac runs the risk check; its copy here shows that result.
-    private static func apply(_ risk: PeerCopy.Risk, to item: Item) {
+    private static func apply(_ risk: PeerCopy.Risk, confirmation: PhoneConfirmation?, to item: Item) {
+        item.peerConfirmation = confirmation
         switch risk {
         case .blocked(let blocked, let explaining):
             item.risk = .blocked(blocked)
@@ -1649,6 +1653,7 @@ final class Coordinator: ObservableObject {
     /// the call, or the risk check says it is critical.
     func needsStrongApprove(_ item: Item) -> Bool {
         item.isHardDeny || SeverityRules.needsStrongApprove(item.risk.assessment?.severity, config: config.classifier)
+            || SeverityRules.needsStrongApprove(peerConfirmation: item.peerConfirmation)
     }
 
     /// "More time": adds `extendBy`, or `seconds` when given, to the clock, running or paused.
