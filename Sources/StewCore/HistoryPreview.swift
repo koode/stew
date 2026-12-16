@@ -21,6 +21,12 @@ extension StewRequest {
         case .needs(var needs):
             needs.commands = needs.commands.map { NeedsCommand(label: $0.label, command: CommandText.masked($0.command)) }
             copy.prompt = .needs(needs)
+        case .sudo(let sudo):
+            // History keeps what the panel showed, masked, and not the challenge: its argv
+            // is the unmasked command.
+            var permission = sudo.parsed?.asPermission ?? PermissionRequest(action: "sudo", reason: "")
+            permission.command = permission.command.map { CommandText.masked($0) }
+            copy.prompt = .permission(permission)
         case .question, .notify:
             break
         }
@@ -36,7 +42,7 @@ extension HistoryEntry {
         let session = SessionInfo(name: session, cwd: cwd)
         let prompt: Prompt
         switch kind {
-        case "permission":
+        case "permission", "sudo":
             prompt = .permission(PermissionRequest(action: summary, command: command, reason: detail ?? "", blocked: blocked))
         case "question":
             prompt = .question(QuestionSet(questions: Self.questions(fromDetail: detail, summary: summary)))

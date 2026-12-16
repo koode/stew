@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Assembles Stew.app around a built stew binary. It does not compile or sign.
+# Assembles Stew.app around a built stew binary. It compiles only the PAM module for sudo
+# approval (scripts/build-pam.sh, which signs it ad hoc), and signs nothing else.
 #
 #   scripts/build-app.sh --binary PATH --out DIR [--version X.Y.Z] [--build N] [--source-build]
 #
@@ -68,6 +69,8 @@ cp "$project_root/Resources/Fonts/BricolageGrotesque.ttf" "$project_root/Resourc
 mkdir -p "$app/Contents/Resources/skill"
 cp "$project_root/plugin/skills/stew/SKILL.md" "$app/Contents/Resources/skill/SKILL.md"
 install -m 755 "$project_root/uninstall.sh" "$app/Contents/Resources/uninstall.sh"
+# The PAM module that `stew sudo enable` installs, for arm64 and x86_64.
+"$project_root/scripts/build-pam.sh" --out "$app/Contents/Resources/pam/pam_stew.so" > /dev/null || fail "could not build pam_stew.so"
 # Pre-generated completion scripts, for package managers that link them in place
 # (the Homebrew cask's zsh_completion and fish_completion) instead of running stew.
 mkdir -p "$app/Contents/Resources/completions"

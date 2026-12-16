@@ -335,6 +335,53 @@ The answer goes to the Claude Code session that asked, through the hooks, at its
 
 Waiting requests and late answers are in `~/Library/Application Support/stew/late-answers.json` (mode 0600). A late secret is not: the file holds a placeholder, and the hook fetches the secret from the daemon's memory once, when it delivers the answer.
 
+## sudo in stew
+
+stew can ask for sudo. The panel shows the command, who asked and stew's risk check, and you approve it with Touch ID or your password. This also works for an agent that runs sudo without a terminal, where sudo could not ask for a password at all.
+
+![A sudo request in the panel](docs/images/sudo-light.png)
+
+```bash
+stew sudo enable --dry-run   # print the steps, change nothing
+stew sudo enable             # print the steps, then run them with one sudo
+stew sudo status
+stew sudo disable            # take out what enable added
+```
+
+Only a release can approve sudo. A build from source (`./install.sh`) is not signed with stew's keychain access group, so `stew sudo enable` refuses there and Settings says so.
+
+`stew sudo enable` makes a new sudo key for this Mac in the Secure Enclave and prints its fingerprint. Settings → Agents shows the same fingerprint, so you can tell it is the key you made. Then, as root, it:
+
+- checks that `/usr/local`, `/usr/local/lib`, `/usr/local/lib/pam`, `/etc/stew`, `/etc/sudoers.d` and `/etc/pam.d` are owned by root and that no group or other user can write them, and makes the missing ones (root:wheel, mode 0755);
+- writes its files into a new root-owned folder, checks their SHA-256 hashes and the module's code signature there, and installs only from that folder;
+- installs `pam_stew.so` from Stew.app to `/usr/local/lib/pam/pam_stew.so`;
+- writes `/etc/stew/sudo-devices/<you>`, which lists the public key of this Mac and the code requirement of Stew.app (root-owned, mode 0644);
+- writes `/etc/sudoers.d/zz-stew`, checked with `visudo -c`, and takes out the `/etc/sudoers.d/stew` an earlier version wrote;
+- keeps a backup of `/etc/pam.d/sudo_local` and puts `auth sufficient /usr/local/lib/pam/pam_stew.so` above its other lines. Touch ID and other methods below it stay.
+
+The sudoers file has two lines for you, and both change how sudo behaves:
+
+- `Defaults:<you> timestamp_timeout=0`: sudo asks again for every command.
+- `Defaults:<you> secure_path="/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin"`: sudo looks up the command on this path, not on your `PATH`. The module looks it up the same way, and the panel shows the full path of the program that runs. Homebrew's `/opt/homebrew/bin` is not on it, because any process running as you can write there. Run Homebrew programs with their full path.
+
+stew only asks for sudo while this file is in place. Without it, `stew sudo status` does not say on.
+
+How it works:
+
+- sudo runs `pam_stew.so`. The module builds a challenge from the exact command, the program sudo will run, your user, the terminal, the folder, the processes above sudo and a random nonce.
+- It connects to the stew socket and checks the code signature of the process on the other end against the requirement in `/etc/stew/sudo-devices/<you>`: Apple's anchor, stew's identifier and stew's team, so updates keep working. A plain process that took over the socket never sees the challenge, and sudo asks the way it did before. This check is a second layer: a process can pass it by starting the real Stew.app in its own place while a child of it answers. It still cannot sign, because only Stew.app can use the key (see below).
+- The panel shows that challenge. Options that change what runs are flagged: `-E` and other kept environment variables, `NAME=value` words, `-s` and `-i` with the shell they start, the editor `sudoedit` opens (from `SUDO_EDITOR`, `VISUAL` or `EDITOR`), `-D` and `-R`. When stew cannot read sudo's options the way sudo does, it shows the whole command line with a warning. The processes listed under "Asked by" named themselves, so they are not proof of who asked.
+- Approve with the Touch ID box, or **Use password**. Each command gets its own check: no approval is reused. Apple Watch does not approve sudo.
+- stew signs the challenge with the Secure Enclave key, which only works right after you authenticated. The module checks the signature and the nonce against the key in `/etc/stew/sudo-devices`, and only then lets sudo through.
+- If stew is not running, you close the panel or it runs out of time, sudo asks the way it did before.
+- **Deny** (⌘D) does not refuse the command on its own. macOS's PAM moves on from a failed `sufficient` method, so sudo then asks with the methods below stew's, such as Touch ID or your password. Deny means "not through stew".
+- ⌘↩ never approves sudo, and sudo requests never go to your iPhone or a paired Mac.
+- Agents run plain `sudo`. `sudo -n` skips every method that asks, so it fails without asking stew.
+
+The key is in the keychain, in stew's own access group. The keychain gives it only to code signed by stew's team with that group, so another program running as you cannot sign with it, not even behind a panel of its own. It only works on this Mac, and only right after your fingerprint or password. Earlier versions kept the key in a file; stew deletes that file, and `stew sudo status` asks you to run `stew sudo enable` again.
+
+What is left: a program running as you can draw a window over the panel's text, as it can over any app on macOS. Deny falls through to sudo's next methods.
+
 ## On your iPhone
 
 When a request stays open while you are away from your Mac, stew can send it to your iPhone as a notification you can answer: Approve (Face ID first on a locked phone), Deny, More time, a question's options, a typed reply to an input, or Done and the other answers on a needs item. A secret input is typed on the Mac or in the stew app's masked field, never in a notification; the notification offers Enter in app, Give me 5 min and I'll enter it later. The answer goes back to the Mac, end-to-end encrypted through a relay that cannot read it. It needs the stew iPhone app, which is distributed through TestFlight while stew is in beta. Pair a phone in `stew settings` → Remote → Pair device.
@@ -514,6 +561,7 @@ The window has seven panes, picked from its toolbar:
 - **Signed updates only.** An update needs a valid Ed25519 signature from the stew release key and Koode's Developer ID code signature. The release server only serves the files.
 - **Local files only.** The socket is `~/Library/Application Support/stew/stew.sock` (mode 0600). Approvals are in `grants.json` next to it. Open needs items are in `needs.json` (mode 0600), with their commands as given so the copy button copies the real command; the panel and the history show secrets as `••••`. Copies of request images are in `images/` next to it, and go with their history entry. Logs go to `~/Library/Logs/stew.log`.
 - **Paired Macs count only after both panels confirm.** A Mac that joins a code must show the six digits the user types on the other Mac (its panel or Settings → Remote), as an iPhone does, and the user allows it on its own panel. The pairing back to it is taken only from the keys of the Mac the user confirmed. A paired Mac can only answer the requests it was sent; it cannot stop, pause or update the other Mac's stew.
+- **sudo needs a signature.** `pam_stew.so` lets sudo through only for a Secure Enclave signature over the exact challenge it sent, by a key listed in the root-owned `/etc/stew/sudo-devices/<user>`. It refuses that file if root does not own it or others can write it. The module runs no commands and writes no logs; stew's log names the command.
 - **Web links only.** A needs item's links must be `http` or `https`, so a click can only open the browser, never a file or an app.
 
 ## Uninstall

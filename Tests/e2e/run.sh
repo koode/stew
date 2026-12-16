@@ -57,6 +57,31 @@ print(json.dumps({"id":"00000000-0000-0000-0000-%012d"%int(float(sys.argv[2])),"
 # these keep it, and every hooks test below, off the real ones.
 export STEW_CLAUDE_USER_SETTINGS="$WORK/claude-settings.json" STEW_CODEX_HOME="$WORK/codex"
 
+# sudo approval: the headless daemon signs with a throwaway software key made here, in
+# place of the Secure Enclave key. A SEC1 P-256 key holds the private value at bytes 7..39
+# and the public point in its last 65 bytes.
+SUDO="$WORK/sudo"
+mkdir -p "$SUDO"
+openssl ecparam -name prime256v1 -genkey -noout -outform DER -out "$SUDO/key.der" 2> /dev/null
+openssl ecparam -name prime256v1 -genkey -noout -outform DER -out "$SUDO/other.der" 2> /dev/null
+export STEW_SUDO_TEST_KEY="$(python3 -c 'import base64,sys;print(base64.b64encode(open(sys.argv[1],"rb").read()[7:39]).decode())' "$SUDO/key.der")"
+# The module talks only to a peer whose code signature meets the trust file's requirement.
+# The test daemon is this build's linker-signed binary, so its cdhash names it.
+SUDO_PEER="cdhash H\"$(codesign -dv --verbose=4 "$STEW" 2>&1 | sed -n 's/^CDHash=//p')\""
+trust_file() { # key file, output, allowRemote, kind, allowed
+  python3 -c 'import base64,hashlib,json,sys
+public=open(sys.argv[1],"rb").read()[-65:]
+device={"id":hashlib.sha256(public).digest()[:16].hex(),"name":"e2e","kind":sys.argv[4],"publicKey":base64.b64encode(public).decode(),"allowed":sys.argv[5]=="true"}
+json.dump({"version":2,"allowRemote":sys.argv[3]=="true","peerRequirement":sys.argv[6],"devices":[device]},open(sys.argv[2],"w"))' "$@" "$SUDO_PEER"
+}
+trust_file "$SUDO/key.der" "$SUDO/trusted.json" false this-mac true
+trust_file "$SUDO/other.der" "$SUDO/other.json" false this-mac true
+trust_file "$SUDO/key.der" "$SUDO/disallowed.json" false this-mac false
+trust_file "$SUDO/key.der" "$SUDO/remote.json" false iphone true
+xcrun clang -std=c11 -Wall -Werror -I "$ROOT/pam/include" -o "$SUDO/client" \
+  "$ROOT/Tests/e2e/sudo-client.c" "$ROOT/pam/stew_sudo.c" "$ROOT/pam/stew_sudo_socket.c" "$ROOT/pam/stew_sudo_peer.c" \
+  -framework Security -framework CoreFoundation
+
 "$STEW" daemon 2> "$WORK/daemon.log" &
 DAEMON=$!
 stop_all() {
@@ -1705,6 +1730,79 @@ control press deny > /dev/null; wait $client
 expect "risk: Check with Codex checks a Claude Code request with Codex" "$(cat "$WORK/out")" '"summary":"Codex stub verdict."'
 grep -qxF "gpt-6.1-terra" "$STEW_CODEX_STUB_LOG" && pass "risk: classifier.codexModel picks the model" || fail "risk: classifier.codexModel picks the model" "$(cat "$STEW_CODEX_STUB_LOG")"
 echo '{"classifier":{"enabled":false},"sound":""}' > "$STEW_CONFIG"
+
+# sudo approval, with a stand-in for pam_stew.so built from the module's own code.
+sudo_ask() { # trust file, argv...: the client's verdict lands in $WORK/sudo-out
+  local trust="$1"
+  shift
+  "$SUDO/client" "$STEW_SOCKET" "$trust" - 0 "$@" > "$WORK/sudo-out" 2> "$WORK/sudo-err"
+}
+sudo_ask "$SUDO/trusted.json" sudo -u postgres dropdb billing_staging & client=$!
+wait_items 1
+state=$(control state)
+expect "sudo: the panel shows a sudo request" "$state" "kind=sudo"
+expect "sudo: deny and more time only, no approve key" "$state" "keys=⌘. ⌘D ⌘E"
+control press approve > /dev/null
+sleep 0.3
+expect "sudo: the approve key does not approve" "$(control state)" "items=1 "
+control touchid > /dev/null; wait $client
+expect "sudo: Touch ID signs a reply the module accepts" "$(cat "$WORK/sudo-out")" "valid"
+expect "sudo: the command is in stew's log" "$(cat "$WORK/daemon.log")" "dropdb billing_staging"
+
+for case in "other.json:a key the trust file does not list" "disallowed.json:a device that is not allowed" "remote.json:a remote device without allowRemote"; do
+  sudo_ask "$SUDO/${case%%:*}" sudo ls & client=$!
+  wait_items 1; control touchid > /dev/null; wait $client
+  expect "sudo: the module refuses ${case#*:}" "$(cat "$WORK/sudo-out")" "invalid"
+done
+
+sudo_ask "$SUDO/trusted.json" sudo -s & client=$!
+wait_items 1; control press deny > /dev/null; wait $client
+expect "sudo: deny reaches the module as denied" "$(cat "$WORK/sudo-out")" "denied"
+sudo_ask "$SUDO/trusted.json" sudo ls & client=$!
+wait_items 1; control press dismiss > /dev/null; wait $client
+expect "sudo: dismiss reaches the module as dismissed" "$(cat "$WORK/sudo-out")" "dismissed"
+expect "sudo: History keeps sudo requests" "$("$STEW" history --json 2>/dev/null | tail -3)" '"kind":"sudo"'
+
+# The peer check: the challenge goes only to a process that meets the requirement.
+"$SUDO/client" "$STEW_SOCKET" "$SUDO/trusted.json" 'identifier "nl.koode.stew" and anchor apple generic' 0 sudo ls > "$WORK/sudo-out" 2> "$WORK/sudo-err"
+expect "sudo: a peer without stew's Developer ID signature is refused" "$(cat "$WORK/sudo-out")" "peer"
+"$SUDO/client" "$STEW_SOCKET" "$SUDO/trusted.json" - 1 sudo ls > "$WORK/sudo-out" 2> "$WORK/sudo-err"
+expect "sudo: a peer without the hardened runtime is refused" "$(cat "$WORK/sudo-out") $(cat "$WORK/sudo-err")" "peer sudo-client: the peer is not signed with the hardened runtime"
+expect "sudo: a refused peer never shows a panel" "$(control state)" "items=0 "
+# Another program on a socket of its own, signed as itself: it never gets a challenge.
+python3 -I -c 'import socket,sys
+server=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM); server.bind(sys.argv[1]); server.listen(1)
+open(sys.argv[2],"w").close()
+connection,_=server.accept(); connection.settimeout(2)
+try: data=connection.recv(65536)
+except OSError: data=b""
+open(sys.argv[2],"wb").write(data)' "$SUDO/fake.sock" "$SUDO/fake-got" & fake=$!
+for _ in $(seq 1 50); do [[ -S "$SUDO/fake.sock" ]] && break; sleep 0.1; done
+"$SUDO/client" "$SUDO/fake.sock" "$SUDO/trusted.json" - 0 sudo ls > "$WORK/sudo-out" 2> "$WORK/sudo-err"
+wait $fake
+expect "sudo: another program on the socket is refused" "$(cat "$WORK/sudo-out")" "peer"
+[[ ! -s "$SUDO/fake-got" ]] && pass "sudo: another program on the socket gets no challenge" || fail "sudo: another program on the socket gets no challenge" "$(wc -c < "$SUDO/fake-got") bytes"
+
+# What the panel shows comes from the module's reading of argv, signed with the rest.
+sudo_ask "$SUDO/trusted.json" sudo -E ls & client=$!
+wait_items 1
+control press deny > /dev/null; wait $client
+expect "sudo: the panel resolves the program on sudo's search path" "$(cat "$WORK/daemon.log")" "asks to run /bin/ls"
+expect "sudo: the panel flags -E" "$(cat "$WORK/daemon.log")" "shown with: -E keeps your whole environment"
+sudo_ask "$SUDO/trusted.json" sudo --preserve-env --us=postgres id & client=$!
+wait_items 1
+control press deny > /dev/null; wait $client
+expect "sudo: a long option prefix reads as sudo reads it" "$(cat "$WORK/daemon.log")" "asks to run /usr/bin/id"
+# An empty argument is an argument: `sudo sed -i '' file` shows it quoted, in its place.
+sudo_ask "$SUDO/trusted.json" sudo sed -i '' /etc/hosts & client=$!
+wait_items 1
+control press deny > /dev/null; wait $client
+expect "sudo: an empty argument shows in its place" "$(cat "$WORK/daemon.log")" "asks to run /usr/bin/sed -i '' /etc/hosts"
+# sudoedit names the editor from the caller's environment, which runs as the user.
+sudo_ask "$SUDO/trusted.json" sudoedit /etc/hosts & client=$!
+wait_items 1
+control press deny > /dev/null; wait $client
+expect "sudo: sudoedit names the editor" "$(cat "$WORK/daemon.log")" "shown with: sudoedit opens the files in /usr/bin/vim"
 
 if [[ "${RISK_CHECK:-0}" == "1" ]]; then
   echo '{"classifier":{"enabled":true,"model":"haiku"},"sound":""}' > "$STEW_CONFIG"

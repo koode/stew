@@ -8,7 +8,17 @@ Releases are served from the R2 bucket `stew-releases` at `https://releases.stew
 | `latest.json` | `no-store` | Every release. It is the only object that moves. |
 | `install.sh` | `public, max-age=300` | When `scripts/install-release.sh` changes. |
 
-`scripts/release.sh` builds, signs, notarizes, signs the zip for the updater and uploads. It needs Xcode, the 1Password CLI (`op`), pnpm, a wrangler login, and `CLOUDFLARE_ACCOUNT_ID` set to the Cloudflare account that holds the `stew-releases` bucket.
+`scripts/release.sh` builds, signs, notarizes, signs the zip for the updater and uploads. It needs Xcode, the 1Password CLI (`op`), pnpm, a wrangler login, `CLOUDFLARE_ACCOUNT_ID` set to the Cloudflare account that holds the `stew-releases` bucket, and `STEW_PROVISIONING_PROFILE` set to the provisioning profile below.
+
+## The provisioning profile
+
+A release is signed with the entitlements in `packaging/stew.entitlements`: the application identifier `PXD36584ME.nl.koode.stew`, the team identifier and the keychain access group `PXD36584ME.nl.koode.stew`. The sudo key lives in that access group, so only Stew.app can sign sudo approvals with it. These are restricted entitlements: macOS kills the app at launch unless an embedded provisioning profile allows them.
+
+- **Where it comes from.** The Apple Developer portal: Certificates, Identifiers & Profiles → Identifiers → an App ID `nl.koode.stew` (explicit, no extra capabilities: every App ID allows keychain access groups with the team prefix). Then Profiles → + → Developer ID, pick that App ID and the "Developer ID Application: Koode (PXD36584ME)" certificate, and download the `.provisionprofile`.
+- **Where it lives.** Outside this repository, for example `~/Library/Developer/Profiles/stew-developer-id.provisionprofile`. Never commit it. Point the release at it: `STEW_PROVISIONING_PROFILE=~/Library/Developer/Profiles/stew-developer-id.provisionprofile scripts/release.sh`.
+- **What the script checks.** It decodes the profile with `security cms -D -i` and stops unless it is a Developer ID profile (all devices, macOS) for team PXD36584ME, its application identifier is `PXD36584ME.nl.koode.stew`, its keychain access groups cover `PXD36584ME.nl.koode.stew` (`PXD36584ME.*` does), it has not expired, and it lists the signing certificate (`scripts/check-profile.py`). It then copies it to `Stew.app/Contents/embedded.provisionprofile`, signs the app with `--entitlements packaging/stew.entitlements`, and checks that the signature carries the access group.
+- **Renewing.** Developer ID profiles last many years, but they name the signing certificate: a new Developer ID Application certificate needs a new profile. The script prints the expiry date on every run. To renew, edit the profile in the portal (or make a new one for the same App ID), pick the current certificate, download it over the old file, and release. A released app whose profile has expired may no longer launch, so renew well before that date and ship a release with the new one.
+- **Dry runs.** `scripts/release.sh --dry-run` works without the profile: it warns and signs ad hoc without these entitlements, since an ad hoc signature cannot use a profile. That app runs, but it cannot approve sudo. With the profile set, a dry run checks it too.
 
 ## Once: the update signing key
 
@@ -30,7 +40,7 @@ Replacing the key later breaks updates for every installed copy that trusts the 
 3. From a clean checkout of the commit to release, run `scripts/release.sh --tap-dir ~/code/homebrew-apps` (a checkout of the tap, see below). It:
    1. checks that `v<version>/` does not exist in the bucket yet, and stops if it does;
    2. builds a universal binary (arm64 and x86_64) and assembles `Stew.app`;
-   3. signs it with `Developer ID Application: Koode (PXD36584ME)` (`STEW_SIGN_IDENTITY`), hardened runtime and a secure timestamp;
+   3. checks the provisioning profile, embeds it, and signs the app with `Developer ID Application: Koode (PXD36584ME)` (`STEW_SIGN_IDENTITY`), the entitlements in `packaging/stew.entitlements`, hardened runtime and a secure timestamp;
    4. notarizes it with `xcrun notarytool submit --keychain-profile stew-notary --wait` (`STEW_NOTARY_PROFILE`) and staples the ticket;
    5. zips it with `ditto -c -k --keepParent`, and signs the zip with the key from `op read "op://Private/stew release signing key/private key"` (`STEW_SIGNING_KEY_REF`), piped into `stew _sign-update`;
    6. checks that signature against the public key in the build, and writes `latest.json`;

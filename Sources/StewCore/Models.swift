@@ -203,6 +203,8 @@ public enum Prompt: Equatable, Sendable {
     case question(QuestionSet)
     case needs(NeedsRequest)
     case input(InputRequest)
+    /// A sudo command `pam_stew.so` asks stew to approve. Shown on this Mac only.
+    case sudo(SudoRequest)
 
     public var kind: String {
         switch self {
@@ -211,6 +213,7 @@ public enum Prompt: Equatable, Sendable {
         case .question: "question"
         case .needs: "needs"
         case .input: "input"
+        case .sudo: "sudo"
         }
     }
 }
@@ -247,14 +250,14 @@ public struct StewRequest: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, session, timeout, maxWait, wait, origin, images, permission, notify, question, needs, input
+        case kind, session, timeout, maxWait, wait, origin, images, permission, notify, question, needs, input, sudo
     }
 
     /// The effective time limit, given the configured default. Nil means none.
     public func timeLimit(defaultTimeout: Double) -> Double? {
         let fallback: Double?
         switch prompt {
-        case .permission, .question, .input: fallback = defaultTimeout
+        case .permission, .question, .input, .sudo: fallback = defaultTimeout
         case .notify: fallback = nil
         case .needs:
             // A needs item has no time to answer: it stays open until it is done.
@@ -276,7 +279,7 @@ public struct StewRequest: Codable, Equatable, Sendable {
         switch prompt {
         case .question, .input:
             return "The user didn't answer within \(span). They may be away: continue with a safe choice that does not need this answer, or ask again later.\(late)"
-        case .permission, .notify:
+        case .permission, .notify, .sudo:
             return "The user didn't respond within \(span). They may be away: treat this as denied and continue another way, or ask again later.\(late)"
         case .needs:
             return "The user has not done this within \(span). It stays open in stew: continue with work that does not need it, and run `stew needs resolve ID` once you can see it is done."
@@ -308,7 +311,7 @@ public struct StewRequest: Codable, Equatable, Sendable {
         switch prompt {
         case .question, .input:
             return "\(busy) Continue with a safe choice that does not need this answer, or ask again later.\(late)"
-        case .permission, .notify:
+        case .permission, .notify, .sudo:
             return "\(busy) Treat this as denied and continue another way, or ask again later.\(late)"
         case .needs:
             return timeoutNote(after: seconds)
@@ -335,6 +338,8 @@ public struct StewRequest: Codable, Equatable, Sendable {
             prompt = .needs(try container.decode(NeedsRequest.self, forKey: .needs))
         case "input":
             prompt = .input(try container.decode(InputRequest.self, forKey: .input))
+        case "sudo":
+            prompt = .sudo(try container.decode(SudoRequest.self, forKey: .sudo))
         default:
             throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "unknown kind \(kind)")
         }
@@ -355,6 +360,7 @@ public struct StewRequest: Codable, Equatable, Sendable {
         case .question(let questionSet): try container.encode(questionSet, forKey: .question)
         case .needs(let needs): try container.encode(needs, forKey: .needs)
         case .input(let input): try container.encode(input, forKey: .input)
+        case .sudo(let sudo): try container.encode(sudo, forKey: .sudo)
         }
     }
 }
@@ -397,6 +403,9 @@ public struct StewResponse: Codable, Equatable, Sendable {
     public var answer: String?
     /// What the user typed into an input.
     public var text: String?
+    /// The signed approval of a sudo request. Sent to `pam_stew.so` as a `SudoReply` line,
+    /// never to an agent.
+    public var sudo: SudoApproval?
     public var error: String?
 
     public init(
@@ -409,6 +418,7 @@ public struct StewResponse: Codable, Equatable, Sendable {
         id: String? = nil,
         answer: String? = nil,
         text: String? = nil,
+        sudo: SudoApproval? = nil,
         error: String? = nil
     ) {
         self.status = status
@@ -420,6 +430,7 @@ public struct StewResponse: Codable, Equatable, Sendable {
         self.id = id
         self.answer = answer
         self.text = text
+        self.sudo = sudo
         self.error = error
     }
 

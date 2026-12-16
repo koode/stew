@@ -166,8 +166,9 @@ struct ItemCard: View {
     private func statusBar(risk: RiskDisplay?) -> some View {
         VStack(spacing: 0) {
             Hairline()
-            // stew's own requests come from no agent, so they name none.
-            StatusBar(folder: item.request.session.cwd, agent: item.source == .stew ? nil : item.request.session.codingAgent.productName) {
+            // stew's own requests come from no agent, so they name none; a sudo request names
+            // one only when an agent runs above sudo.
+            StatusBar(folder: item.request.session.cwd, agent: statusAgent) {
                 if coordinator.historyPreview == nil {
                     if item.timeLimit != nil, risk == nil {
                         CompactClock(item: item, coordinator: coordinator)
@@ -179,6 +180,12 @@ struct ItemCard: View {
                 }
             }
         }
+    }
+
+    private var statusAgent: String? {
+        if item.source == .stew { return nil }
+        if item.isSudo { return item.request.session.agent?.productName }
+        return item.request.session.codingAgent.productName
     }
 
     @ViewBuilder private func kindBody(risk: RiskDisplay?) -> some View {
@@ -193,6 +200,12 @@ struct ItemCard: View {
             NeedsBody(needs: needs, item: item, agent: item.request.session.codingAgent, coordinator: coordinator, interactive: interactive)
         case .input(let input):
             InputBody(input: input, item: item, coordinator: coordinator, interactive: interactive)
+        case .sudo:
+            if let (challenge, _) = item.sudoChallenge {
+                PermissionBody(
+                    permission: challenge.asPermission, item: item, coordinator: coordinator, interactive: interactive, risk: risk, sudo: challenge
+                )
+            }
         }
     }
 }
@@ -217,6 +230,8 @@ struct RequestKind {
             self = .needs
         case .input(let input):
             self.init(title: input.secret ? "Secret" : "Input", symbol: input.secret ? "key.fill" : "character.cursor.ibeam", tile: .blue)
+        case .sudo:
+            self.init(title: "sudo request", symbol: "lock.fill", tile: risk.map { .risk($0.look.tint) } ?? .paprika)
         case .notify(let notify):
             switch notify.level {
             case .info: self.init(title: "Notification", symbol: "bell.fill", tile: .graphite)
@@ -366,6 +381,7 @@ enum TimeLimit {
 
     /// What happens when the clock runs out, for the clock's tooltip.
     static func runsOutText(_ request: StewRequest) -> String {
+        if case .sudo = request.prompt { return "When this runs out, sudo asks the way it did before stew" }
         let agent = request.session.codingAgent
         return request.agentAsksOnTimeout
             ? "When this runs out, \(agent.name) asks in its own prompt instead"
@@ -745,6 +761,9 @@ struct PermissionBody: View {
     @ObservedObject var coordinator: Coordinator
     var interactive: Bool
     var risk: RiskDisplay?
+    /// A sudo request: shown with what sudo runs, and approved only with Touch ID or the
+    /// password.
+    var sudo: SudoChallenge? = nil
     @Environment(\.panelInInspector) private var inInspector
 
     var body: some View {
@@ -765,7 +784,20 @@ struct PermissionBody: View {
             if risk != nil, let summary = assessment?.summary, !summary.isEmpty {
                 LongText(text: summary, maxLines: 5)
             }
-            if let command = permission.command, !command.isEmpty {
+            if let sudo {
+                let invocation = sudo.invocation
+                let command = sudo.panelCommand
+                // Never masked: what sudo runs shows in full, secrets included, since the
+                // approval signs exactly that.
+                CommandBox(
+                    command: command, label: invocation.opensShell ? "Root shell" : invocation.isUnparsed ? "Whole command line" : "Command",
+                    highlight: RiskCheck.partToPoint(item.risk.riskyPart, in: command),
+                    highlightTint: highlightTint,
+                    shell: !invocation.opensShell,
+                    masksSecrets: false
+                )
+                SudoWarnings(lines: sudo.warnings)
+            } else if let command = permission.command, !command.isEmpty {
                 CommandBox(
                     command: command, label: permission.commandLabel,
                     highlight: RiskCheck.partToPoint(item.risk.riskyPart, in: command),
@@ -782,7 +814,11 @@ struct PermissionBody: View {
                     interactive: interactive
                 )
             }
-            if coordinator.grantMode, let blocked = item.blocked {
+            if sudo != nil {
+                if coordinator.showsButtons, let prompt = item.sudoPrompt {
+                    SudoControls(item: item, prompt: prompt, coordinator: coordinator, interactive: interactive)
+                }
+            } else if coordinator.grantMode, let blocked = item.blocked {
                 GrantPicker(blocked: blocked, coordinator: coordinator)
             } else if coordinator.showsButtons {
                 HStack(spacing: 8) {
@@ -825,7 +861,10 @@ struct PermissionBody: View {
     }
 
     @ViewBuilder private func rows(agent: CodingAgent) -> some View {
-        if risk != nil {
+        if let sudo {
+            SudoRows(challenge: sudo)
+            if risk != nil { riskRows(agent: agent, why: false) } else { riskCheckRow }
+        } else if risk != nil {
             riskRows(agent: agent)
         } else {
             InspectorRow(label: "Why") { LongText(text: permission.reason, size: 12, maxLines: 6) }
@@ -835,7 +874,7 @@ struct PermissionBody: View {
 
     /// A blocked or risky call: what decided it, how reversible it is, the agent's
     /// reason, and what approving does.
-    @ViewBuilder private func riskRows(agent: CodingAgent) -> some View {
+    @ViewBuilder private func riskRows(agent: CodingAgent, why: Bool = true) -> some View {
         switch item.risk {
         case .blocked(let blocked):
             if let category = blocked.category, !category.isEmpty {
@@ -881,7 +920,9 @@ struct PermissionBody: View {
             if let reversibility = assessment.reversibilityLine {
                 InspectorRow(label: "Reversibility") { Text(reversibility).fixedSize(horizontal: false, vertical: true).lineLimit(3) }
             }
-            InspectorRow(label: "Why") { LongText(text: permission.reason, size: 12, maxLines: 6) }
+            if why {
+                InspectorRow(label: "Why") { LongText(text: permission.reason, size: 12, maxLines: 6) }
+            }
         case .off, .checking, .failed:
             EmptyView()
         }
@@ -1618,6 +1659,7 @@ struct WaitingList: View {
         case .question(let set): set.questions.first?.question ?? ""
         case .needs(let needs): needs.title
         case .input(let input): input.question
+        case .sudo(let sudo): sudo.parsed?.invocation.title ?? "sudo"
         }
     }
 }

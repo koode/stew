@@ -20,6 +20,9 @@ final class PanelController {
     /// Keeps Settings and Setup behind other apps' windows while the reply field activates stew.
     private let windowOrder = WindowOrderKeeper()
     private var focusedForText = false
+    /// The panel took the keyboard because the user clicked a Touch ID box, and gives it back
+    /// once that request leaves.
+    private var keyForTouchID = false
     private var armedAt = Date.distantPast
     private var screenObserver: NSObjectProtocol?
     private var moveObserver: NSObjectProtocol?
@@ -81,10 +84,12 @@ final class PanelController {
             registeredSignature = ""
             shownItemID = nil
             leaveTextFocus()
+            leaveTouchIDFocus()
             panel.orderOut(nil)
             return
         }
         let isNewItem = shownItemID != item.id
+        if isNewItem { leaveTouchIDFocus() }
         shownItemID = item.id
         if isNewItem {
             armedAt = Date().addingTimeInterval(coordinator.config.armDelay)
@@ -232,6 +237,29 @@ final class PanelController {
         if !(panel.firstResponder is NSText), let field = hosting.firstTextInput {
             panel.makeFirstResponder(field)
         }
+    }
+
+    /// A click on a sudo request's Touch ID box. The panel never takes the keyboard when it
+    /// shows; it takes it here, because the user chose to approve and the embedded Touch ID
+    /// view waits for a finger in the key window. The panel stays nonactivating, so the app
+    /// the user was in stays active.
+    func takeKeyForTouchID() {
+        guard !panel.isKeyWindow else { return }
+        if !focusedForText {
+            let frontmost = NSWorkspace.shared.frontmostApplication
+            if frontmost?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = frontmost }
+        }
+        keyForTouchID = true
+        panel.makeKey()
+    }
+
+    private func leaveTouchIDFocus() {
+        guard keyForTouchID else { return }
+        keyForTouchID = false
+        guard !focusedForText else { return }
+        panel.resignKey()
+        previousApp?.activate()
+        previousApp = nil
     }
 
     private func leaveTextFocus() {

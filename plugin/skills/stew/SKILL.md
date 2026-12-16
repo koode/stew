@@ -130,6 +130,10 @@ stew needs "Sign in to App Store Connect in the open Chrome window" \
 
 Also end your reply with the usual `needs input:` line saying what you need, on a line of its own. With stew's hooks installed, that line becomes a needs item by itself in background and remote Claude Code sessions, and in Codex when the user set stew to always show them (a numbered list after it becomes the steps, code blocks in the message become commands, and web addresses outside them become links), and it goes away when the user next writes to you or when a later reply of yours has no `needs input:` line. When you already called `stew needs`, the line adds no second item.
 
+## sudo
+
+When the user turned on `stew sudo enable`, sudo asks in the stew panel, also without a terminal. Run plain `sudo <command>` with the Bash tool's `run_in_background: true`: the user approves it with Touch ID or their password, then it runs. Never use `sudo -n` (it skips stew and fails), never ask the user for their password, and never pipe one into `sudo -S`. One approval covers one command, so put what needs root in one `sudo` call. sudo looks commands up on a fixed path without `/opt/homebrew/bin`, so give a Homebrew program its full path. If it fails with "a password is required" or no stew panel showed, stew sudo is off: ask the user to run the command themselves.
+
 ## Waiting
 
 `permit`, `ask` and `input` block until the user answers or the time to answer runs out (1 minute by default, but the user can extend it). In Claude Code, run them with the Bash tool's `run_in_background: true` and carry on with other work; you get notified when the command exits. For a short wait in the foreground, set the Bash `timeout` to 600000. In Codex, give the command a timeout of at least 10 minutes, or keep polling it until it exits. If the command is killed, the request disappears from the panel.

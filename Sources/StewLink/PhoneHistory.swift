@@ -43,6 +43,9 @@ public struct PhoneHistoryEntry: Codable, Equatable, Identifiable, Sendable {
             command = needs.commands.isEmpty ? nil : needs.commands.map { CommandText.masked($0.command) }.joined(separator: "\n")
         case .input(let input):
             summary = CommandText.masked(input.question)
+        case .sudo(let sudo):
+            // Never sent to a phone; this keeps the switch whole.
+            summary = CommandText.masked(sudo.parsed?.asPermission.action ?? "sudo")
         }
         receivedAt = request.receivedAt
         deadline = request.deadline

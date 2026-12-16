@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import LocalAuthentication
 import StewCore
 import StewLink
 
@@ -115,6 +116,31 @@ final class Item: ObservableObject, Identifiable {
     var input: InputRequest? {
         if case .input(let input) = request.prompt { return input }
         return nil
+    }
+
+    /// A sudo request: shown on this Mac only, approved only with a Touch ID or password match.
+    var isSudo: Bool {
+        if case .sudo = request.prompt { return true }
+        return false
+    }
+
+    /// The sudo request's challenge, as it is signed. Checked when the request arrived.
+    var sudoChallenge: (challenge: SudoChallenge, bytes: Data)? {
+        guard case .sudo(let sudo) = request.prompt, let challenge = sudo.parsed else { return nil }
+        return (challenge, sudo.challenge)
+    }
+
+    /// The Touch ID and password approval of a sudo request.
+    var sudoPrompt: SudoAuthPrompt?
+
+    /// What the risk check reads: a permission request as it is, a sudo request as the
+    /// command it runs.
+    var checkedPermission: PermissionRequest? {
+        switch request.prompt {
+        case .permission(let permission): permission
+        case .sudo: sudoChallenge?.challenge.asPermission
+        case .notify, .question, .needs, .input: nil
+        }
     }
 
     init(request: StewRequest, connection: Connection?) {
@@ -335,6 +361,15 @@ final class Coordinator: ObservableObject {
             if case .question(let set) = request.prompt { try set.validate() }
             if case .needs(let needs) = request.prompt { try needs.validate() }
             if case .input(let input) = request.prompt { try input.validate() }
+            if case .sudo(let sudo) = request.prompt {
+                // The panel names only what the challenge says, which is what gets signed.
+                let challenge = try SudoChallenge.parse(sudo.challenge)
+                request.session = SessionInfo(
+                    name: challenge.sessionName, cwd: SessionResolver.abbreviate(challenge.cwd, home: Paths.home), agent: challenge.agent
+                )
+                request.images = nil
+                request.origin = nil
+            }
             // Only the daemon names the Mac a request came from.
             request.session.host = nil
             if let images = request.images {
@@ -346,6 +381,12 @@ final class Coordinator: ObservableObject {
         } catch {
             connection.send((try? Wire.encode(StewResponse(status: .error, error: "bad request: \(error)"))) ?? Data())
         }
+    }
+
+    /// The answer as its caller reads it: a JSON line, or for sudo the module's own line.
+    static func encode(_ response: StewResponse, for request: StewRequest) -> Data {
+        if case .sudo = request.prompt { return SudoReply.line(for: response) }
+        return (try? Wire.encode(response)) ?? Data()
     }
 
     /// A link stew was opened with: a pairing code goes to Settings ▸ Remote, filled in.
@@ -424,6 +465,8 @@ final class Coordinator: ObservableObject {
     func showPeerCopy(_ request: StewRequest, risk: PeerCopy.Risk, confirmation: PhoneConfirmation?, from peer: String, linkID: String, onAnswer: @escaping (Item, StewResponse) -> Void) -> Item? {
         reloadConfigIfChanged()
         guard activePause == nil, !items.contains(where: { $0.peerLinkID == linkID }) else { return nil }
+        // Another Mac's sudo would be signed with this Mac's key: never shown here.
+        if case .sudo = request.prompt { return nil }
         var shown = request
         shown.session.host = peer
         let item = Item(request: shown, connection: nil)
@@ -517,6 +560,12 @@ final class Coordinator: ObservableObject {
             addNeeds(needs, request: request, connection: connection)
             return
         }
+        if case .sudo = request.prompt, !SudoSigner.canSign {
+            // Without a key nothing stew signs would pass; sudo goes on to its next method.
+            Log.write("sudo: no key to sign with; run `stew sudo enable`")
+            connection?.send(Self.encode(StewResponse(status: .dismissed), for: request))
+            return
+        }
         if lateEntryID == nil, let key = NotifyRepeats.key(request), absorbRepeat(key, connection: connection) { return }
         let item = Item(request: request, connection: connection)
         item.lateEntryID = lateEntryID
@@ -526,10 +575,21 @@ final class Coordinator: ObservableObject {
             item.connection = nil
         }
         item.timeLimit = request.timeLimit(defaultTimeout: config.responseTimeout)
+        if let (challenge, _) = item.sudoChallenge {
+            let prompt = SudoAuthPrompt(touchIDAvailable: SudoAuthPrompt.touchIDAvailable)
+            prompt.onSign = { [weak self, weak item] context in
+                guard let self, let item else { return false }
+                return self.approveSudo(item, context: context)
+            }
+            prompt.onTouchIDStarted = { [weak self] in self?.onTouchIDStarted?() }
+            item.sudoPrompt = prompt
+            Log.write("sudo: \(challenge.user) asks to run \(challenge.panelCommand)")
+            for warning in challenge.warnings { Log.write("sudo: shown with: \(warning)") }
+        }
         if case .permission(let permission) = request.prompt, let blocked = permission.blocked {
             item.risk = .blocked(blocked)
             if config.classifier.enabled { explain(blocked, permission, of: item) } else { item.unrated = .off }
-        } else if case .permission(let permission) = request.prompt, config.classifier.enabled {
+        } else if let permission = item.checkedPermission, config.classifier.enabled {
             item.risk = .checking
             item.checkUsesDefaultRules = RiskChecker.expectsDefaultRules(session: request.session, config: config.classifier)
             RiskChecker(config: config.classifier).check(permission, session: request.session, rulesKnown: { [weak self, weak item] defaultRules in
@@ -854,6 +914,10 @@ final class Coordinator: ObservableObject {
             guard ["locked", "unlocked"].contains(argument) else { return "bad screen state" }
             testScreenLocked = argument == "locked"
             screenLockChanged(locked: testScreenLocked)
+        case "touchid":
+            // A Touch ID match on the sudo request in front, signed with the test key.
+            guard let item = current, item.isSudo else { return "no sudo request" }
+            guard approveSudo(item, context: nil) else { return "could not sign" }
         case "state":
             break
         default:
@@ -948,7 +1012,7 @@ final class Coordinator: ObservableObject {
             record(item, response)
         }
         if item.lateEntryID == nil, let key = NotifyRepeats.key(item.request) { closedNotices[key] = Date() }
-        item.connection?.send((try? Wire.encode(response)) ?? Data())
+        item.connection?.send(Self.encode(response, for: item.request))
         item.connection = nil
         item.onAnswer?(response)
         onRespond?(item, response)
@@ -980,7 +1044,7 @@ final class Coordinator: ObservableObject {
         for item in items where !item.isNeeds && item.lateEntryID == nil && item.source != .peer {
             let response = StewResponse(status: .dismissed, note: "stew daemon stopped")
             record(item, response, byUser: false)
-            item.connection?.send((try? Wire.encode(response)) ?? Data())
+            item.connection?.send(Self.encode(response, for: item.request))
         }
         items = []
         history?.flush()
@@ -1355,7 +1419,7 @@ final class Coordinator: ObservableObject {
         let resumes = pause.resumesText(now: Date(), timeText: DateText.ahead)
         let response = StewResponse(status: .timeout, note: request.pausedNote(resumes: resumes))
         record(item, response)
-        connection?.send((try? Wire.encode(response)) ?? Data())
+        connection?.send(Self.encode(response, for: request))
         Log.write("paused: a \(request.prompt.kind) from \(request.session.name) timed out at once")
     }
 
@@ -1735,6 +1799,12 @@ final class Coordinator: ObservableObject {
             respond(item, StewResponse(status: .denied, note: note.isEmpty ? nil : note, risk: item.risk.assessment))
         case (.permission, .other), (.question, .other), (.input, .other):
             setTextMode(!textMode)
+        case (.sudo, .deny):
+            respond(item, StewResponse(status: .denied, risk: item.risk.assessment))
+        case (.sudo, _):
+            // A sudo request is approved only by a Touch ID or password match in its panel,
+            // never by a key.
+            return
         case (.input(let input), .submit):
             submitInput(item, input)
         case (.input(let input), .enterSoon):
@@ -1773,6 +1843,25 @@ final class Coordinator: ObservableObject {
         }
         if action.engages { engage(item) }
     }
+
+    /// The user matched with Touch ID or the password: sign the challenge with that match and
+    /// send the approval. False when it could not be signed; the request then stays.
+    @discardableResult
+    func approveSudo(_ item: Item, context: LAContext?) -> Bool {
+        guard items.contains(where: { $0.id == item.id }), let (challenge, bytes) = item.sudoChallenge else { return false }
+        do {
+            let approval = try SudoSigner.approval(for: challenge, bytes: bytes, context: context)
+            Log.write("sudo: approved \(challenge.panelCommand)")
+            respond(item, StewResponse(status: .approved, risk: item.risk.assessment, sudo: approval))
+            return true
+        } catch {
+            Log.write("sudo: could not sign the approval: \(error)")
+            return false
+        }
+    }
+
+    /// A Touch ID box was clicked: the panel takes the keyboard for the match.
+    var onTouchIDStarted: (() -> Void)?
 
     func grantAlways() {
         guard grantMode, let item = current, let grant = grantChoice(for: item, duration: .always) else { return }
@@ -1949,6 +2038,9 @@ final class Coordinator: ObservableObject {
             }
         case .notify:
             bindings.append((keymap[.approve], .action(.approve)))
+        case .sudo:
+            bindings.append((keymap[.deny], .action(.deny)))
+            if item.timeLimit != nil, !item.engaged { bindings.append((keymap[.extend], .action(.extend))) }
         case .needs(let needs):
             guard item.closedEntry == nil else { break }
             for index in needs.answers.indices.prefix(NeedsRequest.maxAnswers) {

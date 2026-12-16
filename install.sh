@@ -49,10 +49,13 @@ if [[ -z "$sign_identity" ]]; then
   identities="$(security find-identity -v -p codesigning 2> /dev/null | sed -n 's/^ *[0-9]*) [0-9A-F]* "\(.*\)"$/\1/p')"
   sign_identity="$(grep -m1 '^Apple Development: ' <<< "$identities" || grep -m1 '^Developer ID Application: ' <<< "$identities" || true)"
 fi
-if [[ -n "$sign_identity" ]] && codesign --force --sign "$sign_identity" --identifier nl.koode.stew .build/app/Stew.app 2> /dev/null; then
+# The hardened runtime keeps other programs from loading code into stew. No restricted
+# entitlements: without a provisioning profile macOS would kill the app at launch, so a build
+# from source has no keychain access group for the sudo key and cannot approve sudo.
+if [[ -n "$sign_identity" ]] && codesign --force --options runtime --sign "$sign_identity" --identifier nl.koode.stew .build/app/Stew.app 2> /dev/null; then
   echo "Signed with $sign_identity"
 else
-  codesign --force --sign - --identifier nl.koode.stew .build/app/Stew.app 2> /dev/null
+  codesign --force --options runtime --sign - --identifier nl.koode.stew .build/app/Stew.app 2> /dev/null
   echo "Signed ad hoc (no signing certificate): macOS asks for the keychain again after each rebuild"
 fi
 

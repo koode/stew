@@ -115,6 +115,7 @@ public enum LinkPresentation {
         case .question: "Question"
         case .needs: "Needs you"
         case .input(let input): input.secret ? "Secret" : "Input"
+        case .sudo: "sudo"
         case .notify(let notify):
             switch notify.level {
             case .info: "Notification"
@@ -132,6 +133,7 @@ public enum LinkPresentation {
         case .question: "questionmark.bubble.fill"
         case .needs: "hand.point.up.left.fill"
         case .input(let input): input.secret ? "key.fill" : "character.cursor.ibeam"
+        case .sudo: "lock.fill"
         case .notify(let notify):
             switch notify.level {
             case .info: "bell.fill"
@@ -174,6 +176,9 @@ public enum LinkPresentation {
             guard input.secret else { return inputCategoryPrefix + request.requestId }
             return secretCategory + (canExtend(request) ? "" : ".noTime") + (request.request.offersEnterLater ? "" : ".noLater")
                 + (takesSecretInApp(request) ? ".app" : "")
+        case .sudo:
+            // sudo is approved on the Mac only; a phone never gets one.
+            return nil
         }
     }
 
@@ -250,6 +255,8 @@ public enum LinkPresentation {
                 actions.append(LinkNotificationAction(identifier: enterLaterAction, title: enterLaterTitle, role: .enterLater))
             }
             return actions
+        case .sudo:
+            return []
         }
     }
 
@@ -331,6 +338,8 @@ public enum LinkPresentation {
             lines += needsLines(needs)
         case .input(let input):
             lines += inputLines(input, inApp: takesSecretInApp(request))
+        case .sudo:
+            lines.append("Approve this sudo command on your Mac.")
         }
         lines.append(timeLine(request, time: time))
         return LinkNotificationContent(
@@ -395,7 +404,7 @@ public enum LinkPresentation {
 
     public static func hasDeadline(_ prompt: Prompt) -> Bool {
         switch prompt {
-        case .permission, .question, .input: true
+        case .permission, .question, .input, .sudo: true
         case .notify, .needs: false
         }
     }
@@ -424,7 +433,7 @@ public enum LinkPresentation {
     public static func timeLine(_ request: LinkRequest, time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) -> String {
         switch request.request.prompt {
         case .notify, .needs: return request.macName
-        case .permission, .question, .input: break
+        case .permission, .question, .input, .sudo: break
         }
         if request.queued { return "\(request.macName) · waits behind another request" }
         if let deadline = request.deadline { return "\(request.macName) · answer by \(time(deadline))" }

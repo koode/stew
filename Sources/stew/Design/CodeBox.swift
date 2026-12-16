@@ -27,12 +27,15 @@ struct CommandBox: View {
     var oneLine = false
     /// A link to the code, for a Share button next to Copy: AirDrop, Messages, Mail.
     var shareLink: URL? = nil
+    /// Hides probable secrets behind Show secrets. Off for a sudo command, which shows in
+    /// full because the approval is for exactly that text.
+    var masksSecrets = true
     @State private var revealed = false
     @Environment(\.panelTextWidth) private var textWidth
     @Environment(\.panelHeightLimited) private var heightLimited
 
     var body: some View {
-        let hasSecrets = !concealed && CommandText.hasSecrets(command)
+        let hasSecrets = masksSecrets && !concealed && CommandText.hasSecrets(command)
         let shown = hasSecrets && !revealed ? CommandText.masked(command) : command
         let segments = DiffText.segments(shown)
         let shape = RoundedRectangle(cornerRadius: Radius.box, style: .continuous)

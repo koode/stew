@@ -117,6 +117,11 @@ public enum CommandTable {
             command("stop", "Stop hook", options: [hookAgentOption]),
             command("prompt", "UserPromptSubmit hook", options: [hookAgentOption]),
         ], hidden: true),
+        command("sudo", "Approve sudo commands in stew with Touch ID", subcommands: [
+            command("status", "Show whether sudo asks stew"),
+            command("enable", "Make sudo ask stew first, for every command", options: [sudoDryRun]),
+            command("disable", "Take stew out of sudo again", options: [sudoDryRun]),
+        ]),
         command("stop", "Stop the daemon"),
         command("daemon", "Run the daemon", hidden: true),
         command("version", "Print the version and build"),
@@ -142,6 +147,7 @@ public enum CommandTable {
         ]),
     ])
 
+    private static let sudoDryRun = flag("dry-run", "Print the steps without running them")
     private static let action = option("action", "What you want to do")
     private static let reason = option("reason", "Why you want to do it")
     private static let permitCommand = option("command", "The exact command, or - for stdin")

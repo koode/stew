@@ -2,6 +2,8 @@
 # never a real credential:
 # - Tests/: fake tokens that prove commands get masked.
 # - Curve25519 type names: declarations such as `signingKey: Curve25519.Signing.PrivateKey`.
+# - The sudo key's keychain access group: the team id and bundle id, which every signed
+#   Stew.app carries in its entitlements.
 [extend]
 useDefault = true
 
@@ -13,4 +15,5 @@ paths = [
 ]
 regexes = [
   '''Curve25519\.(KeyAgreement|Signing)\.(PrivateKey|PublicKey)''',
+  '''PXD36584ME\.nl\.koode\.stew''',
 ]

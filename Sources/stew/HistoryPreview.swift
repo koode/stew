@@ -52,7 +52,7 @@ final class HistoryPreview {
             } else {
                 item.inputText = entry.late?.text ?? entry.text ?? ""
             }
-        case .permission, .notify, .needs:
+        case .permission, .notify, .needs, .sudo:
             break
         }
     }

