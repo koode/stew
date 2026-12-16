@@ -254,9 +254,14 @@ final class PeerRelay: ObservableObject {
             case .request:
                 let request = try channel.open(frame.envelope, as: LinkRequest.self, replay: &replay)
                 guard request.requestId == frame.envelope.requestId, PeerCopy.shows(request.request) else { return .handled }
-                coordinator.showPeerCopy(request.request, from: pairing.macName, linkID: request.requestId) { [weak self] item, response in
+                coordinator.showPeerCopy(request.request, risk: PeerCopy.risk(of: request), from: pairing.macName, linkID: request.requestId) { [weak self] item, response in
                     self?.answer(item, response, over: pairingId)
                 }
+            case .update:
+                // The other Mac's risk check ended after it sent the request.
+                let update = try channel.open(frame.envelope, as: LinkRequest.self, replay: &replay)
+                guard update.requestId == frame.envelope.requestId else { return .handled }
+                coordinator.updatePeerCopy(linkID: update.requestId, risk: PeerCopy.risk(of: update))
             case .resolved:
                 coordinator.dropPeerCopy(linkID: frame.envelope.requestId)
             case .unpair:

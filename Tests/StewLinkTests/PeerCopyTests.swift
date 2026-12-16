@@ -71,3 +71,51 @@ private func permission() -> StewRequest {
     #expect(try LinkJSON.decode(LinkChoice.self, from: LinkJSON.encode(choice)) == choice)
     #expect(LinkPeer.requestId == "peer-link")
 }
+
+private let assessment = RiskAssessment(verdict: .softDeny, risk: .high, rule: "Git Destructive", summary: "Force-pushes.", defaultRules: true)
+
+private func link(_ request: StewRequest, risk: RiskAssessment? = nil, explaining: Bool? = nil) -> LinkRequest {
+    LinkRequest(
+        requestId: "r1", macName: "Studio", request: request, receivedAt: Date(), deadline: nil, queued: false,
+        extendBy: nil, hardDeny: false, risk: risk, explaining: explaining
+    )
+}
+
+private func blocked(explanation: RiskAssessment? = nil) -> StewRequest {
+    var permission = PermissionRequest(action: "Push", reason: "asked")
+    permission.blocked = BlockedCall(
+        toolName: "Bash", category: "Destructive", reason: "[Destructive]", hardDeny: false, projectRoot: "/tmp", suggestions: [], explanation: explanation
+    )
+    return StewRequest(session: session, prompt: .permission(permission))
+}
+
+@Test func theCopyShowsTheRatingTheOtherMacSent() {
+    #expect(PeerCopy.risk(of: link(permission(), risk: assessment)) == .checked(assessment))
+    #expect(PeerCopy.risk(of: link(permission())) == .none)
+}
+
+@Test func aBlockedCallWaitsForTheOtherMacsExplanation() {
+    let running = PeerCopy.risk(of: link(blocked(), explaining: true))
+    #expect(running == .blocked(blocked().permissionBlocked!, explaining: true))
+    // The update carries the explanation inside the blocked call; nothing runs any more.
+    let done = PeerCopy.risk(of: link(blocked(explanation: assessment)))
+    guard case .blocked(let call, let explaining) = done else {
+        Issue.record("expected a blocked call, got \(done)")
+        return
+    }
+    #expect(call.explanation == assessment)
+    #expect(!explaining)
+}
+
+@Test func anExplanationThatArrivedEndsTheWait() {
+    // An older Mac may still say it explains while the explanation is already there.
+    let risk = PeerCopy.risk(of: link(blocked(explanation: assessment), explaining: true))
+    #expect(risk == .blocked(blocked(explanation: assessment).permissionBlocked!, explaining: false))
+}
+
+private extension StewRequest {
+    var permissionBlocked: BlockedCall? {
+        if case .permission(let permission) = prompt { return permission.blocked }
+        return nil
+    }
+}

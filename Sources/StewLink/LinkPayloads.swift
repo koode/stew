@@ -332,4 +332,23 @@ public enum PeerCopy {
         default: return nil
         }
     }
+
+    /// What the other Mac knows of a request's risk, for the copy shown here. The other
+    /// Mac runs the check; this Mac shows its result, in the first message and in updates.
+    public enum Risk: Equatable, Sendable {
+        /// Auto mode blocked the call. The explanation is inside once the other Mac has it.
+        case blocked(BlockedCall, explaining: Bool)
+        /// The other Mac's risk check rated the call.
+        case checked(RiskAssessment)
+        /// No rating yet, or the check is off on the other Mac.
+        case none
+    }
+
+    public static func risk(of link: LinkRequest) -> Risk {
+        if case .permission(let permission) = link.request.prompt, let blocked = permission.blocked {
+            return .blocked(blocked, explaining: link.explaining == true && blocked.explanation == nil)
+        }
+        if let assessment = link.risk { return .checked(assessment) }
+        return .none
+    }
 }

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import StewCore
+import StewLink
 
 /// Why stew's risk check gave a blocked call no rating: the panel then says "Unknown risk".
 enum Unrated: Equatable {
@@ -417,7 +418,7 @@ final class Coordinator: ObservableObject {
     /// to the phone and writes grants, so this copy has no risk check, no history and no
     /// phone push. While paused, it is not shown; that Mac keeps waiting.
     @discardableResult
-    func showPeerCopy(_ request: StewRequest, from peer: String, linkID: String, onAnswer: @escaping (Item, StewResponse) -> Void) -> Item? {
+    func showPeerCopy(_ request: StewRequest, risk: PeerCopy.Risk, from peer: String, linkID: String, onAnswer: @escaping (Item, StewResponse) -> Void) -> Item? {
         reloadConfigIfChanged()
         guard activePause == nil, !items.contains(where: { $0.peerLinkID == linkID }) else { return nil }
         var shown = request
@@ -431,9 +432,7 @@ final class Coordinator: ObservableObject {
             onAnswer(item, response)
         }
         item.timeLimit = shown.timeLimit(defaultTimeout: config.responseTimeout)
-        if case .permission(let permission) = shown.prompt, let blocked = permission.blocked {
-            item.risk = .blocked(blocked)
-        }
+        Self.apply(risk, to: item)
         let wasEmpty = items.isEmpty
         items.append(item)
         arrangeQueue()
@@ -442,6 +441,26 @@ final class Coordinator: ObservableObject {
         }
         changed()
         return item
+    }
+
+    /// The paired Mac sent news of its request, such as the risk check's result.
+    func updatePeerCopy(linkID: String, risk: PeerCopy.Risk) {
+        guard let item = items.first(where: { $0.peerLinkID == linkID }) else { return }
+        Self.apply(risk, to: item)
+        changed()
+    }
+
+    /// The other Mac runs the risk check; its copy here shows that result.
+    private static func apply(_ risk: PeerCopy.Risk, to item: Item) {
+        switch risk {
+        case .blocked(let blocked, let explaining):
+            item.risk = .blocked(blocked)
+            item.explaining = explaining
+        case .checked(let assessment):
+            item.risk = .done(assessment)
+        case .none:
+            break
+        }
     }
 
     /// The paired Mac's request ended there: its copy goes without an answer.
