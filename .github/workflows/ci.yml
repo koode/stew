@@ -46,6 +46,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # Only the history of the commit under test: the checkout fetches every branch, and
+      # another branch can hold a finding that only its own .gitleaks.toml allows.
       - name: gitleaks
         run: |
-          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --no-banner /repo
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --no-banner --log-opts=HEAD /repo
