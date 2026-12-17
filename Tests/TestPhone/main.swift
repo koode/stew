@@ -248,6 +248,7 @@ func waitPush(_ values: [String: String]) throws {
                 output["label"] = resolved.outcome.label
                 output["answeredOn"] = resolved.answeredOn ?? ""
                 output["answeredHere"] = resolved.answeredHere ?? false
+                output["late"] = resolved.late ?? false
                 // What the notification extension puts in place of the request's notification.
                 let aps = payload["aps"] as? [String: Any] ?? [:]
                 output["priority"] = headers["apns-priority"] ?? ""

@@ -55,6 +55,9 @@ final class PhoneLink: ObservableObject {
     /// whether auto mode never allows them, so a phone can answer them late but not
     /// approve what only the Mac may. Memory only: after a restart only the Mac answers late.
     private var lateAnswerable: [String: (pairingIds: Set<String>, hardDeny: Bool, confirmation: PhoneConfirmation?, at: Date, defaultRules: Bool)] = [:]
+    /// The phone whose late answer `applyLate` is storing, so `lateClosed` tells that phone
+    /// it answered.
+    private var lateAnsweringPairing: String?
     private var timer: Timer?
     /// The panel items asking for another Mac's six digits, by pairing: they go once the
     /// digits are typed in Settings instead, or the pairing ends.
@@ -126,6 +129,7 @@ final class PhoneLink: ObservableObject {
         }
         coordinator.onControl = { [weak self] control in self?.control(control) }
         coordinator.onNeedsFinished = { [weak self] record, outcome in self?.needsFinished(record, outcome) }
+        coordinator.onLateClosed = { [weak self] entryID, status in self?.lateClosed(entryID, status) }
         PeerRelay.shared.start(coordinator: coordinator)
         for pairing in pairings where pairing.state == .confirming && pairing.isMac == true { askForDigits(pairing) }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
@@ -705,6 +709,8 @@ final class PhoneLink: ObservableObject {
         default:
             return refuse(LinkRefusal.closed(.timedOut, macName: macName, agent: request.session.codingAgent))
         }
+        lateAnsweringPairing = pairingId
+        defer { lateAnsweringPairing = nil }
         guard coordinator.answerLate(entryID: entryID, with: response, answeredOn: phoneName(pairingId)) else {
             return refuse(LinkRefusal.closed(nil, macName: macName))
         }
@@ -747,10 +753,26 @@ final class PhoneLink: ObservableObject {
         return LinkResult(requestId: answer.requestId, accepted: true, message: "Notifications work.")
     }
 
-    /// `agent` is the agent that asked, for the refusals that name it.
+    /// A timed-out request the phones may answer late stopped waiting: answered late
+    /// here, in History or on a phone, or dismissed from the missed requests. Every phone
+    /// that had it hears so, or it keeps offering an answer the Mac then refuses.
+    private func lateClosed(_ entryID: UUID, _ status: StewStatus) {
+        let requestId = entryID.uuidString
+        guard let sent = lateAnswerable.removeValue(forKey: requestId) else { return }
+        let answering = lateAnsweringPairing
+        let outcome: LinkOutcome
+        switch status {
+        case .dismissed: outcome = .dismissed
+        default: outcome = answering == nil ? .answeredOnMac : LinkOutcome(phoneStatus: status)
+        }
+        resolve(requestId, pairingIds: sent.pairingIds, outcome: outcome, answering: answering, late: true)
+    }
+
+    /// `agent` is the agent that asked, for the refusals that name it. `late`: the request
+    /// had timed out, and this ends its late answer.
     private func resolve(
         _ requestId: String, pairingIds: Set<String>, outcome: LinkOutcome, answering: String?,
-        agent: CodingAgent = .claudeCode, agentAsksOnTimeout: Bool = false
+        agent: CodingAgent = .claudeCode, agentAsksOnTimeout: Bool = false, late: Bool = false
     ) {
         recentlyResolved[requestId] = (outcome, answering, Date(), agent, agentAsksOnTimeout)
         endImages(requestId)
@@ -762,7 +784,8 @@ final class PhoneLink: ObservableObject {
                 requestId: requestId,
                 outcome: outcome,
                 answeredOn: answeredOn,
-                answeredHere: answering == nil ? nil : answering == pairing.pairingId
+                answeredHere: answering == nil ? nil : answering == pairing.pairingId,
+                late: late ? true : nil
             )
             guard let channel = try? pairing.channel(identity: store.identity),
                   let envelope = try? channel.seal(resolved, kind: .resolved, requestId: requestId, expiresAt: Date().addingTimeInterval(Self.recentLifetime)) else { continue }

@@ -263,13 +263,21 @@ public struct LinkResolved: Codable, Equatable, Sendable {
     public var answeredOn: String?
     /// True in the copy for the phone that answered, so it says "this iPhone".
     public var answeredHere: Bool?
+    /// True when a request that timed out got its late answer, or was dismissed from the
+    /// missed requests: `outcome` is then the late outcome, and the phone stops offering
+    /// a late answer. Nil from a Mac that sends nothing after a timeout.
+    public var late: Bool?
 
-    public init(requestId: String, outcome: LinkOutcome, resolvedAt: Date = Date(), answeredOn: String? = nil, answeredHere: Bool? = nil) {
+    public init(
+        requestId: String, outcome: LinkOutcome, resolvedAt: Date = Date(), answeredOn: String? = nil,
+        answeredHere: Bool? = nil, late: Bool? = nil
+    ) {
         self.requestId = requestId
         self.outcome = outcome
         self.resolvedAt = resolvedAt
         self.answeredOn = answeredOn
         self.answeredHere = answeredHere
+        self.late = late
     }
 }
 

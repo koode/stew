@@ -255,6 +255,10 @@ final class Coordinator: ObservableObject {
     /// Called after a late answer is stored or a missed request dismissed, so History and
     /// the popover show it.
     var onLateAnswer: (() -> Void)?
+    /// A timed-out request stopped waiting for a late answer: answered late (the status of
+    /// the answer, and the phone it came from, if any) or dismissed from the missed
+    /// requests. The phones that still offer it learn this way.
+    var onLateClosed: ((_ entryID: UUID, _ status: StewStatus) -> Void)?
     /// `stew update`: check and install now, then reply with the outcome.
     var onUpdate: ((@escaping (UpdateOutcome) -> Void) -> Void)?
     /// Open needs items. In memory only until the daemon gives it needs.json.
@@ -825,6 +829,10 @@ final class Coordinator: ObservableObject {
         case "late":
             // A missed request shown in the panel again, to answer it late there.
             guard let entryID = UUID(uuidString: argument), answerLate(entryID: entryID) else { return "not waiting" }
+        case "dismiss-late":
+            // Dismiss on a missed request in History: nothing offers it for a late answer.
+            guard let entryID = UUID(uuidString: argument) else { return "not waiting" }
+            dismissLate(entryID: entryID)
         case "menu":
             // What the menu bar item shows, which a headless daemon does not create.
             reloadConfigIfChanged()
@@ -1043,6 +1051,7 @@ final class Coordinator: ObservableObject {
         LateAnswerFile.update { $0.dismiss(entryID) }
         history?.update(entryID) { $0.dismissedMissed = Date() }
         onLateAnswer?()
+        onLateClosed?(entryID, .dismissed)
         refreshMissed()
     }
 
@@ -1106,6 +1115,7 @@ final class Coordinator: ObservableObject {
         let answeredOn = device ?? lateDevice ?? Self.macName
         history?.update(entryID) { $0.recordLate(stored, message: late.message, at: now, on: answeredOn) }
         onLateAnswer?()
+        onLateClosed?(entryID, response.status)
         refreshMissed()
         return true
     }
