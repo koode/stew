@@ -23,13 +23,16 @@
 #   STEW_WRANGLER          [wrangler] the package `pnpm dlx` runs, such as wrangler@4.173.1
 #   CLOUDFLARE_ACCOUNT_ID  the account that holds the stew-releases bucket; needed to upload
 #   CLOUDFLARE_API_TOKEN   optional, instead of a wrangler login; only wrangler sees it
+#   R2_ACCESS_KEY_ID       with R2_SECRET_ACCESS_KEY: upload through R2's S3 API with curl
+#   R2_SECRET_ACCESS_KEY   instead of wrangler. A token limited to one bucket works only there.
 #
 # Published objects under v<version>/ never change: the script stops when that folder
 # already exists. Only latest.json moves, and it is uploaded last, so a failed run
 # never points users at a zip that is not there.
 #
-# Needs Xcode, and for a real release also pnpm, an authenticated wrangler (or
-# CLOUDFLARE_API_TOKEN), and op (1Password CLI) unless --signing-key-stdin. Does not use sudo.
+# Needs Xcode, and for a real release also pnpm with an authenticated wrangler (or
+# CLOUDFLARE_API_TOKEN, or the R2 S3 key pair instead), and op (1Password CLI) unless
+# --signing-key-stdin. Does not use sudo.
 set -euo pipefail
 
 readonly project_root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -43,6 +46,10 @@ readonly wrangler_package="${STEW_WRANGLER:-wrangler}"
 # around it never need the token.
 readonly cloudflare_token="${CLOUDFLARE_API_TOKEN:-}"
 unset CLOUDFLARE_API_TOKEN
+# The same for the S3 key pair, which only curl sees, through its stdin.
+readonly r2_access_key_id="${R2_ACCESS_KEY_ID:-}"
+readonly r2_secret_access_key="${R2_SECRET_ACCESS_KEY:-}"
+unset R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
 readonly signing_key_ref="${STEW_SIGNING_KEY_REF:-op://Private/stew release signing key/private key}"
 readonly signing_vault="${STEW_SIGNING_VAULT:-Private}"
 readonly signing_key_title="stew release signing key"
@@ -104,9 +111,47 @@ r2() {
   )
 }
 
+# True when the R2 S3 key pair is set. R2's REST API, which wrangler uses, refuses a token
+# limited to one bucket; its S3 API takes one, so CI can hold a key for this bucket only.
+r2_s3_mode() {
+  [[ -n "$r2_access_key_id" || -n "$r2_secret_access_key" ]] || return 1
+  [[ -n "$r2_access_key_id" && -n "$r2_secret_access_key" ]] || fail "set both R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY, or neither"
+}
+
+# One S3 request for KEY in the bucket; the rest of the arguments go to curl. The key pair
+# goes in on curl's stdin (printf is a builtin), so it is never on a command line.
+r2_s3() {
+  local key="$1"; shift
+  [ -n "$account_id" ] || fail "set CLOUDFLARE_ACCOUNT_ID to the Cloudflare account that holds the stew-releases bucket"
+  printf 'user = "%s:%s"\n' "$r2_access_key_id" "$r2_secret_access_key" \
+    | curl -sS -K - --aws-sigv4 "aws:amz:auto:s3" "$@" "https://$account_id.r2.cloudflarestorage.com/$bucket/$key"
+}
+
+# Uploads FILE as KEY with its content type and cache control.
+r2_put() {
+  local key="$1" file="$2" content_type="$3" cache_control="$4"
+  if r2_s3_mode; then
+    local status
+    status="$(r2_s3 "$key" -T "$file" -H "Content-Type: $content_type" -H "Cache-Control: $cache_control" -o /dev/null -w '%{http_code}')" \
+      || fail "uploading $bucket/$key failed"
+    [[ "$status" == "200" ]] || fail "uploading $bucket/$key failed: HTTP $status"
+  else
+    r2 put "$bucket/$key" --file "$file" --content-type "$content_type" --cache-control "$cache_control" > /dev/null
+  fi
+}
+
 # Exits 0 when the object exists, 1 when R2 says it does not. Anything else (no login,
 # no network) stops the release, so an unclear answer never leads to an overwrite.
 r2_exists() {
+  if r2_s3_mode; then
+    local status
+    status="$(r2_s3 "$1" -I -o /dev/null -w '%{http_code}')" || fail "cannot tell whether $bucket/$1 exists"
+    case "$status" in
+      200) return 0 ;;
+      404) if curl -fsI "$public_base/$1" > /dev/null 2>&1; then return 0; fi; return 1 ;;
+      *) fail "cannot tell whether $bucket/$1 exists: HTTP $status" ;;
+    esac
+  fi
   local output
   if output="$(r2 get "$bucket/$1" --pipe 2>&1 > /dev/null)"; then
     return 0
@@ -290,15 +335,12 @@ step "Publishing to $bucket"
 if r2_exists "$zip_key"; then
   fail "$bucket/$zip_key appeared while this release ran; not overwriting it"
 fi
-r2 put "$bucket/$zip_key" --file "$zip" --content-type "application/zip" \
-  --cache-control "public, max-age=31536000, immutable" > /dev/null
+r2_put "$zip_key" "$zip" "application/zip" "public, max-age=31536000, immutable"
 echo "    $zip_key"
-r2 put "$bucket/install.sh" --file "$dist_dir/install.sh" --content-type "text/plain; charset=utf-8" \
-  --cache-control "public, max-age=300" > /dev/null
+r2_put "install.sh" "$dist_dir/install.sh" "text/plain; charset=utf-8" "public, max-age=300"
 echo "    install.sh"
 # Last, so it only ever points at a zip that is already there.
-r2 put "$bucket/latest.json" --file "$dist_dir/latest.json" --content-type "application/json" \
-  --cache-control "no-store" > /dev/null
+r2_put "latest.json" "$dist_dir/latest.json" "application/json" "no-store"
 echo "    latest.json"
 
 # After the upload, so the tap never names a zip that is not published yet.
