@@ -10,21 +10,26 @@
 #                    Homebrew cask for this release goes to PATH/Casks/stew.rb, to commit
 #                    and push there. Without it, the script says where the cask would go.
 #                    A dry run never writes there. The cask is always in build/dist/stew.rb.
+#   --signing-key-stdin  read the update signing key from stdin instead of 1Password
+#                    (the release workflow pipes it in). A real release only.
 #
 # Environment (defaults in brackets):
 #   STEW_SIGN_IDENTITY     [Developer ID Application: Koode (PXD36584ME)]
 #   STEW_NOTARY_PROFILE    [stew-notary] a `xcrun notarytool store-credentials` profile
+#   STEW_NOTARY_KEYCHAIN   [the default keychain] the keychain that holds that profile
 #   STEW_SIGNING_KEY_REF   [op://Private/stew release signing key/private key]
 #   STEW_SIGNING_VAULT     [Private] the vault keygen writes to
 #   STEW_R2_BUCKET         [stew-releases]
+#   STEW_WRANGLER          [wrangler] the package `pnpm dlx` runs, such as wrangler@4.173.1
 #   CLOUDFLARE_ACCOUNT_ID  the account that holds the stew-releases bucket; needed to upload
+#   CLOUDFLARE_API_TOKEN   optional, instead of a wrangler login; only wrangler sees it
 #
 # Published objects under v<version>/ never change: the script stops when that folder
 # already exists. Only latest.json moves, and it is uploaded last, so a failed run
 # never points users at a zip that is not there.
 #
-# Needs Xcode, and for a real release also op (1Password CLI), pnpm and an
-# authenticated wrangler. Does not use sudo.
+# Needs Xcode, and for a real release also pnpm, an authenticated wrangler (or
+# CLOUDFLARE_API_TOKEN), and op (1Password CLI) unless --signing-key-stdin. Does not use sudo.
 set -euo pipefail
 
 readonly project_root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,6 +37,12 @@ cd "$project_root"
 
 readonly sign_identity="${STEW_SIGN_IDENTITY:-Developer ID Application: Koode (PXD36584ME)}"
 readonly notary_profile="${STEW_NOTARY_PROFILE:-stew-notary}"
+readonly notary_keychain="${STEW_NOTARY_KEYCHAIN:-}"
+readonly wrangler_package="${STEW_WRANGLER:-wrangler}"
+# Kept out of the environment of everything but wrangler: the build and the tools
+# around it never need the token.
+readonly cloudflare_token="${CLOUDFLARE_API_TOKEN:-}"
+unset CLOUDFLARE_API_TOKEN
 readonly signing_key_ref="${STEW_SIGNING_KEY_REF:-op://Private/stew release signing key/private key}"
 readonly signing_vault="${STEW_SIGNING_VAULT:-Private}"
 readonly signing_key_title="stew release signing key"
@@ -48,6 +59,7 @@ fail() { printf 'release: %s\n' "$*" >&2; exit 1; }
 
 mode="release"
 tap_dir=""
+key_from_stdin="no"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) mode="dry-run" ;;
@@ -55,14 +67,25 @@ while [[ $# -gt 0 ]]; do
     --tap-dir)
       [[ $# -ge 2 && -n "$2" ]] || fail "--tap-dir needs a path"
       tap_dir="$2"; shift ;;
-    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) fail "unknown argument: $1 (use --dry-run, keygen, --tap-dir PATH or nothing)" ;;
+    --signing-key-stdin) key_from_stdin="yes" ;;
+    -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) fail "unknown argument: $1 (use --dry-run, keygen, --tap-dir PATH, --signing-key-stdin or nothing)" ;;
   esac
   shift
 done
 if [[ -n "$tap_dir" ]]; then
   [[ -d "$tap_dir" ]] || fail "--tap-dir $tap_dir is not a folder"
   tap_dir="$(cd "$tap_dir" && pwd)"
+fi
+
+# Read before anything else runs, into a variable that is never exported, so no child
+# process sees the key until it is piped into `stew _sign-update`.
+signing_key=""
+if [[ "$key_from_stdin" == "yes" ]]; then
+  [[ "$mode" == "release" ]] || fail "--signing-key-stdin is for a real release; a dry run makes a throwaway key"
+  [[ ! -t 0 ]] || fail "--signing-key-stdin reads the key from a pipe, not a terminal"
+  IFS= read -r -d '' signing_key || true
+  [[ -n "${signing_key//[[:space:]]/}" ]] || fail "--signing-key-stdin got no key on stdin"
 fi
 
 # The public key compiled into the updater. Empty until keygen has run.
@@ -75,7 +98,10 @@ r2() {
   # stdin from /dev/null: run from a terminal, a tool in the pnpm dlx chain otherwise
   # tries to ask a question, and fails with "not a terminal" because the output is
   # captured.
-  CLOUDFLARE_ACCOUNT_ID="$account_id" pnpm dlx wrangler r2 object "$@" --remote < /dev/null
+  (
+    if [[ -n "$cloudflare_token" ]]; then export CLOUDFLARE_API_TOKEN="$cloudflare_token"; fi
+    CLOUDFLARE_ACCOUNT_ID="$account_id" pnpm dlx "$wrangler_package" r2 object "$@" --remote < /dev/null
+  )
 }
 
 # Exits 0 when the object exists, 1 when R2 says it does not. Anything else (no login,
@@ -140,7 +166,10 @@ step "stew $version (build $build_number), $mode"
 if [[ "$mode" == "release" ]]; then
   [[ -z "$(git status --porcelain)" ]] || fail "the checkout has uncommitted changes; a release is built from a commit"
   [[ -n "$(embedded_public_key)" ]] || fail "Updater.embeddedPublicKey is empty. Run scripts/release.sh keygen first."
-  for tool in xcrun op pnpm; do command -v "$tool" > /dev/null || fail "$tool is not installed"; done
+  for tool in xcrun pnpm; do command -v "$tool" > /dev/null || fail "$tool is not installed"; done
+  if [[ "$key_from_stdin" == "no" ]]; then
+    command -v op > /dev/null || fail "op is not installed (or pass the update key with --signing-key-stdin)"
+  fi
   security find-identity -v -p codesigning | grep -qF "$sign_identity" || fail "no signing identity \"$sign_identity\" in the keychain"
   step "Checking that $zip_key is not published yet"
   if r2_exists "$zip_key"; then
@@ -177,7 +206,9 @@ if [[ "$mode" == "release" ]]; then
 
   step "Notarizing with profile \"$notary_profile\" (this can take a few minutes)"
   ditto -c -k --keepParent "$app" "$build_dir/notarize.zip"
-  xcrun notarytool submit "$build_dir/notarize.zip" --keychain-profile "$notary_profile" --wait
+  notary_credentials=(--keychain-profile "$notary_profile")
+  if [[ -n "$notary_keychain" ]]; then notary_credentials+=(--keychain "$notary_keychain"); fi
+  xcrun notarytool submit "$build_dir/notarize.zip" "${notary_credentials[@]}" --wait
   rm -f "$build_dir/notarize.zip"
   step "Stapling"
   xcrun stapler staple "$app"
@@ -192,7 +223,13 @@ ditto -c -k --keepParent "$app" "$zip"
 sha256="$(shasum -a 256 "$zip" | cut -d' ' -f1)"
 size="$(stat -f%z "$zip")"
 
-if [[ "$mode" == "release" ]]; then
+if [[ "$mode" == "release" && "$key_from_stdin" == "yes" ]]; then
+  step "Signing the zip with the update key from stdin"
+  public_key="$(embedded_public_key)"
+  # printf is a shell builtin, so the key is never on a command line.
+  signature="$(printf '%s' "$signing_key" | "$stew" _sign-update "$zip")"
+  signing_key=""
+elif [[ "$mode" == "release" ]]; then
   step "Signing the zip with the update key from 1Password"
   public_key="$(embedded_public_key)"
   # The private key goes from op straight into stew on stdin.
@@ -275,7 +312,7 @@ echo "Released stew $version (build $build_number):"
 echo "  $public_base/$zip_key"
 echo "  $public_base/latest.json"
 echo "  $public_base/install.sh"
-echo "Tag it: git tag v$version && git push origin v$version"
+echo "Tag it with the release notes as its message: git tag -a v$version -F notes.md && git push origin v$version"
 if [[ -n "$tap_dir" ]]; then
   echo "Wrote $tap_dir/Casks/stew.rb. Commit and push it in the tap:"
   echo "  git -C \"$tap_dir\" add Casks/stew.rb && git -C \"$tap_dir\" commit -m \"stew $version\" -- Casks/stew.rb && git -C \"$tap_dir\" push"

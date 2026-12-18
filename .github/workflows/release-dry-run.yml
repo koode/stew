@@ -1,0 +1,55 @@
+name: Release dry run
+
+# Runs the release build path without secrets on pull requests that change it, so a broken
+# release script shows up before a tag does. No environment and no secrets: a dry run signs
+# ad hoc with a throwaway update key and uploads nothing.
+on:
+  pull_request:
+    paths:
+      - "scripts/release.sh"
+      - "scripts/render-cask.sh"
+      - "scripts/install-release.sh"
+      - "scripts/build-app.sh"
+      - "packaging/**"
+      - "mise.toml"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/release-dry-run.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-dry-run-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The same pin as release.yml.
+  STEW_WRANGLER: wrangler@4.173.1
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  dry-run:
+    name: Release dry run
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The build number is the commit count of HEAD.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: false
+      # The release job uploads with this wrangler; it has to start without a login.
+      - name: Fetch the pinned wrangler
+        run: pnpm dlx "$STEW_WRANGLER" --version < /dev/null
+      - name: scripts/release.sh --dry-run
+        run: scripts/release.sh --dry-run
+      - name: Check the output
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          jq -e --arg version "$version" '.version == $version and (.archive.sha256 | length) == 64' build/dist/latest.json > /dev/null
+          test -s "build/dist/Stew-$version.zip"
+          test -x build/dist/install.sh
+          ruby -c build/dist/stew.rb

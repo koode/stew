@@ -8,11 +8,11 @@ Releases are served from the R2 bucket `stew-releases` at `https://releases.stew
 | `latest.json` | `no-store` | Every release. It is the only object that moves. |
 | `install.sh` | `public, max-age=300` | When `scripts/install-release.sh` changes. |
 
-`scripts/release.sh` builds, signs, notarizes, signs the zip for the updater and uploads. It needs Xcode, the 1Password CLI (`op`), pnpm, a wrangler login, and `CLOUDFLARE_ACCOUNT_ID` set to the Cloudflare account that holds the `stew-releases` bucket.
+A release runs in GitHub Actions when an annotated `v*` tag is pushed (`.github/workflows/release.yml`). It runs `scripts/release.sh`, which builds, signs, notarizes, signs the zip for the updater and uploads; the same script still releases from a Mac when the workflow cannot (see [Releasing from a Mac](#releasing-from-a-mac)).
 
 ## Once: the update signing key
 
-The updater installs a zip only when it carries an Ed25519 signature from the release key. The public half is compiled into stew; the private half lives only in 1Password.
+The updater installs a zip only when it carries an Ed25519 signature from the release key. The public half is compiled into stew; the private half lives in 1Password, and in the `STEW_UPDATE_SIGNING_KEY` secret of the `release` environment for the release workflow.
 
 1. Run `scripts/release.sh keygen`. It makes the key pair and stores the private key as "stew release signing key" in your Private vault (1Password asks for Touch ID). The private key goes from stew to `op` through a pipe: it is never written to disk or printed. The command refuses to run when that item already exists.
 2. Paste the public key it prints into `Sources/stew/Updater.swift`:
@@ -26,27 +26,79 @@ Replacing the key later breaks updates for every installed copy that trusts the 
 ## Every release
 
 1. Bump `VERSION` (for example `0.2.0`) and `"version"` in `plugin/.claude-plugin/plugin.json` to the same value, and commit. Claude Code updates the plugin only when that version changes; a unit test fails while the two differ. The build number is the commit count of `HEAD`, so it grows on its own; keep `main` linear.
-2. Optional: `scripts/release.sh --dry-run`. It builds, signs ad hoc with a throwaway update key and writes everything to `build/dist`, without notarizing or uploading. Inspect `build/release/Stew.app`, `build/dist/latest.json` and `build/dist/stew.rb`. A dry run never writes into the tap, even with `--tap-dir`.
-3. From a clean checkout of the commit to release, run `scripts/release.sh --tap-dir ~/code/homebrew-apps` (a checkout of the tap, see below). It:
-   1. checks that `v<version>/` does not exist in the bucket yet, and stops if it does;
-   2. builds a universal binary (arm64 and x86_64) and assembles `Stew.app`;
-   3. signs it with `Developer ID Application: Koode (PXD36584ME)` (`STEW_SIGN_IDENTITY`), hardened runtime and a secure timestamp;
-   4. notarizes it with `xcrun notarytool submit --keychain-profile stew-notary --wait` (`STEW_NOTARY_PROFILE`) and staples the ticket;
-   5. zips it with `ditto -c -k --keepParent`, and signs the zip with the key from `op read "op://Private/stew release signing key/private key"` (`STEW_SIGNING_KEY_REF`), piped into `stew _sign-update`;
-   6. checks that signature against the public key in the build, and writes `latest.json`;
-   7. writes the Homebrew cask for this release to `build/dist/stew.rb` (`scripts/render-cask.sh` fills in `packaging/homebrew/stew.rb.template` with the version and the zip's sha256) and checks its Ruby syntax;
-   8. uploads the zip, then `install.sh`, then `latest.json` last, so the manifest never points at a missing zip;
-   9. with `--tap-dir`, copies the cask to `Casks/stew.rb` in the tap, after the upload, so the tap never names a zip that is not there. Without it, the script says where the cask is.
-4. Publish the cask: commit `Casks/stew.rb` in the tap and push it (the script prints the commands). The script never pushes. Until the tap has the new cask, `brew install --cask koode/apps/stew` installs the previous version, which then updates itself.
-5. Verify:
+2. Merge that commit to `main` and wait for CI. The workflow releases only a commit that is on `main`.
+3. Optional: `scripts/release.sh --dry-run` on your Mac. It builds, signs ad hoc with a throwaway update key and writes everything to `build/dist`, without notarizing or uploading. Inspect `build/release/Stew.app`, `build/dist/latest.json` and `build/dist/stew.rb`. Pull requests that change the release scripts or workflows run the same dry run in CI (`.github/workflows/release-dry-run.yml`).
+4. Write the release notes to a file, `notes.md`. They become the GitHub release notes as they are, so use the format of earlier releases: one bullet per change, written for users, then the install line and the changelog link:
+   ```markdown
+   - What changed, and what it means for the user.
+   - The next change.
+
+   Install: `brew trust --cask koode/apps/stew && brew install --cask koode/apps/stew`, or `curl -fsSL https://releases.stewcli.com/install.sh | bash`. stew keeps itself up to date.
+
+   Full changelog: https://stewcli.com/changelog#0.2.0
+   ```
+5. Tag the commit with the notes as the tag message, and push the tag:
    ```bash
-   curl -fsSL https://releases.stewcli.com/latest.json
+   git tag -a v0.2.0 --cleanup=verbatim -F notes.md <sha>
+   git push origin v0.2.0
+   ```
+   The tag must be annotated (`-a`): the workflow refuses a lightweight tag. `--cleanup=verbatim` keeps every line of the notes; without it, git drops lines that start with `#`.
+6. Watch the Release workflow in the Actions tab. It:
+   1. checks the tag: annotated, on a commit that is on `main`, `VERSION` equal to the tag without `v`, and a message with a bullet and the changelog link for this version;
+   2. builds and runs every test, as CI does, in a job with no secrets;
+   3. in the `release` environment: imports the Developer ID identity into a temporary keychain, writes the provisioning profile to a temporary file, and stores the notary credentials (an App Store Connect API key) in that keychain;
+   4. runs `scripts/release.sh --signing-key-stdin --tap-dir <a clone of the tap>`: it checks that `v<version>/` does not exist in the bucket yet, builds a universal binary (arm64 and x86_64) and assembles `Stew.app`, signs it with `Developer ID Application: Koode (PXD36584ME)` (hardened runtime, secure timestamp), notarizes and staples it, zips it with `ditto -c -k --keepParent`, signs the zip with the update key (piped in on stdin), checks that signature against the public key in the build, writes `latest.json`, `install.sh` and the Homebrew cask, uploads the zip, then `install.sh`, then `latest.json` last, and writes the cask into the tap clone;
+   5. commits `Casks/stew.rb` in the tap as "stew 0.2.0" and pushes it with the tap's deploy key;
+   6. keeps `build/dist` as a workflow artifact for 30 days, and deletes the temporary keychain and key files, also when a step failed;
+   7. checks that the live `latest.json` names this version with the zip's sha256 and size, and that the published zip has that sha256;
+   8. creates the GitHub release "stew 0.2.0" from the tag, with the tag message as its notes, and marks it latest.
+7. Verify on a Mac:
+   ```bash
    stew update --check     # on a Mac with the previous version: exit 10, "is available"
    stew update             # installs it and restarts the daemon
    stew version
    brew update && brew info --cask koode/apps/stew   # the tap names the new version
    ```
-6. Tag the commit: `git tag v<version> && git push origin v<version>`.
+
+When a run fails before the upload step, nothing is published: fix the cause and run the failed jobs again (or delete the tag, tag again and push). When it fails after the upload, the version is published and a new run stops at "already exists"; finish the remaining steps by hand: the cask is in the run's artifact (`stew.rb`, copy it to `Casks/stew.rb` in the tap), and the GitHub release is `gh release create v0.2.0 --verify-tag --latest --title "stew 0.2.0" --notes-file notes.md`.
+
+## Once: the release workflow
+
+The workflow needs these settings and secrets in `github.com/koode/stew`. Only the `release` environment gets secrets; the build and test job and pull request runs have none.
+
+**Environment `release`** (Settings › Environments › New environment):
+- Deployment branches and tags: "Selected branches and tags", with one rule of type Tag, `v*`. No branch can deploy to it, so a workflow on a branch or a pull request never gets its secrets.
+- Optional: a required reviewer. Then every release waits for a click on "Approve and deploy".
+
+**Tag ruleset** (Settings › Rules › Rulesets › New tag ruleset): target `v*` (include by pattern), enforcement Active, rules "Restrict creations", "Restrict updates", "Restrict deletions" and "Block force pushes", bypass list "Repository admin". Only an admin can then create, move or delete a release tag.
+
+**Secrets of the `release` environment.** Set each one from a pipe, so the value is never on a command line or in the shell history, and delete the files afterwards:
+
+| Name | Content | How to make it |
+|---|---|---|
+| `DEVELOPER_ID_P12_BASE64` | The "Developer ID Application: Koode (PXD36584ME)" certificate with its private key, as a .p12, base64 | Keychain Access › login › My Certificates › the certificate › Export, as .p12 with a long random password. `base64 -i stew-developer-id.p12 \| gh secret set DEVELOPER_ID_P12_BASE64 --env release --repo koode/stew` |
+| `DEVELOPER_ID_P12_PASSWORD` | The password of that .p12 | `gh secret set DEVELOPER_ID_P12_PASSWORD --env release --repo koode/stew` (prompts) |
+| `DEVELOPER_ID_PROFILE_BASE64` | The Developer ID provisioning profile for `nl.koode.stew`, base64 | The profile `STEW_PROVISIONING_PROFILE` points at (Certificates, Identifiers & Profiles › Profiles). `base64 -i stew-developer-id.provisionprofile \| gh secret set DEVELOPER_ID_PROFILE_BASE64 --env release --repo koode/stew`. It has to list the certificate in `DEVELOPER_ID_P12_BASE64`. |
+| `NOTARY_API_KEY` | The contents of an App Store Connect API key, `AuthKey_<id>.p8` | App Store Connect › Users and Access › Integrations › App Store Connect API › Team Keys › +, name "stew notarization", access "Developer" (the lowest role that can notarize). Download it (only once possible). `gh secret set NOTARY_API_KEY --env release --repo koode/stew < AuthKey_<id>.p8` |
+| `NOTARY_API_KEY_ID` | That key's Key ID | Shown next to the key |
+| `NOTARY_API_ISSUER_ID` | The team's Issuer ID | Shown above the keys |
+| `STEW_UPDATE_SIGNING_KEY` | The Ed25519 update signing key (base64), the same value as the 1Password item | `op read "op://Private/stew release signing key/private key" \| gh secret set STEW_UPDATE_SIGNING_KEY --env release --repo koode/stew` |
+| `CLOUDFLARE_API_TOKEN` | A Cloudflare API token that can write R2 | Cloudflare › Manage account › Account API tokens › Create token › Custom: permission Account › Workers R2 Storage › Edit, for the account that holds `stew-releases` only. `gh secret set CLOUDFLARE_API_TOKEN --env release --repo koode/stew` (prompts) |
+| `HOMEBREW_TAP_DEPLOY_KEY` | The private half of an SSH deploy key for `koode/homebrew-apps` | `ssh-keygen -t ed25519 -N '' -C "stew release" -f stew-tap-key`, then add `stew-tap-key.pub` to `koode/homebrew-apps` › Settings › Deploy keys with "Allow write access", and `gh secret set HOMEBREW_TAP_DEPLOY_KEY --env release --repo koode/stew < stew-tap-key`. If the tap's default branch has a ruleset, add "Deploy keys" to its bypass list. |
+
+**Variable of the `release` environment:** `CLOUDFLARE_ACCOUNT_ID`, the id of the Cloudflare account that holds `stew-releases` (`gh variable set CLOUDFLARE_ACCOUNT_ID --env release --repo koode/stew --body <id>`). It is not a secret.
+
+Why a deploy key for the tap: it can push to that one repository and nothing else, belongs to no user, and cannot call the GitHub API. A personal access token would be tied to a user and, even fine-grained, expire on a schedule.
+
+Rotating: replace a secret with `gh secret set` as above. A new Developer ID certificate also needs a new provisioning profile. A new update signing key breaks updates for every installed copy (see above); never rotate it for the workflow alone.
+
+## Releasing from a Mac
+
+When the workflow cannot run, the owner releases from a Mac as before. It needs Xcode, the 1Password CLI (`op`), pnpm, a wrangler login, `CLOUDFLARE_ACCOUNT_ID` set to the Cloudflare account that holds the `stew-releases` bucket, the Developer ID identity in the login keychain and a `notarytool store-credentials` profile named `stew-notary`.
+
+1. From a clean checkout of the commit to release, run `scripts/release.sh --tap-dir ~/code/homebrew-apps` (a checkout of the tap). It does what step 4 of the workflow does, with the update key from `op read "op://Private/stew release signing key/private key"` (`STEW_SIGNING_KEY_REF`) and the notary profile `stew-notary` (`STEW_NOTARY_PROFILE`, in the keychain `STEW_NOTARY_KEYCHAIN` when set). `scripts/release.sh --help` lists every option.
+2. Commit `Casks/stew.rb` in the tap and push it (the script prints the commands). Until the tap has the new cask, `brew install --cask koode/apps/stew` installs the previous version, which then updates itself.
+3. Tag and push as in step 5 above. The tag starts the workflow, which stops at "already exists" because the version is published; that failed run is expected and publishes nothing. Then create the GitHub release by hand: `gh release create v<version> --verify-tag --latest --title "stew <version>" --notes-file notes.md`.
 
 ## The Homebrew tap
 
