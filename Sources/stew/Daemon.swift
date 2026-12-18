@@ -189,6 +189,7 @@ enum Daemon {
             menuBar.onPause = coordinator.pauseModel.onPause
             menuBar.onResume = coordinator.pauseModel.onResume
             menuBar.onHide = { settings.setShowInMenuBar(false) }
+            menuBar.onUnmanned = { setting in coordinator.setUnmanned(setting) }
             // What the update entry does for its kind of install: the updater checks and
             // installs, Homebrew gets its command, Settings says why stew cannot replace the app.
             let update: (MenuBarState.Update?) -> Void = { entry in

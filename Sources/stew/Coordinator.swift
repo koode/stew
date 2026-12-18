@@ -88,6 +88,18 @@ final class Item: ObservableObject, Identifiable {
     /// For a copy from a paired Mac: the extra confirmation that Mac asks for, once its
     /// risk check rated the request.
     var peerConfirmation: PhoneConfirmation?
+    /// For a copy from a paired Mac: that Mac wants to hear when the copy reaches or leaves
+    /// the front of this panel, to count its time here while nobody is at it.
+    var peerCountsFront = false
+    /// For a copy from a paired Mac: what that Mac last heard about it being at the front
+    /// here. Nil before the first report.
+    var reportedFront: Bool?
+    /// For a copy from a paired Mac: when it goes at the latest without word from that
+    /// Mac; see `PeerCopy.latestEnd`.
+    var peerLatestEnd: Date?
+    /// On the Mac that asked: where each paired Mac last said its copy is, by pairing,
+    /// true at the front of its panel. See `Unmanned.clockCounts`.
+    var peerFront: [String: Bool] = [:]
     /// Option under the mouse, so its preview shows.
     @Published var hoveredOption: Int?
     /// For a needs item: its id in needs.json.
@@ -227,6 +239,21 @@ final class Coordinator: ObservableObject {
     var onControl: ((String) -> String?)?
     /// The user started answering a paired Mac's request here, so that Mac pauses its clock.
     var onPeerEngaged: ((Item) -> Void)?
+    /// A paired Mac's request reached the front of this panel (true) or left it, for that
+    /// Mac to count its time here while nobody is at it.
+    var onPeerFront: ((Item, Bool) -> Void)?
+    /// More time (`.moreTime`) or "Give me 5 min" (`.enterSoon`) on a paired Mac's
+    /// request: that Mac's clock decides, so it goes there.
+    var onPeerExtend: ((Item, LinkChoice) -> Void)?
+    /// The pairings of paired Macs whose relay link is up now.
+    var connectedPeerMacs: () -> Set<String> = { [] }
+    /// How many Macs are paired, for "Nobody at this Mac" in the menu and `stew away`.
+    var pairedMacCount: () -> Int = { 0 }
+    /// True while nobody is at this Mac; see `Unmanned`. Sampled every few seconds.
+    private(set) var unmanned = false
+    private var presenceCheck: Timer?
+    /// The headless test daemon's stand-in for a paired Mac that reports its front.
+    private var testPeerConnected = false
     /// Told when a needs item ends for good, with how it ended, so paired phones learn it.
     var onNeedsFinished: ((NeedsItem, HistoryEntry.Outcome) -> Void)?
     private var configModified: Date?
@@ -405,6 +432,8 @@ final class Coordinator: ObservableObject {
             onUpdate { outcome in connection.send((try? Wire.encode(outcome)) ?? Data()) }
         case _ where control.hasPrefix("needs "):
             connection.send(handleNeeds(control: String(control.dropFirst("needs ".count))))
+        case "away", _ where control.hasPrefix("away "):
+            connection.send(Data((handleAway(String(control.dropFirst("away".count)).trimmingCharacters(in: .whitespaces)) + "\n").utf8))
         case _ where control.hasPrefix("late secret "):
             connection.send(handOverSecret(entryID: String(control.dropFirst("late secret ".count))))
         default:
@@ -424,8 +453,16 @@ final class Coordinator: ObservableObject {
     /// `onAnswer` sends the answer back through the relay. That Mac records it, sends it
     /// to the phone and writes grants, so this copy has no risk check, no history and no
     /// phone push. While paused, it is not shown; that Mac keeps waiting.
+    ///
+    /// The copy never times out by itself: that Mac's clock decides, and the copy goes when
+    /// that Mac ends the request (answered anywhere, timed out, the caller gone). Its clock
+    /// only shows `clock`, what that Mac last sent. A copy that timed out there is recorded
+    /// here as missed (`endPeerCopy`), so the user finds it in History.
     @discardableResult
-    func showPeerCopy(_ request: StewRequest, risk: PeerCopy.Risk, confirmation: PhoneConfirmation?, from peer: String, linkID: String, onAnswer: @escaping (Item, StewResponse) -> Void) -> Item? {
+    func showPeerCopy(
+        _ request: StewRequest, risk: PeerCopy.Risk, confirmation: PhoneConfirmation?, clock: PeerCopy.Clock, countsFront: Bool, latestEnd: Date?,
+        from peer: String, linkID: String, onAnswer: @escaping (Item, StewResponse) -> Void
+    ) -> Item? {
         reloadConfigIfChanged()
         guard activePause == nil, !items.contains(where: { $0.peerLinkID == linkID }) else { return nil }
         var shown = request
@@ -439,7 +476,11 @@ final class Coordinator: ObservableObject {
             onAnswer(item, response)
         }
         item.timeLimit = shown.timeLimit(defaultTimeout: config.responseTimeout)
+        item.grantedSeconds = item.timeLimit ?? 0
+        item.peerCountsFront = countsFront
+        item.peerLatestEnd = latestEnd
         Self.apply(risk, confirmation: confirmation, to: item)
+        Self.apply(clock, to: item)
         let wasEmpty = items.isEmpty
         items.append(item)
         arrangeQueue()
@@ -450,11 +491,29 @@ final class Coordinator: ObservableObject {
         return item
     }
 
-    /// The paired Mac sent news of its request, such as the risk check's result.
-    func updatePeerCopy(linkID: String, risk: PeerCopy.Risk, confirmation: PhoneConfirmation?) {
+    /// The paired Mac sent news of its request, such as the risk check's result or a new
+    /// deadline.
+    func updatePeerCopy(linkID: String, risk: PeerCopy.Risk, confirmation: PhoneConfirmation?, clock: PeerCopy.Clock, countsFront: Bool) {
         guard let item = items.first(where: { $0.peerLinkID == linkID }) else { return }
         Self.apply(risk, confirmation: confirmation, to: item)
+        Self.apply(clock, to: item)
+        if countsFront != item.peerCountsFront {
+            item.peerCountsFront = countsFront
+            item.reportedFront = nil
+        }
         changed()
+    }
+
+    /// The copy shows the other Mac's clock. Once the user started answering here, that
+    /// Mac waits for them (it hears so through `onPeerEngaged`), and so does the copy.
+    private static func apply(_ clock: PeerCopy.Clock, to item: Item) {
+        guard !item.engaged else {
+            item.deadline = nil
+            item.pausedRemaining = nil
+            return
+        }
+        item.deadline = clock.deadline
+        item.pausedRemaining = clock.pausedRemaining
     }
 
     /// The other Mac runs the risk check; its copy here shows that result.
@@ -471,11 +530,32 @@ final class Coordinator: ObservableObject {
         }
     }
 
-    /// The paired Mac's request ended there: its copy goes without an answer.
-    func dropPeerCopy(linkID: String) {
+    /// The paired Mac's request ended there: its copy goes without an answer. One that
+    /// timed out there (`missed`) is recorded here as missed too, as this Mac's own
+    /// timeouts are, since the user may have been at this Mac and not seen it. That Mac
+    /// keeps the request's own record and takes any late answer.
+    func endPeerCopy(linkID: String, missed: Bool) {
         guard let item = items.first(where: { $0.peerLinkID == linkID }) else { return }
+        if missed { recordPeerMissed(item) }
         item.onAnswer = nil
         remove(item)
+    }
+
+    /// A History entry for a paired Mac's request that timed out there, under the id that
+    /// Mac gave it. The answer can only come from that Mac, so it is not offered for a
+    /// late answer here: History lists it under Missed, without Answer now.
+    private func recordPeerMissed(_ item: Item) {
+        guard let history, !item.isNeeds else { return }
+        let peer = item.peer ?? "the other Mac"
+        // No note: the entry's note is what the agent was told, and that Mac told it.
+        let response = StewResponse(status: .timeout)
+        let entry = HistoryEntry.record(
+            item.requestWithExplanation, received: item.received, response: response, ended: Date(),
+            id: item.peerLinkID.flatMap(UUID.init(uuidString:)) ?? item.id
+        )
+        history.append(entry)
+        Log.write("peer: a request from \(peer) timed out there; recorded as missed")
+        refreshMissed()
     }
 
     /// The pairing with that Mac ended: its copies go.
@@ -599,9 +679,15 @@ final class Coordinator: ObservableObject {
         }
     }
 
-    /// Needs items wait behind everything else; see `PanelQueue`.
+    /// stew's own items wait behind requests, and needs items behind everything else;
+    /// see `PanelQueue`.
     private func arrangeQueue() {
-        items = PanelQueue.ordered(items, frontPinned: frontPinned, isNeeds: \.isNeeds)
+        items = PanelQueue.ordered(items, frontPinned: frontPinned, rank: Self.rank)
+    }
+
+    private static func rank(_ item: Item) -> PanelQueue.Rank {
+        if item.isNeeds { return .needs }
+        return item.source == .stew ? .stew : .request
     }
 
     /// The front item keeps its place: the user types a note on it or started answering
@@ -755,6 +841,12 @@ final class Coordinator: ObservableObject {
         return finishNeeds(id: id, outcome: .answered, status: .answered, note: note, answer: label, answeredOn: device)
     }
 
+    /// Decline on a needs item, from a paired Mac. False when the item is gone.
+    @discardableResult
+    func declineNeeds(id: String, note: String?, answeredOn device: String) -> Bool {
+        finishNeeds(id: id, outcome: .dismissed, status: .dismissed, note: note, answeredOn: device)
+    }
+
     /// The session cleared a needs item: it leaves the panel at once, or, when it is on
     /// screen, shows closed for the rest of `NeedsHold.minimumVisible` first. Its answer
     /// can no longer go anywhere, so an open note field closes.
@@ -777,7 +869,14 @@ final class Coordinator: ObservableObject {
     }
 
     /// "Not now": out of the panel, still open in the menu bar. A waiting caller keeps waiting.
+    /// A paired Mac's needs item only leaves this panel: that Mac keeps it open, and "Not
+    /// now" sends nothing, as on the phone.
     private func park(_ item: Item) {
+        if item.source == .peer {
+            item.onAnswer = nil
+            remove(item)
+            return
+        }
         guard let id = item.needsID else { return }
         needsStore.update(id) { $0.parked = true }
         remove(item)
@@ -849,6 +948,12 @@ final class Coordinator: ObservableObject {
             // The pointer on the front card ("on") or off it ("off").
             guard ["on", "off"].contains(argument) else { return "bad hover" }
             hoverCard(argument == "on")
+        case "peerfront":
+            // A paired Mac says its copy of the request on screen is at the front of its
+            // panel ("front") or not ("behind"), or its link goes down ("gone").
+            guard let item = current, ["front", "behind", "gone"].contains(argument) else { return "bad peerfront" }
+            testPeerConnected = argument != "gone"
+            if argument != "gone" { peerFront(item, pairingId: Self.testPeerPairing, atFront: argument == "front") } else { changed() }
         case "view":
             // A paired phone opens the request on screen and never says it left.
             guard let item = current else { return "nothing on screen" }
@@ -857,11 +962,13 @@ final class Coordinator: ObservableObject {
             // Keyboard or mouse input from the user, which a test daemon never has.
             testLastInput = Date()
             checkPause()
+            refreshUnmanned()
         case "screen":
             // "screen locked" or "screen unlocked", as the system announces it.
             guard ["locked", "unlocked"].contains(argument) else { return "bad screen state" }
             testScreenLocked = argument == "locked"
             screenLockChanged(locked: testScreenLocked)
+            refreshUnmanned()
         case "state":
             break
         default:
@@ -890,7 +997,14 @@ final class Coordinator: ObservableObject {
             case .valid: inputState = "valid"
             }
         }
-        return "items=\(items.count) kind=\(current?.request.prompt.kind ?? "none") question=\(current?.flow?.index ?? -1) text=\(textMode) input=\(inputState) grant=\(grantMode):\(grantSelection) clock=\(clockState) risk=\(risk) severity=\(severity) viewing=\(viewingState) host=\(current?.request.session.host ?? "-") confetti=\(celebrations) \(needsState) keys=\(bindings) notice=\(current?.questionNotice ?? "-")"
+        let order = items.map { item in
+            switch Self.rank(item) {
+            case .request: "r"
+            case .stew: "s"
+            case .needs: "n"
+            }
+        }.joined()
+        return "items=\(items.count) kind=\(current?.request.prompt.kind ?? "none") question=\(current?.flow?.index ?? -1) text=\(textMode) input=\(inputState) grant=\(grantMode):\(grantSelection) clock=\(clockState) risk=\(risk) severity=\(severity) viewing=\(viewingState) host=\(current?.request.session.host ?? "-") confetti=\(celebrations) \(needsState) keys=\(bindings) notice=\(current?.questionNotice ?? "-") order=\(order.isEmpty ? "-" : order) unmanned=\(unmanned)"
     }
 
     /// The setup window's sample request: shown like a request from an agent, but without
@@ -1179,6 +1293,7 @@ final class Coordinator: ObservableObject {
         schedulePauseCheck()
         pauseChanged()
         refreshMissed()
+        startPresenceChecks()
     }
 
     /// The pause in effect now, if any.
@@ -1322,6 +1437,49 @@ final class Coordinator: ObservableObject {
         return MacPresence(idleSeconds: testLastInput.map { Date().timeIntervalSince($0) } ?? .infinity, screenLocked: testScreenLocked)
     }
 
+    /// Samples whether anybody is at this Mac every few seconds, as idle time grows without
+    /// any event to say so.
+    private func startPresenceChecks() {
+        presenceCheck?.invalidate()
+        presenceCheck = Timer.scheduledTimer(withTimeInterval: Self.presenceInterval, repeats: true) { [weak self] _ in
+            self?.refreshUnmanned()
+        }
+        refreshUnmanned()
+    }
+
+    private static let presenceInterval: TimeInterval = 2
+
+    /// Whether nobody is at this Mac now, as `Unmanned.isUnmanned` decides. A change moves
+    /// the clocks of requests that paired Macs report on.
+    func refreshUnmanned() {
+        let now = Unmanned.isUnmanned(setting: stateStore.state.unmanned, presence: samplePresence(), idleAfter: config.phone.idleAfter)
+        guard now != unmanned else { return }
+        unmanned = now
+        if !connectedPeers.isEmpty {
+            Log.write(now ? "nobody at this Mac: request time counts at the front of a paired Mac's panel" : "someone is at this Mac again")
+        }
+        changed()
+    }
+
+    /// "Nobody at this Mac", from the menu or `stew away`: on, off, or nil for automatic.
+    func setUnmanned(_ setting: UnmannedSetting?) {
+        stateStore.update { $0.unmanned = setting }
+        Log.write("nobody at this Mac: \(Unmanned.argument(setting))")
+        refreshUnmanned()
+        menuBarChanged()
+    }
+
+    /// `stew away [on|off|auto]`: sets the switch when given one, then says where it stands.
+    private func handleAway(_ argument: String) -> String {
+        if !argument.isEmpty {
+            guard let setting = Unmanned.parse(argument) else { return "error: stew away takes on, off or auto" }
+            setUnmanned(setting)
+        } else {
+            refreshUnmanned()
+        }
+        return Unmanned.status(setting: stateStore.state.unmanned, unmanned: unmanned, pairedMacs: pairedMacCount())
+    }
+
     /// How often an armed pause until the user is back looks for input.
     private static let returnSampleInterval: TimeInterval = 2
 
@@ -1378,7 +1536,8 @@ final class Coordinator: ObservableObject {
             relayNeedsVersion: relayNeedsVersion,
             showsAlways: config.menuBar,
             morningHour: config.pauseMorningHour,
-            monochromeIcon: config.menuBarIcon == MenuBarIconStyle.monochrome
+            monochromeIcon: config.menuBarIcon == MenuBarIconStyle.monochrome,
+            unmanned: pairedMacCount() > 0 ? MenuBarState.UnmannedMenu(setting: stateStore.state.unmanned, idleAfter: config.phone.idleAfter) : nil
         )
     }
 
@@ -1448,6 +1607,7 @@ final class Coordinator: ObservableObject {
     private func changed() {
         trackScreenTime()
         syncTimer()
+        reportPeerFront()
         onChange?()
         if isIdle { onIdle?() }
     }
@@ -1507,7 +1667,12 @@ final class Coordinator: ObservableObject {
     func engage(_ item: Item) {
         guard !item.engaged, !item.isNeeds, item === current, historyPreview == nil else { return }
         item.engaged = true
-        if item.source == .peer { onPeerEngaged?(item) }
+        if item.source == .peer {
+            // The other Mac waits for the user now, so the copy's clock shows no time left.
+            item.deadline = nil
+            item.pausedRemaining = nil
+            onPeerEngaged?(item)
+        }
         // The clock is stopped for good, so the phone's viewing cap no longer ends it.
         item.viewingTimer?.cancel()
         item.viewingTimer = nil
@@ -1519,44 +1684,104 @@ final class Coordinator: ObservableObject {
     /// a note or picks a grant, so taking care over an answer never times it out. Once
     /// the user started answering it, it stops for good, up to the caller's hard limit.
     /// Requests behind it wait with no clock of their own; theirs starts fresh when they
-    /// reach the front, cut short by their own hard limit when less of it is left.
+    /// reach the front, cut short by their own hard limit when less of it is left. One
+    /// that leaves the front with its clock running, such as an item of stew's own that
+    /// a request goes ahead of, keeps the time it has left for when it is back.
+    ///
+    /// While nobody is at this Mac, a request whose copy a paired Mac reports on counts
+    /// time at the front of that Mac's panel instead; see `Unmanned.clockCounts`. A paired
+    /// Mac's copy here never times out by itself: that Mac's clock decides.
     private func syncTimer() {
-        for waiting in items.dropFirst() { scheduleHardLimit(waiting) }
-        guard let item = current else { return }
-        guard let limit = item.timeLimit else {
-            scheduleHardLimit(item)
-            return
-        }
-        if item.engaged {
-            item.pausedRemaining = nil
-            item.deadline = item.latestDeadline
-        } else {
-            if item.deadline == nil && item.pausedRemaining == nil {
-                item.grantedSeconds = limit
-                item.deadline = item.capped(Date().addingTimeInterval(limit))
+        let now = Date()
+        let connected = connectedPeers
+        for item in items {
+            if item.source == .peer {
+                schedulePeerEnd(item)
+                continue
             }
-            let now = Date()
-            let shouldPause = textMode || grantMode || isViewing(item) || cardHover.isPausing(item.id, at: now, cap: Self.hoverCap)
-            if shouldPause, let deadline = item.deadline {
+            guard let limit = item.timeLimit else {
+                scheduleHardLimit(item)
+                continue
+            }
+            let atFront = item === current
+            let counts = Unmanned.clockCounts(atOwnFront: atFront, unmanned: unmanned, peerFront: item.peerFront, connected: connected)
+            if item.engaged {
+                item.pausedRemaining = nil
+                item.deadline = item.latestDeadline
+            } else if counts {
+                if item.deadline == nil && item.pausedRemaining == nil {
+                    item.grantedSeconds = limit
+                    item.deadline = item.capped(now.addingTimeInterval(limit))
+                }
+                let pausedHere = atFront && (textMode || grantMode || cardHover.isPausing(item.id, at: now, cap: Self.hoverCap))
+                let shouldPause = pausedHere || isViewing(item)
+                if shouldPause, let deadline = item.deadline {
+                    item.pausedRemaining = RequestClock.remaining(until: deadline, at: now)
+                    item.deadline = nil
+                } else if !shouldPause, let remaining = item.pausedRemaining {
+                    item.pausedRemaining = nil
+                    item.deadline = RequestClock.resumed(remaining: remaining, at: now, hardLimit: item.latestDeadline)
+                }
+            } else if let deadline = item.deadline {
                 item.pausedRemaining = RequestClock.remaining(until: deadline, at: now)
                 item.deadline = nil
-            } else if !shouldPause, let remaining = item.pausedRemaining {
-                item.pausedRemaining = nil
-                item.deadline = RequestClock.resumed(remaining: remaining, at: now, hardLimit: item.latestDeadline)
             }
+            item.timer?.cancel()
+            item.timer = nil
+            guard let deadline = item.deadline else {
+                scheduleHardLimit(item)
+                continue
+            }
+            let timer = DispatchWorkItem { [weak self, weak item] in
+                guard let self, let item else { return }
+                self.expire(item)
+            }
+            item.timer = timer
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow), execute: timer)
         }
-        item.timer?.cancel()
-        item.timer = nil
-        guard let deadline = item.deadline else {
-            scheduleHardLimit(item)
-            return
-        }
+    }
+
+    /// The paired Macs whose reports count: those with a relay link up now, and the
+    /// headless test daemon's stand-in.
+    private var connectedPeers: Set<String> {
+        var connected = connectedPeerMacs()
+        if testPeerConnected { connected.insert(Self.testPeerPairing) }
+        return connected
+    }
+
+    private static let testPeerPairing = "test-peer"
+
+    /// A paired Mac's copy goes at the latest a while after that Mac's hard limit, in case
+    /// word of the end never comes, such as when that Mac stopped. Not as missed: how it
+    /// ended is unknown.
+    private func schedulePeerEnd(_ item: Item) {
+        guard item.timer == nil, let end = item.peerLatestEnd else { return }
         let timer = DispatchWorkItem { [weak self, weak item] in
-            guard let self, let item else { return }
-            self.expire(item)
+            guard let self, let item, self.items.contains(where: { $0 === item }) else { return }
+            Log.write("peer: no word from \(item.peer ?? "the other Mac") on how its request ended; its copy goes")
+            item.onAnswer = nil
+            self.remove(item)
         }
         item.timer = timer
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow), execute: timer)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, end.timeIntervalSinceNow), execute: timer)
+    }
+
+    /// Tells paired Macs when their copy reaches or leaves the front of this panel, for
+    /// those that count it (see `Item.peerCountsFront`). Only changes go out.
+    private func reportPeerFront() {
+        for item in items where item.source == .peer && item.peerCountsFront {
+            let atFront = item === current
+            guard item.reportedFront != atFront else { continue }
+            item.reportedFront = atFront
+            onPeerFront?(item, atFront)
+        }
+    }
+
+    /// A paired Mac reports whether its copy of `item` is at the front of its panel.
+    func peerFront(_ item: Item, pairingId: String, atFront: Bool) {
+        guard items.contains(where: { $0 === item }), item.peerFront[pairingId] != atFront else { return }
+        item.peerFront[pairingId] = atFront
+        changed()
     }
 
     /// A request with no running clock still ends at the caller's hard limit, such as one
@@ -1666,9 +1891,15 @@ final class Coordinator: ObservableObject {
             || SeverityRules.needsStrongApprove(peerConfirmation: item.peerConfirmation)
     }
 
-    /// "More time": adds `extendBy`, or `seconds` when given, to the clock, running or paused.
-    func extendTime(by seconds: Double? = nil) {
-        guard let item = current, item.timeLimit != nil else { return }
+    /// "More time": adds `extendBy`, or `seconds` when given, to the clock, running or paused,
+    /// of `target` or else the request on screen. A paired Mac's copy asks that Mac, whose
+    /// clock decides; the new deadline comes back with its next update.
+    func extendTime(by seconds: Double? = nil, of target: Item? = nil) {
+        guard let item = target ?? current, item.timeLimit != nil else { return }
+        if item.source == .peer {
+            onPeerExtend?(item, .moreTime)
+            return
+        }
         let added = seconds ?? config.extendBy
         item.grantedSeconds += added
         if let remaining = item.pausedRemaining {
@@ -1724,6 +1955,11 @@ final class Coordinator: ObservableObject {
             extendTime()
         case (.needs, .dismiss):
             park(item)
+        case (.needs(let needs), .approve) where item.source == .peer:
+            // The Mac that has the item ends it; the copy passes the answer on.
+            respond(item, StewResponse(status: .done, note: note.isEmpty ? nil : note, answer: needs.answerLabel(at: nil)))
+        case (.needs, .deny) where item.source == .peer:
+            respond(item, StewResponse(status: .dismissed, note: note.isEmpty ? nil : note))
         case (.needs, .approve):
             if let id = item.needsID { answerNeeds(id: id, answerIndex: nil, note: note.isEmpty ? nil : note) }
         case (.needs, .deny):
@@ -1749,7 +1985,11 @@ final class Coordinator: ObservableObject {
             submitInput(item, input)
         case (.input(let input), .enterSoon):
             guard input.secret else { return }
-            extendTime(by: InputRequest.enterSoonSeconds)
+            if item.source == .peer {
+                onPeerExtend?(item, .enterSoon)
+            } else {
+                extendTime(by: InputRequest.enterSoonSeconds)
+            }
         case (.input, .enterLater):
             enterLater(item)
         case (.notify(let notify), .approve):
@@ -1818,6 +2058,12 @@ final class Coordinator: ObservableObject {
         if historyPreview == .ended || current?.closedEntry != nil { return }
         if let item = current, item.isNeeds {
             let note = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if item.source == .peer, case .needs(let needs) = item.request.prompt {
+                if needs.answers.indices.contains(index) {
+                    respond(item, StewResponse(status: .answered, note: note.isEmpty ? nil : note, answer: needs.answers[index]))
+                }
+                return
+            }
             if let id = item.needsID { answerNeeds(id: id, answerIndex: index, note: note.isEmpty ? nil : note) }
             return
         }

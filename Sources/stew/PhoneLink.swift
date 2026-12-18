@@ -10,7 +10,10 @@ import StewLink
 final class PhoneLink: ObservableObject {
     static let shared = PhoneLink()
 
-    @Published private(set) var pairings: [MacPairing] = []
+    @Published private(set) var pairings: [MacPairing] = [] {
+        // "Nobody at this Mac" shows in the menu only while a Mac is paired.
+        didSet { coordinator?.menuBarChanged() }
+    }
     @Published private(set) var statuses: [String: RelayConnection.Status] = [:]
     /// The code on screen while a pairing waits for a phone.
     @Published private(set) var pairingCode: PairingCode?
@@ -130,6 +133,11 @@ final class PhoneLink: ObservableObject {
         coordinator.onControl = { [weak self] control in self?.control(control) }
         coordinator.onNeedsFinished = { [weak self] record, outcome in self?.needsFinished(record, outcome) }
         coordinator.onLateClosed = { [weak self] entryID, status in self?.lateClosed(entryID, status) }
+        coordinator.connectedPeerMacs = { [weak self] in
+            guard let self else { return [] }
+            return Set(self.paired.filter { $0.isMac == true && self.statuses[$0.pairingId] == .connected }.map(\.pairingId))
+        }
+        coordinator.pairedMacCount = { [weak self] in self?.paired.filter { $0.isMac == true }.count ?? 0 }
         PeerRelay.shared.start(coordinator: coordinator)
         for pairing in pairings where pairing.state == .confirming && pairing.isMac == true { askForDigits(pairing) }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
@@ -484,7 +492,7 @@ final class PhoneLink: ObservableObject {
         guard let coordinator,
               let item = coordinator.items.first(where: { $0.id.uuidString == requestId }),
               pushed[item.id]?.pairingIds.contains(pairingId) == true else {
-            if answer.choice == .viewing || answer.choice == .left {
+            if [.viewing, .left, .atFront, .leftFront].contains(answer.choice) {
                 // Ignored for a request that already ended; the phone shows its outcome.
                 let recent = recentlyResolved[requestId]
                 return refuse(LinkRefusal.closed(recent?.outcome, macName: macName, agent: recent?.agent ?? .claudeCode, agentAsksOnTimeout: recent?.agentAsksOnTimeout ?? false))
@@ -497,6 +505,11 @@ final class PhoneLink: ObservableObject {
         }
         if answer.choice == .viewing || answer.choice == .left {
             return applyViewing(answer, item: item, coordinator: coordinator, from: pairingId)
+        }
+        if answer.choice == .atFront || answer.choice == .leftFront {
+            // A paired Mac says where its copy is, for the clock while nobody is here.
+            coordinator.peerFront(item, pairingId: pairingId, atFront: answer.choice == .atFront)
+            return LinkResult(requestId: requestId, accepted: true, message: "")
         }
         if let deadline = item.deadline, deadline <= Date() {
             // The time ran out a moment ago and the timer has not fired yet: time the
@@ -529,11 +542,13 @@ final class PhoneLink: ObservableObject {
         case (.moreTime, .permission), (.moreTime, .question), (.moreTime, .input), (.enterSoon, .input):
             if case .enterSoon = answer.choice, item.input?.secret != true { return refuse("This answer does not fit this request.") }
             guard item.timeLimit != nil else { return refuse(LinkRefusal.noTimeLimit) }
-            guard coordinator.current?.id == item.id, item.deadline != nil || item.pausedRemaining != nil else {
+            // A clock that started counts, also one that waits off the front: while nobody
+            // is here it may run for a paired Mac's panel.
+            guard item.deadline != nil || item.pausedRemaining != nil else {
                 return refuse(LinkRefusal.clockNotStarted)
             }
             let isEnterSoon = answer.choice == .enterSoon
-            coordinator.extendTime(by: isEnterSoon ? InputRequest.enterSoonSeconds : nil)
+            coordinator.extendTime(by: isEnterSoon ? InputRequest.enterSoonSeconds : nil, of: item)
             let deadline = item.deadline ?? item.pausedRemaining.map { Date().addingTimeInterval($0) }
             return LinkResult(requestId: requestId, accepted: true, message: isEnterSoon ? "5 more minutes on \(macName)." : "More time on \(macName).", deadline: deadline)
         case (.text(let text), .input(let input)):
@@ -614,6 +629,15 @@ final class PhoneLink: ObservableObject {
                 return refuse(LinkRefusal.unknownAnswer)
             }
             return LinkResult(requestId: requestId, accepted: true, message: "Answered \u{201C}\(label)\u{201D} on \(macName).")
+        case .decline:
+            // Decline is on a paired Mac's panel only; the phone offers none.
+            guard paired.first(where: { $0.pairingId == pairingId })?.isMac == true else { return refuse("This answer does not fit this request.") }
+            needsDoneBy[needsID] = pairingId
+            guard coordinator.declineNeeds(id: needsID, note: note, answeredOn: phoneName(pairingId)) else {
+                needsDoneBy[needsID] = nil
+                return refuse(LinkRefusal.closed(nil, macName: macName))
+            }
+            return LinkResult(requestId: requestId, accepted: true, message: "Declined on \(macName).")
         default:
             return refuse("This answer does not fit this request.")
         }
@@ -902,7 +926,10 @@ final class PhoneLink: ObservableObject {
             viewingOn: coordinator.flatMap { $0.isViewing(item) ? item.viewing?.phoneName : nil },
             secretInApp: item.input?.secret == true ? true : nil,
             explaining: item.explaining ? true : nil,
-            agentAsksOnTimeout: item.request.origin?.agentAsksOnTimeout == true ? true : nil
+            agentAsksOnTimeout: item.request.origin?.agentAsksOnTimeout == true ? true : nil,
+            pausedRemaining: item.deadline == nil ? item.pausedRemaining : nil,
+            // Phones ignore it; a paired Mac then reports where its copy is.
+            countsPeerFront: item.timeLimit != nil ? true : nil
         )
     }
 
@@ -926,6 +953,11 @@ final class PhoneLink: ObservableObject {
     private static func needsUpdate(_ old: LinkRequest, _ new: LinkRequest) -> Bool {
         if old.queued != new.queued || old.hardDeny != new.hardDeny || old.risk != new.risk || old.confirmation != new.confirmation || old.viewingOn != new.viewingOn { return true }
         if old.request != new.request || old.explaining != new.explaining { return true }
+        switch (old.pausedRemaining, new.pausedRemaining) {
+        case (nil, nil): break
+        case (let before?, let after?): if abs(before - after) > deadlineTolerance { return true }
+        default: return true
+        }
         switch (old.deadline, new.deadline) {
         case (nil, nil): return false
         case (let before?, let after?): return abs(before.timeIntervalSince(after)) > deadlineTolerance
@@ -968,13 +1000,6 @@ final class PhoneLink: ObservableObject {
         }
         imageDeliveries[requestId]?.expireWaits(now: Date())
         return imageDeliveries[requestId]?.ready.intersection(pairingIds) ?? []
-    }
-
-    /// Phones that got ready for a request since it went to the others.
-    private func phonesJoining(requestId: String, sentTo: Set<String>) -> Set<String> {
-        guard imageDeliveries[requestId] != nil else { return [] }
-        imageDeliveries[requestId]?.expireWaits(now: Date())
-        return (imageDeliveries[requestId]?.ready ?? []).subtracting(sentTo)
     }
 
     private func changeDelivery(_ requestId: String, _ change: (inout ImageDelivery) -> Void) {
@@ -1149,7 +1174,7 @@ final class PhoneLink: ObservableObject {
             send(request, kind: .request, item: item, to: ready)
             pushed[item.id] = Pushed(pairingIds: ready, sent: request)
         }
-        pushNeeds(coordinator: coordinator, targets: phoneTargets, now: now, presence: &presence)
+        pushNeeds(coordinator: coordinator, macTargets: macTargets, phoneTargets: phoneTargets, now: now)
         // A request that ended before it went out still has its uploads to end.
         let liveRequestIds = Set(coordinator.items.map(\.id.uuidString) + coordinator.needsStore.items.map { LinkPresentation.needsRequestId($0.id) })
         for requestId in imageDeliveries.keys where !liveRequestIds.contains(requestId) {
@@ -1157,10 +1182,11 @@ final class PhoneLink: ObservableObject {
         }
     }
 
-    /// Needs items go out under the same policy as requests. One the user parked with
-    /// "Not now" on the Mac stays parked: they have seen it and chose to wait. A needs
-    /// item has no deadline, so the relay keeps it close to its longest.
-    private func pushNeeds(coordinator: Coordinator, targets: Set<String>, now: Date, presence: inout MacPresence?) {
+    /// Needs items go to paired Macs at once, as requests do, and to phones under the same
+    /// policy as requests. One the user parked with "Not now" on the Mac stays parked:
+    /// they have seen it and chose to wait. A needs item has no deadline, so the relay
+    /// keeps it close to its longest.
+    private func pushNeeds(coordinator: Coordinator, macTargets: Set<String>, phoneTargets: Set<String>, now: Date) {
         let open = coordinator.needsStore.items
         let openIDs = Set(open.map(\.id))
         for (needsID, pairingIds) in pushedNeeds where !openIDs.contains(needsID) {
@@ -1168,8 +1194,14 @@ final class PhoneLink: ObservableObject {
             pushedNeeds[needsID] = nil
             resolve(LinkPresentation.needsRequestId(needsID), pairingIds: pairingIds, outcome: .movedOn, answering: nil)
         }
+        let allTargets = macTargets.union(phoneTargets)
         for record in open where !record.parked {
-            guard pushedNeeds[record.id] != nil || PushPolicy.shouldPushNeeds(config: coordinator.config.phone, openFor: now.timeIntervalSince(record.created)) else { continue }
+            var wanted = macTargets
+            if PushPolicy.shouldPushNeeds(config: coordinator.config.phone, openFor: now.timeIntervalSince(record.created)) {
+                wanted.formUnion(phoneTargets)
+            }
+            let sentTo = pushedNeeds[record.id] ?? []
+            guard !wanted.subtracting(sentTo).isEmpty else { continue }
             let request = LinkRequest(
                 requestId: LinkPresentation.needsRequestId(record.id),
                 macName: macName,
@@ -1182,13 +1214,10 @@ final class PhoneLink: ObservableObject {
                 risk: nil
             )
             let expiresAt = now.addingTimeInterval(6 * 24 * 3600)
-            let ready: Set<String>
-            if let sentTo = pushedNeeds[record.id] {
-                // A phone whose uploads ended after the item went to the others.
-                ready = phonesJoining(requestId: request.requestId, sentTo: sentTo).intersection(targets)
-            } else {
-                ready = phonesReady(requestId: request.requestId, images: record.images, expiresAt: expiresAt, to: targets)
-            }
+            // The images go to every pairing's relay up front, as a request's do, so a
+            // phone that gets the item later under its push rules finds them there.
+            let ready = phonesReady(requestId: request.requestId, images: record.images, expiresAt: expiresAt, to: allTargets)
+                .intersection(wanted).subtracting(sentTo)
             guard !ready.isEmpty else { continue }
             send(request, kind: .request, expiresAt: expiresAt, to: ready, imageCount: record.images?.count ?? 0)
             pushedNeeds[record.id, default: []].formUnion(ready)

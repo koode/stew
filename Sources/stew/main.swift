@@ -59,6 +59,14 @@ USAGE
       keyboard or mouse input or until the screen is unlocked. Pausing again
       replaces how the pause ends.
   stew resume        End a pause now, or cancel one that has not begun.
+  stew away on|off|auto
+      Nobody at this Mac. While nobody is at it and a paired Mac is connected,
+      a request's time counts while it is at the front of the paired Mac's
+      panel, not this one's. auto (the default) counts nobody here while the
+      screen is locked or after phone.idleAfter seconds without input (2 min);
+      on says nobody is here until you set auto again; off says someone is.
+      Plain stew away prints the setting. The menu bar's Nobody at this Mac
+      switches between on and auto.
   stew pair code     Pair this Mac with another Mac: prints a pairing code to use
                      there. Requests from either Mac then show on both panels;
                      the first answer counts. Both Macs confirm on their panels.
@@ -528,6 +536,16 @@ func runCommand(_ command: String, _ arguments: Arguments) throws {
 
     case "resume":
         print(Client.sendControl("resume") ?? "stew is not running")
+
+    case "away":
+        guard arguments.positional.count <= 1 else { throw UsageError("away takes on, off or auto") }
+        let argument = arguments.positional.first ?? ""
+        if !argument.isEmpty, Unmanned.parse(argument) == nil { throw UsageError("away takes on, off or auto") }
+        guard let reply = Client.sendControl(argument.isEmpty ? "away" : "away \(argument.lowercased())", startDaemon: true) else {
+            FileHandle.standardError.write(Data("stew: could not reach the daemon\n".utf8))
+            exit(4)
+        }
+        print(reply)
 
     case "daemon":
         Daemon.run()

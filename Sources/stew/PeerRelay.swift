@@ -76,6 +76,8 @@ final class PeerRelay: ObservableObject {
     func start(coordinator: Coordinator) {
         self.coordinator = coordinator
         coordinator.onPeerEngaged = { [weak self] item in self?.sendViewing(item) }
+        coordinator.onPeerFront = { [weak self] item, atFront in self?.sendFront(item, atFront: atFront) }
+        coordinator.onPeerExtend = { [weak self] item, choice in self?.sendMoreTime(item, choice) }
         for pairing in joined {
             connect(pairing)
             // A join the user had not answered yet asks again; one approved but not handed
@@ -254,16 +256,26 @@ final class PeerRelay: ObservableObject {
             case .request:
                 let request = try channel.open(frame.envelope, as: LinkRequest.self, replay: &replay)
                 guard request.requestId == frame.envelope.requestId, PeerCopy.shows(request.request) else { return .handled }
-                coordinator.showPeerCopy(request.request, risk: PeerCopy.risk(of: request), confirmation: request.confirmation, from: pairing.macName, linkID: request.requestId) { [weak self] item, response in
+                coordinator.showPeerCopy(
+                    request.request, risk: PeerCopy.risk(of: request), confirmation: request.confirmation, clock: PeerCopy.clock(of: request),
+                    countsFront: request.countsPeerFront == true, latestEnd: PeerCopy.latestEnd(of: request), from: pairing.macName, linkID: request.requestId
+                ) { [weak self] item, response in
                     self?.answer(item, response, over: pairingId)
                 }
             case .update:
                 // The other Mac's risk check ended after it sent the request.
                 let update = try channel.open(frame.envelope, as: LinkRequest.self, replay: &replay)
                 guard update.requestId == frame.envelope.requestId else { return .handled }
-                coordinator.updatePeerCopy(linkID: update.requestId, risk: PeerCopy.risk(of: update), confirmation: update.confirmation)
+                coordinator.updatePeerCopy(
+                    linkID: update.requestId, risk: PeerCopy.risk(of: update), confirmation: update.confirmation, clock: PeerCopy.clock(of: update),
+                    countsFront: update.countsPeerFront == true
+                )
             case .resolved:
-                coordinator.dropPeerCopy(linkID: frame.envelope.requestId)
+                // A copy that timed out there is recorded here as missed. One that cannot be
+                // read still goes, as before, without a record.
+                let resolved = try? channel.open(frame.envelope, as: LinkResolved.self, replay: &replay)
+                let missed = resolved.map { $0.requestId == frame.envelope.requestId && $0.outcome.isMissed && $0.late != true } ?? false
+                coordinator.endPeerCopy(linkID: frame.envelope.requestId, missed: missed)
             case .unpair:
                 _ = try channel.open(frame.envelope, as: LinkUnpair.self, replay: &replay)
                 forget(pairingId, cascade: true)
@@ -295,9 +307,29 @@ final class PeerRelay: ObservableObject {
     /// The user started answering here: the other Mac pauses its clock, as for a phone
     /// that has the request open.
     private func sendViewing(_ item: Item) {
+        sendNews(.viewing, about: item)
+    }
+
+    /// The copy reached or left the front of this panel: the other Mac counts its time
+    /// here while nobody is at it.
+    private func sendFront(_ item: Item, atFront: Bool) {
+        sendNews(atFront ? .atFront : .leftFront, about: item)
+    }
+
+    /// More time, or "Give me 5 min", on the copy: the other Mac's clock decides, and its
+    /// next update brings the new deadline. A refusal, such as for a request still waiting
+    /// for its turn there, only goes to the log.
+    private func sendMoreTime(_ item: Item, _ choice: LinkChoice) {
+        sendNews(choice, about: item) { result in
+            if let result, !result.accepted { Log.write("peer: more time refused: \(result.message)") }
+        }
+    }
+
+    /// A message about a copy that is not its answer, to the Mac it came from.
+    private func sendNews(_ choice: LinkChoice, about item: Item, completion: @escaping (LinkResult?) -> Void = { _ in }) {
         guard let linkID = item.peerLinkID,
               let pairingId = joined.first(where: { $0.macName == item.peer })?.pairingId else { return }
-        send(LinkAnswer(requestId: linkID, choice: .viewing, phoneName: phone.macName), over: pairingId) { _ in }
+        send(LinkAnswer(requestId: linkID, choice: choice, phoneName: phone.macName), over: pairingId, completion: completion)
     }
 
     private func send(_ answer: LinkAnswer, over pairingId: String, completion: @escaping (LinkResult?) -> Void) {

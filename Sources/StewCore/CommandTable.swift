@@ -97,6 +97,11 @@ public enum CommandTable {
             flag("until-back", "Pause until the next keyboard or mouse input, after 1 minute"),
         ], argument: .text),
         command("resume", "End a pause now"),
+        command("away", "Say nobody is at this Mac, so request time counts on a paired Mac", subcommands: [
+            command("on", "Nobody is at this Mac"),
+            command("off", "Someone is at this Mac"),
+            command("auto", "Tell from the idle time and the screen lock"),
+        ]),
         command("pair", "Pair with another Mac, so requests show on both", options: [
             option("ssh", "Pair with the Mac that ssh reaches at this destination"),
         ], subcommands: [

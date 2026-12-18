@@ -448,6 +448,51 @@ control view > /dev/null
 wait $client
 expect "an unanswered one still ends at the viewing cap" "$(cat "$WORK/out")" '"status":"timeout"'
 echo '{"classifier":{"enabled":false},"sound":""}' > "$STEW_CONFIG"
+# stew's own notices never hold back a request: one that arrives goes ahead of the notice
+# on screen, and its clock runs at once.
+control announce 9.8.7 > /dev/null
+expect "stew's notice is on screen" "$(control title)" "stew 9.8.7 is available"
+"$STEW" permit --action "behind no notice" --reason "y" --timeout 60 > "$WORK/out" & client=$!
+wait_items 2
+expect "a request goes ahead of stew's own notice" "$(control state)" "kind=permission"
+expect "its clock runs at once" "$(control state)" "clock=running:"
+expect "and the notice waits behind it" "$(control state)" "order=rs "
+control press dismiss > /dev/null; wait $client
+expect "the notice comes back once the request is answered" "$(control title)" "stew 9.8.7 is available"
+control press dismiss > /dev/null
+wait_items 0
+# Nobody at this Mac: a request's time counts at the front of a paired Mac's panel, here
+# a stand-in that reports through `peerfront`. Without a report the Mac's own front counts.
+expect "stew away says it is automatic" "$("$STEW" away)" "Nobody at this Mac: automatic"
+expect "stew away refuses other words" "$("$STEW" away sometimes 2>&1)" "away takes on, off or auto"
+control input > /dev/null
+expect "after input someone is here" "$("$STEW" away)" "someone is here now."
+expect "stew away on" "$("$STEW" away on)" "Nobody at this Mac: on"
+expect "without a paired Mac it changes nothing" "$("$STEW" away)" "No Mac is paired, so this changes nothing."
+expect "the menu has no switch without a paired Mac" "$(control menu)" "Pause stew"
+[[ "$(control menu)" != *"Nobody at this Mac"* ]] && pass "no switch in the menu without a paired Mac" || fail "no switch in the menu without a paired Mac" "$(control menu)"
+expect "the state says nobody is here" "$(control state)" "unmanned=true"
+"$STEW" permit --action "unmanned" --reason "y" --timeout 3 > "$WORK/out" & client=$!
+wait_items 1
+expect "with no paired Mac reporting, this Mac's front counts" "$(control state)" "clock=running:"
+expect "behind on the paired Mac, the clock waits" "$(control peerfront behind)" "clock=paused:"
+sleep 4
+expect "a request nobody can see here does not time out" "$(control state)" "items=1"
+expect "at the paired Mac's front, the clock runs" "$(control peerfront front)" "clock=running:"
+expect "behind there again, it waits again" "$(control peerfront behind)" "clock=paused:"
+expect "someone here again: this Mac's front counts" "$("$STEW" away off)" "Nobody at this Mac: off"
+expect "and the clock runs" "$(control state)" "clock=running:"
+"$STEW" away on > /dev/null
+expect "nobody here, the paired Mac's report counts again" "$(control state)" "clock=paused:"
+expect "a paired Mac whose link is down counts no more" "$(control peerfront gone)" "clock=running:"
+wait $client
+expect "and the request times out as before" "$(cat "$WORK/out")" '"status":"timeout"'
+expect "stew away auto" "$("$STEW" away auto)" "Nobody at this Mac: automatic"
+expect "the setting is kept in the daemon state" "$(cat "$WORK/daemon-state.json")" '"announcedVersions"'
+[[ "$(cat "$WORK/daemon-state.json")" != *'"unmanned"'* ]] && pass "automatic is kept as no setting" || fail "automatic is kept as no setting" "$(cat "$WORK/daemon-state.json")"
+"$STEW" away on > /dev/null
+expect "on is kept in the daemon state" "$(cat "$WORK/daemon-state.json")" '"unmanned" : "on"'
+"$STEW" away auto > /dev/null
 # The pointer resting on the card pauses the clock; leaving resumes it.
 "$STEW" permit --action "hovered" --reason "y" --timeout 3 > "$WORK/out" & client=$!
 wait_items 1
