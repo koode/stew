@@ -43,9 +43,42 @@ private func permission() -> StewRequest {
     #expect(QuestionFlow(set: set, linkAnswers: answers)?.selections == flow.selections)
 }
 
-@Test func needsItemsStayWithTheirMac() {
-    #expect(!PeerCopy.shows(StewRequest(session: session, prompt: .needs(NeedsRequest(title: "Sign in")), wait: false)))
+@Test func needsItemsShowOnThePairedMacToo() {
+    #expect(PeerCopy.shows(StewRequest(session: session, prompt: .needs(NeedsRequest(title: "Sign in")), wait: false)))
     #expect(PeerCopy.shows(permission()))
+}
+
+@Test func needsAnswersGoBackAsThePhonesDoPlusDecline() {
+    let needs = StewRequest(session: session, prompt: .needs(NeedsRequest(title: "Sign in", doneLabel: "Signed in", answers: ["Can't sign in"])), wait: false)
+    // Done goes as `done` also with a label of its own, so an older Mac still takes it.
+    #expect(PeerCopy.choice(for: StewResponse(status: .done, answer: "Signed in"), to: needs, flow: nil) == .done)
+    #expect(PeerCopy.choice(for: StewResponse(status: .answered, answer: "Can't sign in"), to: needs, flow: nil) == .needsAnswer("Can't sign in"))
+    #expect(PeerCopy.choice(for: StewResponse(status: .answered), to: needs, flow: nil) == nil)
+    #expect(PeerCopy.choice(for: StewResponse(status: .dismissed, note: "not today"), to: needs, flow: nil) == .decline)
+}
+
+private func link(_ request: StewRequest, deadline: Date?, queued: Bool = false, extendBy: Double? = 60, pausedRemaining: Double? = nil) -> LinkRequest {
+    LinkRequest(
+        requestId: "r", macName: "Studio", request: request, receivedAt: Date(timeIntervalSince1970: 1000), deadline: deadline,
+        queued: queued, extendBy: extendBy, hardDeny: false, risk: nil, pausedRemaining: pausedRemaining
+    )
+}
+
+@Test func theCopysClockShowsTheAskingMacs() {
+    let deadline = Date(timeIntervalSince1970: 2000)
+    #expect(PeerCopy.clock(of: link(permission(), deadline: deadline)) == PeerCopy.Clock(deadline: deadline, pausedRemaining: nil))
+    // Paused there: the deadline it keeps for phones is not the copy's.
+    #expect(PeerCopy.clock(of: link(permission(), deadline: deadline, pausedRemaining: 42)) == PeerCopy.Clock(deadline: nil, pausedRemaining: 42))
+    // Waiting for its turn there, or no time limit: no clock.
+    #expect(PeerCopy.clock(of: link(permission(), deadline: nil, queued: true)) == PeerCopy.Clock(deadline: nil, pausedRemaining: nil))
+    #expect(PeerCopy.clock(of: link(permission(), deadline: nil, extendBy: nil)) == PeerCopy.Clock(deadline: nil, pausedRemaining: nil))
+}
+
+@Test func theCopyGoesAtTheLatestAfterTheAskingMacsHardLimit() {
+    var request = permission()
+    #expect(PeerCopy.latestEnd(of: link(request, deadline: nil)) == nil)
+    request.maxWait = 600
+    #expect(PeerCopy.latestEnd(of: link(request, deadline: nil)) == Date(timeIntervalSince1970: 1000 + 600 + PeerCopy.endGrace))
 }
 
 @Test func aMacRegistersWithoutAPushToken() throws {

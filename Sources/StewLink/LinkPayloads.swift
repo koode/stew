@@ -58,6 +58,15 @@ public struct LinkRequest: Codable, Equatable, Sendable {
     /// How many of the request's images stayed on the Mac: the relay keeps no images, or
     /// an image could not be sent. Nil when none did.
     public var imagesOnMac: Int?
+    /// Seconds left while the Mac's clock is paused, such as while the user types a note
+    /// there; `deadline` then keeps what it was. Nil while the clock runs or has not
+    /// started, and from an older Mac. A paired Mac shows its copy's clock from it.
+    public var pausedRemaining: Double?
+    /// True from a Mac that, while nobody is at it, counts the request's time while the
+    /// copy is at the front of a paired Mac's panel: that Mac then reports when the copy
+    /// reaches or leaves its front (`LinkChoice.atFront`, `.leftFront`). Nil from an older
+    /// Mac, which would refuse the reports, and in what goes to phones.
+    public var countsPeerFront: Bool?
 
     public init(
         requestId: String,
@@ -75,7 +84,9 @@ public struct LinkRequest: Codable, Equatable, Sendable {
         explaining: Bool? = nil,
         agentAsksOnTimeout: Bool? = nil,
         images: [LinkImage]? = nil,
-        imagesOnMac: Int? = nil
+        imagesOnMac: Int? = nil,
+        pausedRemaining: Double? = nil,
+        countsPeerFront: Bool? = nil
     ) {
         self.requestId = requestId
         self.macName = macName
@@ -93,6 +104,8 @@ public struct LinkRequest: Codable, Equatable, Sendable {
         self.agentAsksOnTimeout = agentAsksOnTimeout
         self.images = images
         self.imagesOnMac = imagesOnMac
+        self.pausedRemaining = pausedRemaining
+        self.countsPeerFront = countsPeerFront
     }
 }
 
@@ -144,6 +157,15 @@ public enum LinkChoice: Codable, Equatable, Sendable {
     /// pairing it made for its own requests, so this Mac joins it and requests go both
     /// ways. Not an answer.
     case peerLink(String)
+    /// From a paired Mac: its copy of the request reached the front of its panel. Sent only
+    /// for a request with `countsPeerFront`, as an older Mac cannot read it. Not an answer.
+    case atFront
+    /// From a paired Mac: its copy is no longer at the front of its panel, or arrived
+    /// behind another item. Not an answer.
+    case leftFront
+    /// From a paired Mac: the user declined a needs item there. Only a Mac that sent the
+    /// needs item to a paired Mac takes it; the phone offers no decline.
+    case decline
 }
 
 /// Pairing two Macs: each takes the phone's part in the other's pairing.
@@ -318,11 +340,12 @@ public struct LinkUnpair: Codable, Equatable, Sendable {
 /// A paired Mac's request on this Mac's panel: which ones show, and how an answer given on
 /// the panel goes back.
 public enum PeerCopy {
-    /// Requests the other Mac waits on. Needs items stay with the Mac that has them: it
-    /// keeps them open across restarts and clears them when the session moves on.
+    /// Every request the other Mac sends, needs items too. The Mac that has a needs item
+    /// keeps it open across restarts and clears it when the session moves on; the copy
+    /// here only passes Done, an answer or Decline back, and goes when that Mac ends it.
+    /// A Mac from before this refused needs items, and that Mac sends it none.
     public static func shows(_ request: StewRequest) -> Bool {
-        if case .needs = request.prompt { return false }
-        return true
+        true
     }
 
     /// The phone's answer for what the user did on the panel. Nil when it is no answer the
@@ -337,8 +360,44 @@ public enum PeerCopy {
             return input.secret ? .secret(text) : .text(text)
         case (.later, .input): return .enterLater
         case (.acknowledged, .notify), (.dismissed, .notify): return .done
+        // A needs item's Done goes as `done` also with a label of its own, as the phone
+        // sends it; one of its other answers goes by its label.
+        case (.done, .needs): return .done
+        case (.answered, .needs): return response.answer.map { .needsAnswer($0) }
+        case (.dismissed, .needs): return .decline
         default: return nil
         }
+    }
+
+    /// The copy's clock, from what the other Mac sent: that Mac's clock decides, and the
+    /// copy only shows it. Running with `deadline`, paused with `pausedRemaining` left, or
+    /// neither while the request waits for its turn there or has no time limit.
+    public struct Clock: Equatable, Sendable {
+        public var deadline: Date?
+        public var pausedRemaining: Double?
+
+        public init(deadline: Date?, pausedRemaining: Double?) {
+            self.deadline = deadline
+            self.pausedRemaining = pausedRemaining
+        }
+    }
+
+    public static func clock(of link: LinkRequest) -> Clock {
+        if let remaining = link.pausedRemaining { return Clock(deadline: nil, pausedRemaining: remaining) }
+        if link.queued || link.extendBy == nil { return Clock(deadline: nil, pausedRemaining: nil) }
+        return Clock(deadline: link.deadline, pausedRemaining: nil)
+    }
+
+    /// How much longer than the other Mac's hard limit the copy waits for word that the
+    /// request ended there before it lets it go: the end may reach this Mac late, or not
+    /// at all when that Mac stopped. The other Mac ended it by then in any case.
+    public static let endGrace: TimeInterval = 120
+
+    /// When the copy goes at the latest: the other Mac's hard limit, from when it received
+    /// the request, plus `endGrace`. Nil for a request without a hard limit, which stays
+    /// until the other Mac ends it.
+    public static func latestEnd(of link: LinkRequest) -> Date? {
+        link.request.maxWait.map { link.receivedAt.addingTimeInterval($0 + endGrace) }
     }
 
     /// What an approval from this panel says about the extra confirmation the other Mac asks
