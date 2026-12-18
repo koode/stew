@@ -42,6 +42,9 @@ enum MenuBarSnapshot {
             ("menubar-menu-pausing", MenuBarState(pause: .startsAt(Date().addingTimeInterval(45)))),
             ("menubar-menu-homebrew", MenuBarState(update: .homebrew("0.2.0"))),
             ("menubar-menu-hidden-setting", MenuBarState(openNeeds: Array(needs.prefix(1)), showsAlways: false)),
+            // With a paired Mac: the "Nobody at this Mac" switch, automatic and turned on.
+            ("menubar-menu-paired", MenuBarState(missedCount: 1, unmanned: MenuBarState.UnmannedMenu(setting: nil, idleAfter: 120))),
+            ("menubar-menu-nobody-here", MenuBarState(openNeeds: Array(needs.prefix(1)), unmanned: MenuBarState.UnmannedMenu(setting: .on, idleAfter: 120))),
         ]
         for (name, state) in menus {
             for dark in [false, true] {

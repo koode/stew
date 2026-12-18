@@ -354,13 +354,22 @@ stew pair 'stew://pair?…'  # on the other Mac: joins it and prints six digits
 
 To finish, type the six digits on the first Mac (its panel asks, and so does Settings → Remote while it is open), and allow the first Mac on the second Mac's panel. Both steps happen in stew's own windows on purpose: a paired Mac can approve requests, so no process can pair one from the command line alone. With SSH access from one Mac to the other, `stew pair --ssh macbook` does both halves from one terminal; ssh only carries the code, and both panels still confirm.
 
-The heading of a request from the other Mac starts with that Mac's name, such as `MacBook Pro · api-server`. The first answer counts, on either Mac, and the other panel drops its copy. When you start typing an answer on one Mac, the time limit stops on the Mac that asked. The Mac that asked keeps the history and writes any approval for next time. Needs items stay on the Mac that has them. The risk check runs on the Mac that asked, and its rating shows on both panels. The iPhone's extra confirmation does not apply to a paired Mac: you approve a high-risk request there as usual, and a critical one with ⇧⌘↩. An approval given before the rating arrived is refused, and the request stays open.
+The heading of a request from the other Mac starts with that Mac's name, such as `MacBook Pro · api-server`. The first answer counts, on either Mac, and the other panel drops its copy. When you start typing an answer on one Mac, the time limit stops on the Mac that asked. The Mac that asked keeps the time limit: the copy on the other Mac shows its clock and never runs out by itself, and when the request times out unanswered, both Macs list it under Missed in History (you answer it late on the Mac that asked). The Mac that asked keeps the history and writes any approval for next time. Needs items show on both Macs too: Done, an answer or Decline on either Mac ends the item on the Mac that has it, and Not now only puts the copy aside. The risk check runs on the Mac that asked, and its rating shows on both panels. The iPhone's extra confirmation does not apply to a paired Mac: you approve a high-risk request there as usual, and a critical one with ⇧⌘↩. An approval given before the rating arrived is refused, and the request stays open.
 
 Requests travel through the same relay as the iPhone's, end-to-end encrypted, so pairing Macs is part of the iPhone plan. Each direction is a pairing of its own, so a pair of Macs counts as two pairings.
 
 ```bash
 stew peers                   # the paired Macs and which directions work (Settings → Remote lists them too)
 stew unpair "MacBook Pro"    # ends the pairing in both directions, on both Macs
+```
+
+When nobody is at a Mac, its requests count their time where you are. A Mac counts as unattended while its screen is locked or after 2 minutes without keyboard or mouse input (the same rule that sends requests to the iPhone, `phone.idleAfter`), or while you turn on **Nobody at this Mac** in its menu bar menu. While it is unattended and a paired Mac is connected, a request's time limit runs only while the request is at the front of the paired Mac's panel, so a request that waits behind something there does not run out unseen. stew's own notices, such as a new version, always wait behind requests, on every Mac.
+
+```bash
+stew away                    # whether this Mac counts as unattended now
+stew away on                 # nobody at this Mac, until stew away auto
+stew away off                # someone is at this Mac, also while it is idle or locked
+stew away auto               # tell from the idle time and the screen lock (the default)
 ```
 
 ## Keys
