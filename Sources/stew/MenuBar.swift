@@ -34,6 +34,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     var onResume: () -> Void = {}
     var onUpdate: () -> Void = {}
     var onHide: () -> Void = {}
+    /// "Nobody at this Mac": the setting to switch to, nil for automatic.
+    var onUnmanned: (UnmannedSetting?) -> Void = { _ in }
 
     func update(_ state: MenuBarState) {
         self.state = state
@@ -99,6 +101,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             item.isEnabled = entry.isEnabled
             item.toolTip = entry.toolTip
             if let badge = entry.badge { item.badge = NSMenuItemBadge(count: badge) }
+            item.state = entry.checked ? .on : .off
             if entry.hasSubmenu {
                 let submenu = NSMenu()
                 submenu.autoenablesItems = false
@@ -154,6 +157,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         case .resume: onResume()
         case .update: onUpdate()
         case .hide: onHide()
+        case .unmanned(let setting): onUnmanned(setting)
         }
     }
 
@@ -375,6 +379,9 @@ struct MenuPreview: View {
         return verticalPadding + above.reduce(0) { height, row in height + (row.isSeparator ? separatorHeight : rowHeight) }
     }
 
+    /// Some entry is a switch: every row keeps room for a checkmark.
+    private var hasChecks: Bool { entries.contains(where: \.checked) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
@@ -382,6 +389,15 @@ struct MenuPreview: View {
                     Divider().padding(.horizontal, 10).frame(height: Self.separatorHeight)
                 } else {
                     HStack(spacing: 8) {
+                        // The checkmark sits in a leading column, so titles line up
+                        // whether checked or not.
+                        if hasChecks {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 11, weight: .semibold))
+                                .opacity(entry.checked ? 1 : 0)
+                                .frame(width: 10)
+                                .padding(.leading, -6)
+                        }
                         Text(entry.title)
                             .fixedSize()
                             .foregroundStyle(entry.isEnabled ? Color.primary : Palette.secondary)

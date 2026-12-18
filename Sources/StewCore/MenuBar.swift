@@ -29,10 +29,39 @@ public struct MenuBarState: Equatable, Sendable {
     public var morningHour: Int
     /// The "Icon" setting: the pot without its tile, tinted by macOS.
     public var monochromeIcon: Bool
+    /// "Nobody at this Mac" as the user set it, while a Mac is paired; nil without one,
+    /// as the switch then changes nothing and the menu leaves it out.
+    public var unmanned: UnmannedMenu?
+
+    /// The "Nobody at this Mac" switch.
+    public struct UnmannedMenu: Equatable, Sendable {
+        public var setting: UnmannedSetting?
+        /// Seconds without input before the Mac counts as unmanned by itself, for the tooltip.
+        public var idleAfter: Double
+
+        public init(setting: UnmannedSetting?, idleAfter: Double) {
+            self.setting = setting
+            self.idleAfter = idleAfter
+        }
+
+        /// Checked only while the user turned it on: automatic detection decides by itself
+        /// whenever nobody is at the Mac, so the menu, opened by someone at it, has
+        /// nothing to show for it.
+        public var isOn: Bool { setting == .on }
+
+        /// A click turns it on, or back to automatic.
+        public var toggled: UnmannedSetting? { isOn ? nil : .on }
+
+        public var toolTip: String {
+            let minutes = max(1, Int((idleAfter / 60).rounded()))
+            return "While nobody is at this Mac, a request's time counts while it is at the front of a paired Mac's panel. "
+                + "It turns on by itself while the screen is locked or after \(minutes) min without input."
+        }
+    }
 
     public init(
         openNeeds: [NeedsItem] = [], missedCount: Int = 0, pause: PauseDisplay? = nil, update: Update? = nil, relayNeedsVersion: String? = nil,
-        showsAlways: Bool = true, morningHour: Int = PauseChoice.defaultMorningHour, monochromeIcon: Bool = false
+        showsAlways: Bool = true, morningHour: Int = PauseChoice.defaultMorningHour, monochromeIcon: Bool = false, unmanned: UnmannedMenu? = nil
     ) {
         self.openNeeds = openNeeds
         self.missedCount = missedCount
@@ -42,6 +71,7 @@ public struct MenuBarState: Equatable, Sendable {
         self.showsAlways = showsAlways
         self.morningHour = morningHour
         self.monochromeIcon = monochromeIcon
+        self.unmanned = unmanned
     }
 
     /// The ways to pause stew, in the order the Pause stew submenu lists them. Each gets
@@ -85,6 +115,9 @@ public struct MenuBarState: Equatable, Sendable {
         case .startsAt: control = [MenuEntry(title: "Cancel pause", action: .resume)]
         case .until, .untilBack: control = [MenuEntry(title: "Resume stew", action: .resume)]
         }
+        if let unmanned {
+            control.append(MenuEntry(title: "Nobody at this Mac", action: .unmanned(unmanned.toggled), toolTip: unmanned.toolTip, checked: unmanned.isOn))
+        }
         switch update {
         case .ready(let version): control.append(MenuEntry(title: "stew \(version) is ready, restart to update", action: .update))
         case .available(let version): control.append(MenuEntry(title: "stew \(version) is available, install now", action: .update))
@@ -109,7 +142,8 @@ public struct MenuBarState: Equatable, Sendable {
         let lines = entries(now: now, calendar: calendar, timeText: timeText).map { entry -> String in
             if entry.isSeparator { return "-" }
             if entry.hasSubmenu { return "\(entry.title) ▸ {\(entry.submenu.map(\.title).joined(separator: "; "))}" }
-            let title = entry.action == .none ? "(\(entry.title))" : entry.title
+            var title = entry.action == .none ? "(\(entry.title))" : entry.title
+            if entry.checked { title = "✓ " + title }
             return entry.badge.map { "\(title) [\($0)]" } ?? title
         }
         return ([header] + lines).joined(separator: " | ")
@@ -123,6 +157,8 @@ public struct MenuEntry: Equatable, Sendable {
         case openNeeds(String)
         case pause(PauseChoice)
         case history, settings, setup, resume, update, hide
+        /// "Nobody at this Mac": sets the switch to this, nil for automatic.
+        case unmanned(UnmannedSetting?)
     }
 
     public var title: String
@@ -133,13 +169,16 @@ public struct MenuEntry: Equatable, Sendable {
     /// What the submenu this entry opens lists; empty for an entry without one.
     public var submenu: [MenuEntry]
     public var isSeparator = false
+    /// A checkmark before the title, for a switch that is on.
+    public var checked: Bool
 
-    public init(title: String, action: Action, badge: Int? = nil, toolTip: String? = nil, submenu: [MenuEntry] = []) {
+    public init(title: String, action: Action, badge: Int? = nil, toolTip: String? = nil, submenu: [MenuEntry] = [], checked: Bool = false) {
         self.title = title
         self.action = action
         self.badge = badge
         self.toolTip = toolTip
         self.submenu = submenu
+        self.checked = checked
     }
 
     public var hasSubmenu: Bool { !submenu.isEmpty }
@@ -209,6 +248,9 @@ public struct DaemonState: Codable, Equatable, Sendable {
     /// The question as the setup window asked it on this Mac, signed in or not. Nil until
     /// the setup window showed it.
     public var heardFromInSetup: HeardFromSetup?
+    /// "Nobody at this Mac", as the user set it in the menu or with `stew away`. Nil:
+    /// automatic, from the idle time and the screen lock.
+    public var unmanned: UnmannedSetting?
 
     public struct InstalledUpdate: Codable, Equatable, Sendable {
         public var version: String
@@ -223,7 +265,7 @@ public struct DaemonState: Codable, Equatable, Sendable {
     public init(
         pause: PauseState? = nil, historySeenAt: Date? = nil, lastRunVersion: String? = nil, installedUpdate: InstalledUpdate? = nil, announcedVersions: [String] = [],
         heardFromDone: [String] = [], heardFromPending: HeardFromPending? = nil, heardFromInSetup: HeardFromSetup? = nil,
-        missedSeenIDs: Set<UUID> = []
+        missedSeenIDs: Set<UUID> = [], unmanned: UnmannedSetting? = nil
     ) {
         self.pause = pause
         self.historySeenAt = historySeenAt
@@ -234,6 +276,7 @@ public struct DaemonState: Codable, Equatable, Sendable {
         self.heardFromDone = heardFromDone
         self.heardFromPending = heardFromPending
         self.heardFromInSetup = heardFromInSetup
+        self.unmanned = unmanned
     }
 
     public init(from decoder: Decoder) throws {
@@ -247,6 +290,7 @@ public struct DaemonState: Codable, Equatable, Sendable {
         heardFromDone = (try? container.decodeIfPresent([String].self, forKey: .heardFromDone)) ?? []
         heardFromPending = try? container.decodeIfPresent(HeardFromPending.self, forKey: .heardFromPending)
         heardFromInSetup = try? container.decodeIfPresent(HeardFromSetup.self, forKey: .heardFromInSetup)
+        unmanned = try? container.decodeIfPresent(UnmannedSetting.self, forKey: .unmanned)
     }
 
     /// The missed requests in `entries` the user has not seen yet.

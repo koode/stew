@@ -151,6 +151,40 @@ private func item(_ id: String, title: String = "Log in", in itemSession: Sessio
         #expect(order("NNP", pinned: true) == "N0 P2 N1")
         #expect(order("PNP", pinned: true) == "P0 P2 N1")
     }
+
+    /// "P" is a request from an agent, "S" one of stew's own items, "N" a needs item.
+    private func ranked(_ kinds: String, pinned: Bool = false) -> String {
+        let tagged = kinds.enumerated().map { "\($0.element)\($0.offset)" }
+        return PanelQueue.ordered(tagged, frontPinned: pinned) { tag -> PanelQueue.Rank in
+            switch tag.first {
+            case "S": .stew
+            case "N": .needs
+            default: .request
+            }
+        }.joined(separator: " ")
+    }
+
+    @Test func stewsOwnNoticesNeverHoldBackARequest() {
+        // The incident: "Updated to 0.3.5" at the front, a question arrives behind it.
+        #expect(ranked("SP") == "P1 S0")
+        #expect(ranked("SSPNP") == "P2 P4 S0 S1 N3")
+        // Notices keep their own order, and still go ahead of needs items.
+        #expect(ranked("NS") == "S1 N0")
+        #expect(ranked("S") == "S0")
+    }
+
+    @Test func aNoticeTheUserIsOnKeepsTheFront() {
+        #expect(ranked("SP", pinned: true) == "S0 P1")
+        #expect(ranked("SSP", pinned: true) == "S0 P2 S1")
+    }
+
+    @Test func theNeedsOnlyOrderIsUnchanged() {
+        // The two forms agree when there are no notices.
+        for kinds in ["NP", "NNPP", "PNP", "PPN", ""] {
+            #expect(ranked(kinds) == order(kinds))
+            #expect(ranked(kinds, pinned: true) == order(kinds, pinned: true))
+        }
+    }
 }
 
 @Suite struct NeedsHoldTests {

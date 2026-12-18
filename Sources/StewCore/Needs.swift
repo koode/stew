@@ -271,15 +271,38 @@ public enum NeedsBook {
 }
 
 /// Order of the panel queue. Permission requests, questions and notifications go ahead
-/// of needs items, so a needs item shows only when nothing else is waiting. The front
-/// item stays where it is while the user types a note on it, or once they started
-/// answering it, so their text and choices never end up under a different request.
+/// of stew's own items (an update notice, a step of pairing), so a notice about stew
+/// never holds back a request an agent waits on. Needs items go last, so a needs item
+/// shows only when nothing else is waiting. The front item stays where it is while the
+/// user types a note on it, or once they started answering it, so their text and
+/// choices never end up under a different request.
 public enum PanelQueue {
-    public static func ordered<Element>(_ elements: [Element], frontPinned: Bool, isNeeds: (Element) -> Bool) -> [Element] {
+    /// Where an item goes in the queue; lower ranks go first, and items of one rank keep
+    /// the order they came in.
+    public enum Rank: Int, Comparable, Sendable {
+        /// A request from an agent, here or on a paired Mac.
+        case request
+        /// stew's own item: an update notice, the return summary, a step of pairing.
+        case stew
+        case needs
+
+        public static func < (lhs: Rank, rhs: Rank) -> Bool { lhs.rawValue < rhs.rawValue }
+    }
+
+    public static func ordered<Element>(_ elements: [Element], frontPinned: Bool, rank: (Element) -> Rank) -> [Element] {
         guard let first = elements.first else { return elements }
         let rest = frontPinned ? Array(elements.dropFirst()) : elements
-        let arranged = rest.filter { !isNeeds($0) } + rest.filter(isNeeds)
+        // A stable sort: `sorted(by:)` is not guaranteed to keep equal elements in order.
+        let arranged = rest.enumerated().sorted { left, right in
+            let leftRank = rank(left.element)
+            let rightRank = rank(right.element)
+            return leftRank == rightRank ? left.offset < right.offset : leftRank < rightRank
+        }.map(\.element)
         return frontPinned ? [first] + arranged : arranged
+    }
+
+    public static func ordered<Element>(_ elements: [Element], frontPinned: Bool, isNeeds: (Element) -> Bool) -> [Element] {
+        ordered(elements, frontPinned: frontPinned) { isNeeds($0) ? .needs : .request }
     }
 }
 
