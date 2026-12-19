@@ -173,3 +173,41 @@ func anApprovalAfterTheRatingIsTaken(severity: Severity) {
     #expect(!SeverityRules.needsStrongApprove(peerConfirmation: .confirm))
     #expect(!SeverityRules.needsStrongApprove(peerConfirmation: nil))
 }
+
+@Test func aLateAnswerFromHistoryReachesTheMacThatAskedAsGiven() throws {
+    let set = QuestionSet(questions: [
+        Question(question: "Which?", header: "Pick", options: [QuestionOption(label: "A", description: ""), QuestionOption(label: "A or B", description: "")]),
+        Question(question: "And?", header: "More", options: [QuestionOption(label: "C", description: ""), QuestionOption(label: "D", description: "")], multiSelect: true),
+    ])
+    var flow = QuestionFlow(questions: set.questions)
+    _ = flow.choose(1)
+    flow.go(to: 1)
+    _ = flow.choose(0)
+    _ = flow.choose(1)
+    let request = StewRequest(session: session, prompt: .question(set))
+    // History's preview hands over only the response, not its flow.
+    let response = StewResponse(status: .answered, answers: flow.answers())
+    let choice = try #require(PeerCopy.lateChoice(for: response, to: request))
+    #expect(choice == .answers([LinkQuestionAnswer(selected: [1]), LinkQuestionAnswer(selected: [0, 1])]))
+    guard case .answers(let answers) = choice else { return }
+    #expect(QuestionFlow(set: set, linkAnswers: answers)?.answers() == response.answers)
+}
+
+@Test func aLateApprovalOrTypedAnswerGoesAsTheLiveOneWould() {
+    #expect(PeerCopy.lateChoice(for: StewResponse(status: .approved), to: permission()) == .approve)
+    #expect(PeerCopy.lateChoice(for: StewResponse(status: .denied, note: "no"), to: permission()) == .deny)
+    let plain = StewRequest(session: session, prompt: .input(InputRequest(question: "Domain?")))
+    #expect(PeerCopy.lateChoice(for: StewResponse(status: .answered, text: "example.com"), to: plain) == .text("example.com"))
+    // Closing the late panel is no answer.
+    #expect(PeerCopy.lateChoice(for: StewResponse(status: .dismissed), to: permission()) == nil)
+}
+
+@Test func howAPairedMacsTimedOutRequestEndedAfterAll() {
+    #expect(PeerCopy.lateOutcome(.approved) == .approved)
+    #expect(PeerCopy.lateOutcome(.denied) == .denied)
+    #expect(PeerCopy.lateOutcome(.answered) == .answered)
+    // Answered on that Mac itself: it does not say how.
+    #expect(PeerCopy.lateOutcome(.answeredOnMac) == .answered)
+    // Dismissed from the missed requests there: no late answer.
+    #expect(PeerCopy.lateOutcome(.dismissed) == nil)
+}

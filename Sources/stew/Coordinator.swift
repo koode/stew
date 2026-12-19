@@ -533,7 +533,7 @@ final class Coordinator: ObservableObject {
     /// The paired Mac's request ended there: its copy goes without an answer. One that
     /// timed out there (`missed`) is recorded here as missed too, as this Mac's own
     /// timeouts are, since the user may have been at this Mac and not seen it. That Mac
-    /// keeps the request's own record and takes any late answer.
+    /// keeps the request's own record; a late answer given here goes to it.
     func endPeerCopy(linkID: String, missed: Bool) {
         guard let item = items.first(where: { $0.peerLinkID == linkID }) else { return }
         if missed { recordPeerMissed(item) }
@@ -541,9 +541,37 @@ final class Coordinator: ObservableObject {
         remove(item)
     }
 
+    /// A paired Mac's request that timed out there, which that Mac still takes a late
+    /// answer for. Memory only, like that Mac's own offer to its paired devices: after a
+    /// restart of either Mac, the request is answerable only on the Mac that asked.
+    struct PeerLate {
+        let request: StewRequest
+        /// The paired Mac's name, as `Item.peer`.
+        let peer: String
+        /// The confirmation the copy showed, sent back with an approval.
+        let confirmation: PhoneConfirmation?
+        let missed: Date
+    }
+
+    /// Timed-out requests of paired Macs that can be answered late here, by history entry.
+    private var peerLate: [UUID: PeerLate] = [:]
+    /// Sends a late answer to the paired Mac that asked. The completion gets that Mac's
+    /// reply, or nil when the answer did not reach it.
+    var onPeerLateAnswer: ((UUID, PeerLate, StewResponse, @escaping (LinkResult?) -> Void) -> Void)?
+
+    /// A paired Mac's timed-out request that can still be answered late here.
+    func peerLateRequest(entryID: UUID, now: Date = Date()) -> LateRequest? {
+        guard let late = peerLate[entryID], now.timeIntervalSince(late.missed) < LateMailbox.lifetime else { return nil }
+        return LateRequest(entryID: entryID, request: late.request, missed: late.missed)
+    }
+
+    /// Every paired Mac's timed-out request that can still be answered late here.
+    func peerLateWaiting(now: Date = Date()) -> [LateRequest] {
+        peerLate.keys.compactMap { peerLateRequest(entryID: $0, now: now) }
+    }
+
     /// A History entry for a paired Mac's request that timed out there, under the id that
-    /// Mac gave it. The answer can only come from that Mac, so it is not offered for a
-    /// late answer here: History lists it under Missed, without Answer now.
+    /// Mac gave it, which is also the id that Mac takes a late answer under.
     private func recordPeerMissed(_ item: Item) {
         guard let history, !item.isNeeds else { return }
         let peer = item.peer ?? "the other Mac"
@@ -554,16 +582,83 @@ final class Coordinator: ObservableObject {
             id: item.peerLinkID.flatMap(UUID.init(uuidString:)) ?? item.id
         )
         history.append(entry)
+        // That Mac offers its paired devices a late answer under the same rule as its
+        // History does, and takes it under the request's id.
+        peerLate = peerLate.filter { entry.ended.timeIntervalSince($0.value.missed) < LateMailbox.lifetime }
+        if item.peerLinkID != nil, LateMailbox.canAnswerLate(item.request) {
+            peerLate[entry.id] = PeerLate(request: item.requestWithExplanation, peer: peer, confirmation: item.peerConfirmation, missed: entry.ended)
+        }
         Log.write("peer: a request from \(peer) timed out there; recorded as missed")
         refreshMissed()
     }
 
-    /// The pairing with that Mac ended: its copies go.
+    /// The pairing with that Mac ended: its copies go, and nothing sends it a late answer.
     func dropPeerCopies(from peer: String) {
         for item in items where item.source == .peer && item.peer == peer {
             item.onAnswer = nil
             remove(item)
         }
+        peerLate = peerLate.filter { $0.value.peer != peer }
+    }
+
+    /// Sends a late answer given here to the paired Mac that asked. True when it went;
+    /// that Mac's reply then records it in History, or shows why it refused it. While
+    /// the answer is on its way, the request is not offered again.
+    private func sendPeerLate(_ entryID: UUID, _ response: StewResponse, answeredOn device: String?) -> Bool {
+        guard [.approved, .denied, .answered].contains(response.status), let onPeerLateAnswer,
+              let late = peerLate.removeValue(forKey: entryID) else { return false }
+        let answeredOn = device ?? Self.macName
+        onPeerLateAnswer(entryID, late, response) { [weak self] result in
+            DispatchQueue.main.async { self?.peerLateReplied(entryID, late, response, result, answeredOn: answeredOn) }
+        }
+        onLateAnswer?()
+        return true
+    }
+
+    private func peerLateReplied(_ entryID: UUID, _ late: PeerLate, _ response: StewResponse, _ result: LinkResult?, answeredOn: String) {
+        guard let result else {
+            peerLate[entryID] = late
+            onLateAnswer?()
+            showNotice(NotifyRequest(
+                title: "\(late.peer) did not get the answer",
+                body: "\(late.peer) could not be reached. Try again from History.", level: .warning
+            ))
+            return
+        }
+        guard result.accepted else {
+            // A refusal stands: answered there already, too old, or an answer that Mac
+            // never takes from a paired device. The entry stays under Missed.
+            onLateAnswer?()
+            showNotice(NotifyRequest(title: "\(late.peer) did not take the answer", body: result.message, level: .warning))
+            return
+        }
+        // That Mac gets no grant from a paired device, so History shows none.
+        var stored = response
+        stored.grant = nil
+        var isSecret = false
+        if case .input(let input) = late.request.prompt { isSecret = input.secret }
+        if isSecret { stored.text = nil }
+        let message = LateWording.message(for: late.request, response: stored) ?? ""
+        history?.update(entryID) { $0.recordLate(stored, message: message, at: Date(), on: answeredOn, heldBy: late.peer) }
+        onLateAnswer?()
+        refreshMissed()
+    }
+
+    /// The paired Mac says a timed-out request stopped waiting for a late answer:
+    /// answered late on a device other than this Mac, or dismissed there. History keeps
+    /// how it ended, without the answer, which only that Mac has.
+    func peerLateClosed(entryID: UUID, outcome: HistoryEntry.Outcome?, answeredOn device: String?, peer: String) {
+        peerLate[entryID] = nil
+        history?.update(entryID) { entry in
+            guard entry.late == nil, entry.dismissedMissed == nil else { return }
+            if let outcome {
+                entry.late = LateOutcome(answered: Date(), outcome: outcome, message: "", answeredOn: device ?? peer, heldBy: peer)
+            } else {
+                entry.dismissedMissed = Date()
+            }
+        }
+        onLateAnswer?()
+        refreshMissed()
     }
 
     /// A panel item of stew's own, such as a step of pairing another Mac: kept out of the
@@ -1150,7 +1245,7 @@ final class Coordinator: ObservableObject {
     @discardableResult
     func answerLate(entryID: UUID) -> Bool {
         if items.contains(where: { $0.lateEntryID == entryID }) { return true }
-        guard let waiting = LateAnswerFile.read().waiting(entryID, now: Date()) else { return false }
+        guard let waiting = LateAnswerFile.read().waiting(entryID, now: Date()) ?? peerLateRequest(entryID: entryID) else { return false }
         var request = waiting.request
         request.timeout = 0
         request.maxWait = nil
@@ -1163,6 +1258,7 @@ final class Coordinator: ObservableObject {
     /// under All, out of the Missed filter, the popover and the menu bar count.
     func dismissLate(entryID: UUID) {
         LateAnswerFile.update { $0.dismiss(entryID) }
+        peerLate[entryID] = nil
         history?.update(entryID) { $0.dismissedMissed = Date() }
         onLateAnswer?()
         onLateClosed?(entryID, .dismissed)
@@ -1179,11 +1275,13 @@ final class Coordinator: ObservableObject {
     /// the request, it closes with it. False when it can no longer be answered.
     func answerLate(entryID: UUID, with response: StewResponse, answeredOn device: String) -> Bool {
         if let item = items.first(where: { $0.lateEntryID == entryID }) {
+            let toPeer = peerLate[entryID] != nil
             lateDevice = device
             defer { lateDevice = nil }
             respond(item, response)
-            return LateAnswerFile.read().answer(entryID) != nil
+            return toPeer ? peerLate[entryID] == nil : LateAnswerFile.read().answer(entryID) != nil
         }
+        if peerLate[entryID] != nil { return sendPeerLate(entryID, response, answeredOn: device) }
         guard let waiting = LateAnswerFile.read().waiting(entryID, now: Date()) else { return false }
         return storeLateAnswer(waiting.request, response, entryID: entryID, answeredOn: device)
     }
@@ -1197,6 +1295,7 @@ final class Coordinator: ObservableObject {
     /// answerable. False when nothing was stored.
     @discardableResult
     private func storeLateAnswer(_ request: StewRequest, _ response: StewResponse, entryID: UUID, answeredOn device: String? = nil) -> Bool {
+        if peerLate[entryID] != nil { return sendPeerLate(entryID, response, answeredOn: device ?? lateDevice) }
         guard [.approved, .denied, .answered].contains(response.status) else { return false }
         let now = Date()
         // A secret stays out of late-answers.json and the history: the file gets a

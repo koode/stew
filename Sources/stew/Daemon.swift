@@ -163,6 +163,7 @@ enum Daemon {
                 coordinator.answerLate(entryID: entryID, with: response, answeredOn: Coordinator.macName)
             }
             settings.onLateAnswer = answerLate
+            LateOffers.peerWaiting = { coordinator.peerLateWaiting() }
             settings.onDismissMissed = { entryID in coordinator.dismissLate(entryID: entryID) }
             settings.onClearHistory = {
                 coordinator.clearHistory()

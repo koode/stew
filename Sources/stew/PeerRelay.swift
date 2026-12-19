@@ -78,6 +78,9 @@ final class PeerRelay: ObservableObject {
         coordinator.onPeerEngaged = { [weak self] item in self?.sendViewing(item) }
         coordinator.onPeerFront = { [weak self] item, atFront in self?.sendFront(item, atFront: atFront) }
         coordinator.onPeerExtend = { [weak self] item, choice in self?.sendMoreTime(item, choice) }
+        coordinator.onPeerLateAnswer = { [weak self] entryID, late, response, completion in
+            self?.answerLate(entryID, late, response, completion: completion) ?? completion(nil)
+        }
         for pairing in joined {
             connect(pairing)
             // A join the user had not answered yet asks again; one approved but not handed
@@ -274,6 +277,10 @@ final class PeerRelay: ObservableObject {
                 // A copy that timed out there is recorded here as missed. One that cannot be
                 // read still goes, as before, without a record.
                 let resolved = try? channel.open(frame.envelope, as: LinkResolved.self, replay: &replay)
+                if let resolved, resolved.requestId == frame.envelope.requestId, resolved.late == true {
+                    lateClosed(resolved, from: pairing.macName)
+                    return .handled
+                }
                 let missed = resolved.map { $0.requestId == frame.envelope.requestId && $0.outcome.isMissed && $0.late != true } ?? false
                 coordinator.endPeerCopy(linkID: frame.envelope.requestId, missed: missed)
             case .unpair:
@@ -302,6 +309,32 @@ final class PeerRelay: ObservableObject {
             guard let result, !result.accepted else { return }
             self?.coordinator?.showNotice(NotifyRequest(title: "\(peerName) did not take the answer", body: result.message, level: .warning))
         }
+    }
+
+    /// A late answer given here to a request that timed out on the other Mac goes back as
+    /// the phone's late answer would. The completion gets nil when the answer is not one
+    /// that Mac takes, or did not reach it.
+    private func answerLate(_ entryID: UUID, _ late: Coordinator.PeerLate, _ response: StewResponse, completion: @escaping (LinkResult?) -> Void) {
+        guard let pairingId = joined.first(where: { $0.macName == late.peer })?.pairingId,
+              let choice = PeerCopy.lateChoice(for: response, to: late.request) else {
+            completion(nil)
+            return
+        }
+        let answer = LinkAnswer(
+            requestId: entryID.uuidString, choice: choice, note: response.note, phoneName: phone.macName,
+            confirmed: PeerCopy.confirmed(choice, shown: late.confirmation)
+        )
+        send(answer, over: pairingId, completion: completion)
+    }
+
+    /// The other Mac's timed-out request stopped waiting for a late answer. An answer
+    /// from this Mac is recorded when that Mac accepts it, so only one from elsewhere, or
+    /// a dismissal there, is recorded here.
+    private func lateClosed(_ resolved: LinkResolved, from peer: String) {
+        guard let entryID = UUID(uuidString: resolved.requestId), resolved.answeredHere != true else { return }
+        coordinator?.peerLateClosed(
+            entryID: entryID, outcome: PeerCopy.lateOutcome(resolved.outcome), answeredOn: resolved.answeredOn, peer: peer
+        )
     }
 
     /// The user started answering here: the other Mac pauses its clock, as for a phone

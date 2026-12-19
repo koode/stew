@@ -101,12 +101,12 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
     public var agent: CodingAgent { request?.session.codingAgent ?? .claudeCode }
 
     /// Records a late answer on the timed-out entry. `message` is what Claude will read.
-    /// The text of a secret input is left out.
-    public mutating func recordLate(_ response: StewResponse, message: String, at answered: Date, on device: String? = nil) {
+    /// The text of a secret input is left out. `heldBy`: the paired Mac that took it.
+    public mutating func recordLate(_ response: StewResponse, message: String, at answered: Date, on device: String? = nil, heldBy: String? = nil) {
         late = LateOutcome(
             answered: answered, outcome: Self.outcome(of: response), answers: response.answers,
             grant: response.grant, note: response.note, message: message,
-            text: secret == true ? nil : response.text, answeredOn: device
+            text: secret == true ? nil : response.text, answeredOn: device, heldBy: heldBy
         )
     }
 
@@ -233,10 +233,13 @@ public struct LateOutcome: Codable, Equatable, Sendable {
     public var text: String?
     /// Where the user answered: the Mac's name or the iPhone's.
     public var answeredOn: String?
+    /// The paired Mac that asked and holds the answer for its session. Nil when this Mac
+    /// holds it.
+    public var heldBy: String?
 
     public init(
         answered: Date, outcome: HistoryEntry.Outcome, answers: [String: String]? = nil, grant: GrantChoice? = nil, note: String? = nil,
-        message: String, text: String? = nil, answeredOn: String? = nil
+        message: String, text: String? = nil, answeredOn: String? = nil, heldBy: String? = nil
     ) {
         self.answered = answered
         self.outcome = outcome
@@ -246,6 +249,7 @@ public struct LateOutcome: Codable, Equatable, Sendable {
         self.message = message
         self.text = text
         self.answeredOn = answeredOn
+        self.heldBy = heldBy
     }
 }
 

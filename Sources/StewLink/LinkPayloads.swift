@@ -410,6 +410,28 @@ public enum PeerCopy {
         return true
     }
 
+    /// The phone's answer for a late answer given here to the other Mac's timed-out
+    /// request. History's preview hands over only the response, so a question's choices
+    /// are rebuilt from its answers.
+    public static func lateChoice(for response: StewResponse, to request: StewRequest) -> LinkChoice? {
+        var flow: QuestionFlow?
+        if case .question(let set) = request.prompt {
+            flow = QuestionFlow.restoring(questions: set.questions, answers: response.answers ?? [:])
+        }
+        return choice(for: response, to: request, flow: flow)
+    }
+
+    /// How a request that timed out on the other Mac ended after all, for this Mac's
+    /// History. Nil when it was dismissed there and got no late answer.
+    public static func lateOutcome(_ outcome: LinkOutcome) -> HistoryEntry.Outcome? {
+        switch outcome {
+        case .approved: .approved
+        case .denied: .denied
+        case .dismissed: nil
+        case .answered, .answeredOnMac, .timedOut, .done, .resolvedByClaude, .answeredInSession, .movedOn, .later: .answered
+        }
+    }
+
     /// What the other Mac knows of a request's risk, for the copy shown here. The other
     /// Mac runs the check; this Mac shows its result, in the first message and in updates.
     public enum Risk: Equatable, Sendable {

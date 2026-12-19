@@ -80,7 +80,7 @@ final class HistoryModel: ObservableObject {
         guard !isSample else { return }
         keepDays = loadConfig().0.historyDays
         entries = HistoryStore.readFile()
-        mailbox = LateAnswerFile.read()
+        mailbox = LateOffers.read()
         unseen = unseen.filter { id in entries.contains { $0.id == id && $0.late == nil } }
         keepSelectionVisible()
         rebuildPreview()
@@ -198,7 +198,8 @@ final class HistoryModel: ObservableObject {
 
     /// Where a late answer is: waiting for the session's next step, or delivered.
     func deliveryText(_ entry: HistoryEntry) -> String? {
-        guard entry.late != nil else { return nil }
+        guard let late = entry.late else { return nil }
+        if let heldBy = late.heldBy { return "\(heldBy) delivers it at the session's next step." }
         guard let answer = mailbox.answer(entry.id) else {
             return "No longer tracked: answers are kept for a day."
         }

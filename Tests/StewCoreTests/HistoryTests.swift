@@ -155,3 +155,16 @@ private func entry(_ outcome: HistoryEntry.Outcome, endedMinutesAgo minutes: Dou
         #expect(tracker.observe(idleSeconds: 0, now: start) == nil)
     }
 }
+
+@Test func aLateOutcomeNamesThePairedMacThatHoldsIt() throws {
+    var entry = HistoryEntry(received: Date(), ended: Date(), session: "api", cwd: nil, kind: "question", summary: "Which?", command: nil, detail: nil, outcome: .timedOut)
+    entry.recordLate(StewResponse(status: .answered, answers: ["Which?": "A"]), message: "Late answer", at: Date(), on: "MacBook", heldBy: "Mac Studio")
+    #expect(entry.late?.heldBy == "Mac Studio")
+    #expect(entry.late?.answeredOn == "MacBook")
+    #expect(!entry.stillMissed)
+    // Entries written before keep decoding, held by this Mac.
+    let old = #"{"answered":"2026-12-19T14:40:00Z","outcome":"answered","message":"Late answer"}"#
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    #expect(try decoder.decode(LateOutcome.self, from: Data(old.utf8)).heldBy == nil)
+}

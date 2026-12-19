@@ -73,7 +73,7 @@ final class MenuBarPopoverModel: ObservableObject {
     func reload() {
         guard !isSample else { return }
         entries = HistoryStore.readFile()
-        mailbox = LateAnswerFile.read()
+        mailbox = LateOffers.read()
         unseen = unseen.filter { id in entries.contains { $0.id == id && $0.late == nil } }
     }
 

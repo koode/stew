@@ -427,7 +427,9 @@ struct HistoryFacts: View {
                     if let grant = late.grant {
                         row("Allowed", HistoryDetails.grantText(grant))
                     }
-                    row("\(entry.agent.name) is told", late.message)
+                    // Empty for a late answer given on another device to a paired Mac's
+                    // request: only that Mac has it.
+                    if !late.message.isEmpty { row("\(entry.agent.name) is told", late.message) }
                     if let delivery = model.deliveryText(entry) {
                         row("Delivery", delivery)
                     }
