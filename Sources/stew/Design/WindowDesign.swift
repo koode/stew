@@ -255,6 +255,9 @@ struct WindowPage<Toolbar: View, Content: View>: View {
             .frame(maxWidth: .infinity)
             .frame(height: WindowMetrics.titleBarHeight)
             .background(WindowDragArea())
+            // On macOS 26 and later a scroll view in the content also covers the title row
+            // above it: under the row, it takes no clicks meant for the row's controls.
+            .zIndex(1)
             if scrolls {
                 ScrollView {
                     content
