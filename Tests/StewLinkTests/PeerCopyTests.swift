@@ -57,6 +57,44 @@ private func permission() -> StewRequest {
     #expect(PeerCopy.choice(for: StewResponse(status: .dismissed, note: "not today"), to: needs, flow: nil) == .decline)
 }
 
+private func imageLink(_ images: [LinkImage]?, onMac: Int? = nil) -> LinkRequest {
+    LinkRequest(
+        requestId: "request1", macName: "Studio", request: permission(), receivedAt: Date(timeIntervalSince1970: 0), deadline: nil, queued: false,
+        extendBy: nil, hardDeny: false, risk: nil, images: images, imagesOnMac: onMac
+    )
+}
+
+private func blob(_ index: Int, id: String = "blob", bytes: Int = 100, width: Int = 10, format: String = "jpeg", option: Int? = nil) -> LinkImage {
+    LinkImage(index: index, blobId: id, byteSize: bytes, sha256: "00", width: width, height: 20, format: format, question: option.map { _ in 0 }, option: option)
+}
+
+@Test func aCopysImagesGetPathsOfThisMac() {
+    let link = imageLink([blob(0), blob(2, format: "png", option: 1)], onMac: 1)
+    let images = PeerCopy.images(of: link, folder: "/store/new")
+    #expect(images.map(\.image) == [
+        RequestImage(path: "/store/new/0.jpg", width: 10, height: 20),
+        RequestImage(path: "/store/new/1.png", width: 10, height: 20, question: 0, option: 1),
+    ])
+    #expect(images.map(\.link.index) == [0, 2])
+    #expect(PeerCopy.imagesNotShown(of: link, shown: images.count) == 1)
+    #expect(PeerCopy.images(of: imageLink(nil), folder: "/store/new").isEmpty)
+    #expect(PeerCopy.imagesNotShown(of: imageLink(nil), shown: 0) == 0)
+}
+
+@Test func imagesTheCopyCannotTakeCountAsOnTheOtherMac() {
+    let link = imageLink([blob(0, id: "../other"), blob(1, bytes: RelayBlobs.defaultMaxBytes + 1), blob(2, width: 0), blob(0), blob(1), blob(2), blob(3)])
+    let images = PeerCopy.images(of: link, folder: "/store/new")
+    #expect(images.count == RequestImages.maxCount)
+    #expect(PeerCopy.imagesNotShown(of: link, shown: images.count) == 4)
+}
+
+@Test func onlyARelayThatMayAnswerLaterIsAskedForAnImageAgain() {
+    #expect(PeerCopy.imageRetryDelay(attempt: 1, status: 0) != nil)
+    #expect(PeerCopy.imageRetryDelay(attempt: 3, status: 503) != nil)
+    #expect(PeerCopy.imageRetryDelay(attempt: 4, status: 503) == nil)
+    #expect(PeerCopy.imageRetryDelay(attempt: 1, status: 404) == nil)
+}
+
 private func link(_ request: StewRequest, deadline: Date?, queued: Bool = false, extendBy: Double? = 60, pausedRemaining: Double? = nil) -> LinkRequest {
     LinkRequest(
         requestId: "r", macName: "Studio", request: request, receivedAt: Date(timeIntervalSince1970: 1000), deadline: deadline,

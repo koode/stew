@@ -249,6 +249,44 @@ public struct RequestImageStore: Sendable {
         guard fchmod(descriptor, 0o600) == 0 else { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: path]) }
     }
 
+    /// The path of a new folder for one request's images. Nothing is made until `keep`.
+    public func newFolder() -> String {
+        (directory as NSString).appendingPathComponent(UUID().uuidString.lowercased())
+    }
+
+    /// Keeps the bytes of an image that came from a paired Mac at `path`, in a folder from
+    /// `newFolder`. The file is checked as `adopt` checks one, and is at `path` only once it
+    /// is whole, so the panel never reads half an image.
+    public func keep(_ contents: Data, at path: String, inspect: (String) throws -> (width: Int, height: Int) = RequestImages.inspect(path:)) throws {
+        guard contains(path) else { throw RequestImages.ValidationError("not a place for a stored image: \(path)") }
+        guard contents.count <= RequestImages.maxFileBytes else {
+            throw RequestImages.ValidationError("image is larger than \(RequestImages.maxFileBytes / 1024 / 1024) MB: \(path)")
+        }
+        let fileManager = FileManager.default
+        let folder = (path as NSString).deletingLastPathComponent
+        try fileManager.createDirectory(atPath: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try fileManager.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let partial = path + ".part"
+        try? fileManager.removeItem(atPath: partial)
+        do {
+            try Self.writePrivateFile(contents, toPath: partial)
+            _ = try inspect(partial)
+            try fileManager.moveItem(atPath: partial, toPath: path)
+        } catch {
+            try? fileManager.removeItem(atPath: partial)
+            throw error
+        }
+    }
+
+    /// Removes the folders `images` lie in, for a request nothing refers to anymore.
+    public func remove(_ images: [RequestImage]) {
+        let root = (directory as NSString).standardizingPath
+        for folder in Set(images.map { (($0.path as NSString).standardizingPath as NSString).deletingLastPathComponent })
+        where (folder as NSString).deletingLastPathComponent == root {
+            try? FileManager.default.removeItem(atPath: folder)
+        }
+    }
+
     /// Removes every folder that none of `referenced` lies in, once it is older than
     /// `grace`. Returns how many went.
     @discardableResult

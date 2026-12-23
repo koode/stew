@@ -799,7 +799,8 @@ final class PhoneLink: ObservableObject {
         agent: CodingAgent = .claudeCode, agentAsksOnTimeout: Bool = false, late: Bool = false
     ) {
         recentlyResolved[requestId] = (outcome, answering, Date(), agent, agentAsksOnTimeout)
-        endImages(requestId)
+        // One that can still be answered late keeps its images: the user needs them for it.
+        if lateAnswerable[requestId] == nil { endImages(requestId) } else { limitLateImages() }
         guard let store else { return }
         // Each phone's notification says which phone answered, and "this iPhone" on that one.
         let answeredOn = answering.flatMap { answeringId in paired.first { $0.pairingId == answeringId }?.phoneName ?? "iPhone" }
@@ -1104,6 +1105,23 @@ final class PhoneLink: ObservableObject {
         changeDelivery(requestId) { _ = $0.end() }
     }
 
+    /// Deletes the images of the oldest timed-out requests once too many wait for a late
+    /// answer; the devices then say the images are on this Mac.
+    private func limitLateImages() {
+        let late = lateAnswerable.compactMap { requestId, entry in
+            imageDeliveries[requestId].map { (requestId: requestId, imageCount: $0.imageCount, timedOut: entry.at) }
+        }
+        for requestId in ImageDelivery.lateToEnd(late) { endImages(requestId) }
+    }
+
+    /// How long the relay keeps a request's images: as long as the request, or for one
+    /// that can be answered late, as long as that and the relay allow.
+    private func imageExpiry(for request: LinkRequest, item: Item) -> Date {
+        let expiresAt = expiry(for: request, item: item)
+        guard LinkPresentation.canAnswerLate(request) else { return expiresAt }
+        return max(expiresAt, Date().addingTimeInterval(Self.longestBlobLife))
+    }
+
     private func deleteBlobs(of requestId: String, from pairingIds: Set<String>) {
         for pairingId in pairingIds {
             connections[pairingId]?.call("DELETE", RelayBlobs.deleteAction(requestId: requestId), signed: true, body: { _ in Data() }) { result in
@@ -1154,7 +1172,7 @@ final class PhoneLink: ObservableObject {
             if var entry = pushed[item.id] {
                 let fresh = linkRequest(for: item, previous: entry.sent)
                 let joining = phonesReady(
-                    requestId: fresh.requestId, images: item.request.images, expiresAt: expiry(for: fresh, item: item), to: allTargets
+                    requestId: fresh.requestId, images: item.request.images, expiresAt: imageExpiry(for: fresh, item: item), to: allTargets
                 ).intersection(wanted).subtracting(entry.pairingIds)
                 let changed = Self.needsUpdate(entry.sent, fresh)
                 guard changed || !joining.isEmpty else { continue }
@@ -1168,7 +1186,7 @@ final class PhoneLink: ObservableObject {
             guard !wanted.isEmpty else { continue }
             let request = linkRequest(for: item, previous: nil)
             let ready = phonesReady(
-                requestId: request.requestId, images: item.request.images, expiresAt: expiry(for: request, item: item), to: allTargets
+                requestId: request.requestId, images: item.request.images, expiresAt: imageExpiry(for: request, item: item), to: allTargets
             ).intersection(wanted)
             guard !ready.isEmpty else { continue }
             send(request, kind: .request, item: item, to: ready)
@@ -1177,7 +1195,7 @@ final class PhoneLink: ObservableObject {
         pushNeeds(coordinator: coordinator, macTargets: macTargets, phoneTargets: phoneTargets, now: now)
         // A request that ended before it went out still has its uploads to end.
         let liveRequestIds = Set(coordinator.items.map(\.id.uuidString) + coordinator.needsStore.items.map { LinkPresentation.needsRequestId($0.id) })
-        for requestId in imageDeliveries.keys where !liveRequestIds.contains(requestId) {
+        for requestId in imageDeliveries.keys where !liveRequestIds.contains(requestId) && lateAnswerable[requestId] == nil {
             endImages(requestId)
         }
     }

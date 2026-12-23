@@ -259,12 +259,16 @@ final class PeerRelay: ObservableObject {
             case .request:
                 let request = try channel.open(frame.envelope, as: LinkRequest.self, replay: &replay)
                 guard request.requestId == frame.envelope.requestId, PeerCopy.shows(request.request) else { return .handled }
-                coordinator.showPeerCopy(
-                    request.request, risk: PeerCopy.risk(of: request), confirmation: request.confirmation, clock: PeerCopy.clock(of: request),
+                let images = PeerCopy.images(of: request, folder: coordinator.imageStore.newFolder())
+                let copy = coordinator.showPeerCopy(
+                    request.request, images: images.map(\.image), imagesNotShown: PeerCopy.imagesNotShown(of: request, shown: images.count),
+                    risk: PeerCopy.risk(of: request), confirmation: request.confirmation, clock: PeerCopy.clock(of: request),
                     countsFront: request.countsPeerFront == true, latestEnd: PeerCopy.latestEnd(of: request), from: pairing.macName, linkID: request.requestId
                 ) { [weak self] item, response in
                     self?.answer(item, response, over: pairingId)
                 }
+                // The copy shows at once; each image takes its place when it is here.
+                if let copy { for image in images { download(image, for: copy, channel: channel, over: pairingId) } }
             case .update:
                 // The other Mac's risk check ended after it sent the request.
                 let update = try channel.open(frame.envelope, as: LinkRequest.self, replay: &replay)
@@ -294,6 +298,34 @@ final class PeerRelay: ObservableObject {
             Log.write("peer: refused a message from \(pairing.macName): \(error)")
         }
         return .handled
+    }
+
+    /// Downloads one of a copy's images from the relay and decrypts it, as the iPhone does.
+    /// A relay that cannot be reached is asked again a few times.
+    private func download(_ incoming: PeerCopy.IncomingImage, for item: Item, channel: LinkChannel, over pairingId: String, attempt: Int = 1) {
+        let path = incoming.image.path
+        guard let requestId = item.peerLinkID, let connection = connections[pairingId] else {
+            coordinator?.peerImageArrived(item, path: path, contents: nil)
+            return
+        }
+        connection.call("GET", RelayBlobs.downloadAction(incoming.link.blobId), signed: true, timeout: 30, body: { _ in Data() }) { [weak self] result in
+            guard let self else { return }
+            if result.ok {
+                let contents = try? channel.openBlob(result.body, image: incoming.link, requestId: requestId)
+                if contents == nil { Log.write("peer: an image of \(requestId) from \(item.peer ?? "the other Mac") does not decrypt") }
+                coordinator?.peerImageArrived(item, path: path, contents: contents)
+                return
+            }
+            let status = result.noRelayReply ? 0 : result.status
+            if let wait = PeerCopy.imageRetryDelay(attempt: attempt, status: status) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                    self?.download(incoming, for: item, channel: channel, over: pairingId, attempt: attempt + 1)
+                }
+                return
+            }
+            Log.write("peer: no image of \(requestId) from the relay: \(result.status) \(result.errorCode ?? "")")
+            coordinator?.peerImageArrived(item, path: path, contents: nil)
+        }
     }
 
     /// An answer given on this Mac's panel goes back as the phone's answer would.

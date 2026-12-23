@@ -90,7 +90,11 @@ extension LinkRequest {
 
     /// The sentence the phone shows for images that stayed on the Mac, or nil when none did.
     public var imagesOnMacNote: String? {
-        guard let count = imagesOnMac, count > 0 else { return nil }
+        Self.imagesOnMacNote(imagesOnMac ?? 0, macName: macName)
+    }
+
+    public static func imagesOnMacNote(_ count: Int, macName: String) -> String? {
+        guard count > 0 else { return nil }
         return count == 1 ? "1 image is on \(macName)." : "\(count) images are on \(macName)."
     }
 }

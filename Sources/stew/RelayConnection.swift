@@ -515,7 +515,7 @@ final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
             }
             var request = URLRequest(url: target)
             request.httpMethod = method
-            request.httpBody = body
+            request.httpBody = body.isEmpty ? nil : body
             request.timeoutInterval = timeout
             request.setValue("application/json", forHTTPHeaderField: "content-type")
             request.setValue(RelayVersions.client.headerValue, forHTTPHeaderField: RelayClientID.header)

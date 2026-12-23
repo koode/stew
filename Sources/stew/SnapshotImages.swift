@@ -39,8 +39,8 @@ enum SnapshotImages {
     }
 
     /// An image whose file is not there, as after History outlived it.
-    static func missing(width: Int = 1600, height: Int = 1000) -> RequestImage {
-        RequestImage(path: store.directory + "/gone/0.png", width: width, height: height)
+    static func missing(width: Int = 1600, height: Int = 1000, question: Int? = nil, option: Int? = nil) -> RequestImage {
+        RequestImage(path: store.directory + "/gone/\(width)x\(height).png", width: width, height: height, question: question, option: option)
     }
 
     private static func path(_ sample: Sample) -> String {

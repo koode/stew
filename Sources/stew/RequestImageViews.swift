@@ -2,6 +2,7 @@ import AppKit
 import ImageIO
 import SwiftUI
 import StewCore
+import StewLink
 
 /// Reads request images for the panel and History: only the daemon's own copies, as
 /// thumbnails no larger than they show, with the file's orientation applied.
@@ -31,6 +32,29 @@ enum RequestImageLoader {
         let thumbnail = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
         cache.setObject(thumbnail, forKey: key)
         return thumbnail
+    }
+}
+
+/// How the images of a paired Mac's request do that are not on this Mac.
+struct RemoteImages: Equatable {
+    /// The Mac that has them.
+    var peer: String
+    /// Images on their way here, by the path each goes to.
+    var loading: Set<String>
+    /// How many images that Mac did not send.
+    var notSent = 0
+}
+
+private struct RemoteImagesKey: EnvironmentKey {
+    static let defaultValue: RemoteImages? = nil
+}
+
+extension EnvironmentValues {
+    /// Set for a request from a paired Mac: an image that is not here is then on its way,
+    /// or on that Mac.
+    var remoteImages: RemoteImages? {
+        get { self[RemoteImagesKey.self] }
+        set { self[RemoteImagesKey.self] = newValue }
     }
 }
 
@@ -117,6 +141,14 @@ struct ImageThumbnail: View {
     var radius: CGFloat = Radius.box
     let open: () -> Void
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.remoteImages) private var remoteImages
+
+    private var isLoading: Bool { remoteImages?.loading.contains(image.path) == true }
+
+    private var missingText: String {
+        guard let remoteImages else { return MissingImage.text }
+        return isLoading ? "The image is on its way from \(remoteImages.peer)." : "This image is on \(remoteImages.peer)."
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -130,8 +162,10 @@ struct ImageThumbnail: View {
                         .resizable()
                         .interpolation(.high)
                         .frame(width: fitted.width, height: fitted.height)
+                } else if isLoading {
+                    ProgressView().controlSize(.small)
                 } else {
-                    MissingImage(compact: size.height < 48)
+                    MissingImage(text: missingText, compact: size.height < 48)
                 }
             }
             .frame(width: size.width, height: size.height)
@@ -141,13 +175,14 @@ struct ImageThumbnail: View {
         }
         .buttonStyle(.plain)
         .disabled(picture == nil)
-        .help(picture == nil ? MissingImage.text : "Open full size")
-        .accessibilityLabel(picture == nil ? MissingImage.text : "Image, \(image.width) by \(image.height) pixels")
+        .help(picture == nil ? missingText : "Open full size")
+        .accessibilityLabel(picture == nil ? missingText : "Image, \(image.width) by \(image.height) pixels")
     }
 }
 
 /// In place of an image whose file is gone or cannot be read.
 struct MissingImage: View {
+    var text = Self.text
     /// Too small for text: the symbol alone, with the text as its tooltip.
     var compact = false
 
@@ -158,13 +193,13 @@ struct MissingImage: View {
             Image(systemName: "photo")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(Palette.tertiary)
-                .accessibilityLabel(Self.text)
+                .accessibilityLabel(text)
         } else {
             VStack(spacing: 4) {
                 Image(systemName: "photo")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Palette.tertiary)
-                Text(Self.text)
+                Text(text)
                     .font(TypeScale.caption)
                     .foregroundStyle(Palette.secondary)
                     .multilineTextAlignment(.center)
@@ -260,6 +295,14 @@ struct ItemImages: View {
             RequestImageStrip(images: images, shortcut: coordinator.openImageShortcut) { image in
                 coordinator.openImage(image, of: item)
             }
+            .environment(\.remoteImages, item.remoteImages)
+        }
+        // Images that Mac did not send: the count, as on the iPhone.
+        if let remote = item.remoteImages, let note = LinkRequest.imagesOnMacNote(remote.notSent, macName: remote.peer) {
+            Text(note)
+                .font(TypeScale.callout)
+                .foregroundStyle(Palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

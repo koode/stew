@@ -17,6 +17,18 @@ private func sampleRequest(images: [LinkImage]? = nil, imagesOnMac: Int? = nil) 
 }
 
 @Suite struct ImageDeliveryTests {
+    @Test func timedOutRequestsKeepTheirImagesUpToALimitNewestFirst() {
+        func late(_ id: String, _ count: Int, _ minute: Double) -> (requestId: String, imageCount: Int, timedOut: Date) {
+            (id, count, start.addingTimeInterval(minute * 60))
+        }
+        #expect(ImageDelivery.lateToEnd([]).isEmpty)
+        let four = [late("a", 3, 0), late("b", 3, 1), late("c", 3, 2), late("d", 3, 3)]
+        #expect(ImageDelivery.lateToEnd(four).isEmpty)
+        #expect(ImageDelivery.lateToEnd(four + [late("e", 1, 4)]) == ["a"])
+        // Everything older than the first that does not fit goes, also when it is smaller.
+        #expect(ImageDelivery.lateToEnd([late("small", 1, -1)] + four + [late("e", 1, 4)]) == ["a", "small"])
+    }
+
     @Test func noPhoneHasTheRequestBeforeItsShareIsSettled() {
         let delivery = ImageDelivery(imageCount: 2, pairingIds: ["phoneA", "phoneB"], startedAt: start)
         #expect(delivery.ready.isEmpty)

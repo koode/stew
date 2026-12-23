@@ -97,6 +97,10 @@ final class Item: ObservableObject, Identifiable {
     /// For a copy from a paired Mac: when it goes at the latest without word from that
     /// Mac; see `PeerCopy.latestEnd`.
     var peerLatestEnd: Date?
+    /// For a copy from a paired Mac: how its images do that are not on this Mac.
+    @Published var remoteImages: RemoteImages?
+    /// For a copy from a paired Mac: History has it now, so its images stay.
+    var keepsImages = false
     /// On the Mac that asked: where each paired Mac last said its copy is, by pairing,
     /// true at the front of its panel. See `Unmanned.clockCounts`.
     var peerFront: [String: Bool] = [:]
@@ -460,14 +464,18 @@ final class Coordinator: ObservableObject {
     /// here as missed (`endPeerCopy`), so the user finds it in History.
     @discardableResult
     func showPeerCopy(
-        _ request: StewRequest, risk: PeerCopy.Risk, confirmation: PhoneConfirmation?, clock: PeerCopy.Clock, countsFront: Bool, latestEnd: Date?,
-        from peer: String, linkID: String, onAnswer: @escaping (Item, StewResponse) -> Void
+        _ request: StewRequest, images: [RequestImage] = [], imagesNotShown: Int = 0, risk: PeerCopy.Risk, confirmation: PhoneConfirmation?,
+        clock: PeerCopy.Clock, countsFront: Bool, latestEnd: Date?, from peer: String, linkID: String, onAnswer: @escaping (Item, StewResponse) -> Void
     ) -> Item? {
         reloadConfigIfChanged()
         guard activePause == nil, !items.contains(where: { $0.peerLinkID == linkID }) else { return nil }
         var shown = request
         shown.session.host = peer
+        shown.images = images.isEmpty ? nil : images
         let item = Item(request: shown, connection: nil)
+        if !images.isEmpty || imagesNotShown > 0 {
+            item.remoteImages = RemoteImages(peer: peer, loading: Set(images.map(\.path)), notSent: imagesNotShown)
+        }
         item.source = .peer
         item.peer = peer
         item.peerLinkID = linkID
@@ -501,6 +509,21 @@ final class Coordinator: ObservableObject {
             item.peerCountsFront = countsFront
             item.reportedFront = nil
         }
+        changed()
+    }
+
+    /// The download of one of a copy's images ended. With `contents`, the image shows from
+    /// this Mac's store; without, its place says it is on the other Mac. Nothing is stored
+    /// for a copy that is gone, unless History has it.
+    func peerImageArrived(_ item: Item, path: String, contents: Data?) {
+        if let contents, item.keepsImages || items.contains(where: { $0 === item }) {
+            do {
+                try imageStore.keep(contents, at: path)
+            } catch {
+                Log.write("peer: cannot keep an image from \(item.peer ?? "the other Mac"): \(error)")
+            }
+        }
+        item.remoteImages?.loading.remove(path)
         changed()
     }
 
@@ -582,6 +605,7 @@ final class Coordinator: ObservableObject {
             id: item.peerLinkID.flatMap(UUID.init(uuidString:)) ?? item.id
         )
         history.append(entry)
+        item.keepsImages = true
         // That Mac offers its paired devices a late answer under the same rule as its
         // History does, and takes it under the request's id.
         peerLate = peerLate.filter { entry.ended.timeIntervalSince($0.value.missed) < LateMailbox.lifetime }
@@ -1092,6 +1116,8 @@ final class Coordinator: ObservableObject {
             case .valid: inputState = "valid"
             }
         }
+        let images = current?.request.images ?? []
+        let imagesState = "\(images.filter { imageStore.isAvailable($0.path) }.count)/\(images.count)"
         let order = items.map { item in
             switch Self.rank(item) {
             case .request: "r"
@@ -1099,7 +1125,7 @@ final class Coordinator: ObservableObject {
             case .needs: "n"
             }
         }.joined()
-        return "items=\(items.count) kind=\(current?.request.prompt.kind ?? "none") question=\(current?.flow?.index ?? -1) text=\(textMode) input=\(inputState) grant=\(grantMode):\(grantSelection) clock=\(clockState) risk=\(risk) severity=\(severity) viewing=\(viewingState) host=\(current?.request.session.host ?? "-") confetti=\(celebrations) \(needsState) keys=\(bindings) notice=\(current?.questionNotice ?? "-") order=\(order.isEmpty ? "-" : order) unmanned=\(unmanned)"
+        return "items=\(items.count) kind=\(current?.request.prompt.kind ?? "none") question=\(current?.flow?.index ?? -1) text=\(textMode) input=\(inputState) grant=\(grantMode):\(grantSelection) clock=\(clockState) risk=\(risk) severity=\(severity) viewing=\(viewingState) host=\(current?.request.session.host ?? "-") confetti=\(celebrations) \(needsState) keys=\(bindings) notice=\(current?.questionNotice ?? "-") order=\(order.isEmpty ? "-" : order) unmanned=\(unmanned) images=\(imagesState)"
     }
 
     /// The setup window's sample request: shown like a request from an agent, but without
@@ -1176,6 +1202,9 @@ final class Coordinator: ObservableObject {
         item.timer?.cancel()
         let wasCurrent = current?.id == item.id
         items.removeAll { $0.id == item.id }
+        // The Mac that asked keeps the images; a copy that History here does not have
+        // leaves none behind.
+        if item.source == .peer, !item.keepsImages, let images = item.request.images { imageStore.remove(images) }
         if wasCurrent {
             textMode = false
             grantMode = false

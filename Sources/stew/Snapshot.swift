@@ -1010,6 +1010,38 @@ enum Snapshot {
                 images: [SnapshotImages.missing(width: 1000, height: 1000), SnapshotImages.image(.settings)]
             ), connection: nil))
         }),
+        // A paired Mac's request: one image is here, one on its way, one stayed there.
+        ("images-from-peer", { coordinator in
+            let loading = SnapshotImages.missing(width: 1000, height: 1000)
+            let gone = SnapshotImages.missing(width: 1000, height: 1001)
+            let item = Item(request: StewRequest(
+                session: SessionInfo(name: "web", host: "Mac Studio"),
+                prompt: .notify(NotifyRequest(title: "The dashboard redesign is on staging", body: "Light, dark and the settings sheet.")),
+                images: [SnapshotImages.image(.settings), loading, gone]
+            ), connection: nil)
+            item.source = .peer
+            item.peer = "Mac Studio"
+            item.remoteImages = RemoteImages(peer: "Mac Studio", loading: [loading.path])
+            coordinator.show(item)
+        }),
+        ("images-from-peer-options", { coordinator in
+            let loading = SnapshotImages.missing(width: 1000, height: 700, question: 0, option: 1)
+            let item = Item(request: StewRequest(
+                session: SessionInfo(name: "web", host: "Mac Studio"),
+                prompt: .question(QuestionSet(questions: [
+                    Question(question: "Which layout should the settings screen use?", header: "Layout", options: [
+                        QuestionOption(label: "Sidebar", description: "Sections in a left sidebar"),
+                        QuestionOption(label: "Tabs", description: "Sections as toolbar tabs"),
+                    ]),
+                ])),
+                timeout: 300,
+                images: [SnapshotImages.image(.sidebar, question: 0, option: 0), loading]
+            ), connection: nil)
+            item.source = .peer
+            item.peer = "Mac Studio"
+            item.remoteImages = RemoteImages(peer: "Mac Studio", loading: [loading.path], notSent: 1)
+            coordinator.show(item)
+        }),
         ("input-multiline", { coordinator in
             let item = inputItem(InputRequest(
                 question: "What should the release notes for 2.4.0 say?",

@@ -244,6 +244,48 @@ func writeTestImage(_ path: String, width: Int, height: Int, type: String = "pub
         #expect((try? FileManager.default.contentsOfDirectory(atPath: folder + "/store")) == [])
     }
 
+    @Test func keepStoresAnImageThatArrivedPrivatelyAndWhole() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        let contents = try Data(contentsOf: URL(fileURLWithPath: writeTestImage(folder + "/shot.png", width: 12, height: 8)))
+        let store = RequestImageStore(directory: folder + "/store")
+        let path = store.newFolder() + "/0.png"
+        #expect(!store.isAvailable(path))
+        try store.keep(contents, at: path)
+        #expect(store.isAvailable(path))
+        #expect(FileManager.default.contents(atPath: path) == contents)
+        #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
+        let imageFolder = (path as NSString).deletingLastPathComponent
+        #expect(try FileManager.default.attributesOfItem(atPath: imageFolder)[.posixPermissions] as? Int == 0o700)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: imageFolder) == ["0.png"])
+    }
+
+    @Test func keepRefusesWhatIsNoImageAndAnyPlaceOutsideTheStore() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        let contents = try Data(contentsOf: URL(fileURLWithPath: writeTestImage(folder + "/shot.png", width: 2, height: 2)))
+        let store = RequestImageStore(directory: folder + "/store")
+        let path = store.newFolder() + "/0.png"
+        #expect(throws: (any Error).self) { try store.keep(Data("no image".utf8), at: path) }
+        #expect(!FileManager.default.fileExists(atPath: path) && !FileManager.default.fileExists(atPath: path + ".part"))
+        #expect(throws: RequestImages.ValidationError.self) { try store.keep(contents, at: folder + "/0.png") }
+        #expect(throws: RequestImages.ValidationError.self) { try store.keep(contents, at: folder + "/store/../0.png") }
+    }
+
+    @Test func removeTakesOnlyTheRequestsOwnFolder() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        let source = try writeTestImage(folder + "/shot.png", width: 2, height: 2)
+        let store = RequestImageStore(directory: folder + "/store")
+        let image = RequestImage(path: source, width: 2, height: 2)
+        let removed = try store.adopt([image, image])
+        let other = try store.adopt([image])
+        store.remove(removed + [image, RequestImage(path: folder + "/store/0.png", width: 2, height: 2)])
+        #expect(!FileManager.default.fileExists(atPath: (removed[0].path as NSString).deletingLastPathComponent))
+        #expect(store.isAvailable(other[0].path))
+        #expect(FileManager.default.fileExists(atPath: source))
+    }
+
     @Test func sweepRemovesOnlyOldFoldersNothingRefersTo() throws {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(atPath: folder) }

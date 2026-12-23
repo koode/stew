@@ -10,6 +10,26 @@ public struct ImageDelivery: Equatable, Sendable {
     /// The longest a phone waits for its uploads before the request goes without them.
     public static let longestWait: TimeInterval = 30
 
+    /// The most images kept on the relay for requests that timed out and can still be
+    /// answered late. The relay takes 30 images per pairing, and refuses new ones past
+    /// that; this leaves most of them to requests that are still open.
+    public static let mostLateImages = 12
+
+    /// The timed-out requests whose images go to stay within `mostLateImages`: the ones
+    /// that timed out longest ago.
+    public static func lateToEnd(_ late: [(requestId: String, imageCount: Int, timedOut: Date)]) -> [String] {
+        var kept = 0
+        var full = false
+        return late.sorted { $0.timedOut > $1.timedOut }.compactMap { entry in
+            if !full, kept + entry.imageCount <= mostLateImages {
+                kept += entry.imageCount
+                return nil
+            }
+            full = true
+            return entry.requestId
+        }
+    }
+
     /// How many images the request has on the Mac.
     public let imageCount: Int
     public let startedAt: Date

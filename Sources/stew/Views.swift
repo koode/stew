@@ -1173,6 +1173,7 @@ struct QuestionBody: View {
                     }
                 }
             }
+            .environment(\.remoteImages, item.remoteImages)
         }
     }
 

@@ -369,6 +369,46 @@ public enum PeerCopy {
         }
     }
 
+    /// One image of the copy: the blob to download, and the image as this Mac's panel
+    /// shows it, at the path in `folder` the download goes to.
+    public struct IncomingImage: Equatable, Sendable {
+        public let link: LinkImage
+        public let image: RequestImage
+    }
+
+    /// The images the copy shows, from what the other Mac uploaded. One whose blob is too
+    /// large or has no size is left out. The paths are this Mac's alone: a path the other
+    /// Mac sends is never used.
+    public static func images(of link: LinkRequest, folder: String) -> [IncomingImage] {
+        (link.images ?? []).filter { image in
+            image.width > 0 && image.height > 0 && image.index >= 0
+                && image.byteSize > 0 && image.byteSize <= RelayBlobs.defaultMaxBytes && LinkEnvelope.isValidIdentifier(image.blobId)
+        }.prefix(RequestImages.maxCount).enumerated().map { position, image in
+            let path = (folder as NSString).appendingPathComponent("\(position).\(image.fileExtension)")
+            return IncomingImage(
+                link: image, image: RequestImage(path: path, width: image.width, height: image.height, question: image.question, option: image.option)
+            )
+        }
+    }
+
+    /// How many of the request's images the copy cannot show: they stayed on the other
+    /// Mac, or `images` left them out.
+    public static func imagesNotShown(of link: LinkRequest, shown: Int) -> Int {
+        max(0, (link.imagesOnMac ?? 0) + (link.images?.count ?? 0) - shown)
+    }
+
+    /// The seconds to wait before download attempt `attempt` (the first retry is 1), or nil
+    /// when another one is no use: the relay says the image is gone, or it was tried enough.
+    public static func imageRetryDelay(attempt: Int, status: Int) -> TimeInterval? {
+        guard status == 0 || status == 429 || status >= 500 else { return nil }
+        return switch attempt {
+        case 1: 2
+        case 2: 6
+        case 3: 15
+        default: nil
+        }
+    }
+
     /// The copy's clock, from what the other Mac sent: that Mac's clock decides, and the
     /// copy only shows it. Running with `deadline`, paused with `pausedRemaining` left, or
     /// neither while the request waits for its turn there or has no time limit.
