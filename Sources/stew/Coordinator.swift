@@ -276,9 +276,10 @@ final class Coordinator: ObservableObject {
     var history: HistoryStore?
     /// Where the daemon keeps its copies of request images.
     var imageStore = RequestImageStore(directory: Paths.images)
-    /// Shows a request image full size; its owner is the panel's request, nil from History.
-    var onOpenImage: (RequestImage, _ title: String, _ owner: UUID?) -> Void = { image, title, owner in
-        ImageViewer.shared.toggle(image, title: title, owner: owner)
+    /// Shows a request's images in Quick Look, from the one at `index`; the owner is the
+    /// panel's request, nil from History.
+    var onOpenImages: (_ pages: [ImageViewer.Page], _ index: Int, _ owner: UUID?, _ takesKeyboard: Bool) -> Void = {
+        ImageViewer.shared.toggle($0, at: $1, owner: $2, takesKeyboard: $3)
     }
     /// Opens History on its requests; true shows only missed requests. The
     /// id selects that request.
@@ -2069,7 +2070,9 @@ final class Coordinator: ObservableObject {
         }
         guard let item = current else { return }
         if action == .openImage {
-            if let image = imageToOpen(item) { openImage(image, of: item) }
+            // The shortcut works while the person types in another app: it leaves the
+            // keyboard there.
+            if let image = imageToOpen(item) { openImage(image, of: item, takesKeyboard: false) }
             return
         }
         if item.closedEntry != nil {
@@ -2236,18 +2239,23 @@ final class Coordinator: ObservableObject {
         activeBindings().first { $0.1 == .action(.openImage) }?.0
     }
 
-    /// Shows `image` full size in a window that never takes keyboard focus, or closes it
-    /// when it already shows that image.
-    func openImage(_ image: RequestImage, of item: Item) {
-        var title = "Image"
+    /// Shows `image` in Quick Look, with the request's other images a step away, or closes
+    /// Quick Look when it already shows that image.
+    func openImage(_ image: RequestImage, of item: Item, takesKeyboard: Bool = true) {
+        let kept = item.request.imagesInOrder.filter { RequestImageLoader.isAvailable($0.path) }
+        guard let index = kept.firstIndex(of: image) else { return }
+        let pages = kept.map { ImageViewer.Page(path: $0.path, title: imageTitle($0, of: item)) }
+        onOpenImages(pages, index, historyPreview == nil ? item.id : nil, takesKeyboard)
+    }
+
+    private func imageTitle(_ image: RequestImage, of item: Item) -> String {
         if let question = image.question, let option = image.option, let flow = item.flow,
            flow.questions.indices.contains(question), flow.questions[question].options.indices.contains(option) {
-            title = "Image for \u{201C}\(flow.questions[question].options[option].label)\u{201D}"
-        } else {
-            let images = item.request.requestImages
-            if images.count > 1, let index = images.firstIndex(of: image) { title = "Image \(index + 1) of \(images.count)" }
+            return "Image for \u{201C}\(flow.questions[question].options[option].label)\u{201D}"
         }
-        onOpenImage(image, title, historyPreview == nil ? item.id : nil)
+        let images = item.request.requestImages
+        guard images.count > 1, let index = images.firstIndex(of: image) else { return "Image" }
+        return "Image \(index + 1) of \(images.count)"
     }
 
     func goToQuestion(_ index: Int) {

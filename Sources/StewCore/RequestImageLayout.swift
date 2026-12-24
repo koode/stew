@@ -97,6 +97,14 @@ extension StewRequest {
         return images.filter { $0.question == question && isAvailable($0.path) }.min { ($0.option ?? 0) < ($1.option ?? 0) }
     }
 
+    /// Every image of the request, in the order Quick Look steps through them: those of the
+    /// request as a whole, then the options' in the order the questions list them.
+    public var imagesInOrder: [RequestImage] {
+        requestImages + (images ?? []).filter(\.isOnOption).sorted {
+            ($0.question ?? 0, $0.option ?? 0) < ($1.question ?? 0, $1.option ?? 0)
+        }
+    }
+
     /// Whether the question at `index` has an image on any of its options.
     public func hasOptionImages(question index: Int) -> Bool {
         images?.contains { $0.question == index && $0.option != nil } ?? false
