@@ -30,8 +30,9 @@ final class ImageViewer: NSObject {
     private var previousApp: NSRunningApplication?
     /// Keeps Settings and Setup behind other apps' windows while Quick Look activates stew.
     private let windowOrder = WindowOrderKeeper()
-    private var visibility: NSKeyValueObservation?
-    private var keyObserver: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
+    /// Quick Look is on its way out: it fades, and a second close during that keeps it open.
+    private var closing = false
 
     /// The open Quick Look panel, or nil: asking for the shared panel would create it.
     private var openPanel: QLPreviewPanel? {
@@ -46,7 +47,7 @@ final class ImageViewer: NSObject {
             return
         }
         if let openPanel, (openPanel.currentPreviewItem as? Page)?.path == pages[index].path {
-            openPanel.close()
+            close(openPanel)
             return
         }
         show(pages, at: index, owner: owner, takesKeyboard: takesKeyboard)
@@ -56,7 +57,13 @@ final class ImageViewer: NSObject {
     /// request close with it.
     func panelShows(_ itemID: UUID?) {
         guard let owner, owner != itemID, let openPanel else { return }
-        openPanel.close()
+        close(openPanel)
+    }
+
+    private func close(_ panel: QLPreviewPanel) {
+        guard !closing else { return }
+        closing = true
+        panel.orderOut(nil)
     }
 
     /// The app to give the keyboard back to, for a reply field that takes it from Quick Look.
@@ -68,21 +75,34 @@ final class ImageViewer: NSObject {
     private func show(_ pages: [Page], at index: Int, owner: UUID?, takesKeyboard: Bool) {
         guard let panel = QLPreviewPanel.shared() else { return }
         if openPanel == nil { opens(panel) }
+        closing = false
         self.pages = pages
         self.owner = owner
-        panel.dataSource = self
-        panel.delegate = self
-        // Above the panel it was opened from, on every Space, like the panel itself.
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.reloadData()
-        panel.currentPreviewItemIndex = index
+        control(panel)
         if takesKeyboard {
             NSApp.activate(ignoringOtherApps: true)
             panel.makeKeyAndOrderFront(nil)
         } else {
             panel.orderFrontRegardless()
         }
+        // Quick Look sets its own level, and looks for a new controller, as it comes to the
+        // front: what depends on either follows that.
+        control(panel)
+        panel.reloadData()
+        panel.currentPreviewItemIndex = index
+        // Above the panel it was opened from, also when that comes to the front again, and
+        // on every Space like it.
+        panel.level = NSWindow.Level(NSWindow.Level.statusBar.rawValue + 1)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        if takesKeyboard { panel.makeKeyAndOrderFront(nil) } else { panel.orderFrontRegardless() }
+    }
+
+    /// Whether Quick Look shows, or is about to show, a request's images.
+    var hasPages: Bool { !pages.isEmpty }
+
+    func control(_ panel: QLPreviewPanel) {
+        if panel.dataSource !== self { panel.dataSource = self }
+        if panel.delegate !== self { panel.delegate = self }
     }
 
     private func opens(_ panel: QLPreviewPanel) {
@@ -90,33 +110,42 @@ final class ImageViewer: NSObject {
         previousApp = frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : frontmost
         // Also without the keyboard: a later click in Quick Look activates stew too.
         if !NSApp.isActive { windowOrder.keep(except: panel) }
-        visibility = panel.observe(\.isVisible, options: [.new]) { [weak self] _, change in
-            guard change.newValue == false else { return }
-            DispatchQueue.main.async { self?.closed() }
+        let center = NotificationCenter.default
+        // Quick Look closes itself with Space, Escape and its close button.
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
+            observers.append(center.addObserver(forName: name, object: panel, queue: .main) { [weak self] _ in
+                DispatchQueue.main.async { self?.closeIfHidden() }
+            })
         }
         // A click on Settings or History while Quick Look is open: the person moved there, so
         // closing Quick Look leaves the keyboard with it.
-        keyObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
-        ) { [weak self] note in
+        observers.append(center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
             guard let self, let window = note.object as? NSWindow, !(window is QLPreviewPanel), !(window is StewPanel),
                   openPanel != nil else { return }
             previousApp = nil
             windowOrder.forget()
-        }
+        })
     }
 
-    private func closed() {
-        guard openPanel == nil, visibility != nil else { return }
-        visibility = nil
-        if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
-        keyObserver = nil
+    private func closeIfHidden() {
+        guard openPanel == nil, !observers.isEmpty else { return }
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        closing = false
         pages = []
         owner = nil
-        if NSApp.isActive, !(NSApp.keyWindow is StewPanel) { previousApp?.activate() }
+        if NSApp.isActive { previousApp?.activate() }
         previousApp = nil
         windowOrder.restore()
     }
+}
+
+/// Quick Look asks the app who controls its panel each time the key window changes, and
+/// empties the panel when nobody does.
+extension NSApplication {
+    override open func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { ImageViewer.shared.hasPages }
+    override open func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { ImageViewer.shared.control(panel) }
+    override open func endPreviewPanelControl(_ panel: QLPreviewPanel!) {}
 }
 
 extension ImageViewer: QLPreviewPanelDataSource {
