@@ -138,6 +138,16 @@ import Testing
         #expect(optionOnly.imageToOpen(question: 0, highlightedOption: 0, isAvailable: isAvailable) == nil)
     }
 
+    @Test func quickLookStepsThroughTheRequestsImagesThenTheOptions() {
+        let request = StewRequest(session: session, prompt: .question(question), images: [
+            RequestImage(path: "/c.png", width: 1, height: 1, question: 0, option: 2),
+            RequestImage(path: "/whole.png", width: 1, height: 1),
+            RequestImage(path: "/a.png", width: 1, height: 1, question: 0, option: 0),
+        ])
+        #expect(request.imagesInOrder.map(\.path) == ["/whole.png", "/a.png", "/c.png"])
+        #expect(StewRequest(session: session, prompt: .question(question)).imagesInOrder.isEmpty)
+    }
+
     @Test func noImagesOpensNothing() {
         let request = StewRequest(session: session, prompt: .question(question))
         #expect(request.imageToOpen(question: 0, highlightedOption: 0) == nil)

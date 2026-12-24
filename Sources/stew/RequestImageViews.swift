@@ -59,7 +59,7 @@ extension EnvironmentValues {
 }
 
 /// The images of a request as a whole, under its title: a label, Open with its key cap,
-/// and the thumbnails in one row. A click opens one full size. In History, a request
+/// and the thumbnails in one row. A click opens one in Quick Look. In History, a request
 /// whose files are all gone says so in one line instead.
 struct RequestImageStrip: View {
     let images: [RequestImage]
@@ -128,7 +128,7 @@ struct OpenImageButton: View {
             }
         }
         .buttonStyle(BarButtonStyle())
-        .help("Open full size")
+        .help("Open in Quick Look")
     }
 }
 
@@ -175,7 +175,7 @@ struct ImageThumbnail: View {
         }
         .buttonStyle(.plain)
         .disabled(picture == nil)
-        .help(picture == nil ? missingText : "Open full size")
+        .help(picture == nil ? missingText : "Open in Quick Look")
         .accessibilityLabel(picture == nil ? missingText : "Image, \(image.width) by \(image.height) pixels")
     }
 }
@@ -272,7 +272,7 @@ struct OptionImageBox: View {
 }
 
 /// An answer's image at the trailing edge of its row: small, with its own click that opens
-/// it full size rather than choosing the answer.
+/// it in Quick Look rather than choosing the answer.
 struct OptionThumbnail: View {
     let image: RequestImage
     let open: () -> Void

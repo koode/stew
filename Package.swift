@@ -15,7 +15,7 @@ let package = Package(
             name: "stew",
             dependencies: ["StewCore", "StewLink"],
             swiftSettings: [.swiftLanguageMode(.v5)],
-            linkerSettings: [.linkedFramework("Carbon"), .linkedFramework("AppKit"), .linkedFramework("AudioToolbox")]
+            linkerSettings: [.linkedFramework("Carbon"), .linkedFramework("AppKit"), .linkedFramework("AudioToolbox"), .linkedFramework("Quartz")]
         ),
         .testTarget(name: "StewCoreTests", dependencies: ["StewCore"]),
         .testTarget(name: "StewLinkTests", dependencies: ["StewLink", "StewCore"]),

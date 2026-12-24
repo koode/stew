@@ -223,6 +223,8 @@ final class PanelController {
         let frontmost = NSWorkspace.shared.frontmostApplication
         if frontmost?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousApp = frontmost
+        } else {
+            previousApp = ImageViewer.shared.handOverPreviousApp()
         }
         if !NSApp.isActive { windowOrder.keep(except: panel) }
         NSApp.activate(ignoringOtherApps: true)
